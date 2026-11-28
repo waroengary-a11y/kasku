@@ -22,6 +22,7 @@ import {
   getProductFixedCommission, calculateCartNetRevenue, DEFAULT_SCHEMES,
   getProductVariantGroups,
 } from "@/lib/channel-settings";
+import { ChannelLogo } from "@/components/ChannelLogo";
 
 interface ProductItem {
   id: string;
@@ -431,13 +432,14 @@ export function PosClient({
                     key={cid}
                     type="button"
                     onClick={() => handleChannelChange(cid)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1 ${
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
                       channel === cid
                         ? "bg-white text-slate-900 shadow-xs border border-slate-200"
                         : "text-slate-600 hover:text-slate-900"
                     }`}
                   >
-                    <span>{meta.emoji} {meta.badge}</span>
+                    <ChannelLogo channelId={cid} size={16} />
+                    <span>{meta.badge}</span>
                     {cfg && cfg.commissionPct > 0 && (
                       <span className="text-[9px] text-rose-600 font-extrabold">-{cfg.commissionPct}%</span>
                     )}
@@ -755,8 +757,9 @@ export function PosClient({
               </div>
             ) : (
               <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-blue-50/70 border border-blue-200 text-xs text-blue-800">
-                <span className="font-semibold">
-                  {CHANNEL_META[channel].emoji} Pembayaran via {CHANNEL_META[channel].name}
+                <span className="font-semibold flex items-center gap-2">
+                  <ChannelLogo channelId={channel} size={16} />
+                  Pembayaran via {CHANNEL_META[channel].name}
                 </span>
                 <span className="text-[11px] font-bold">Otomatis</span>
               </div>

@@ -12,6 +12,7 @@ import {
   calculateNetRevenue, DEFAULT_CHANNEL_SETTINGS, DEFAULT_SCHEMES,
   getProductPriceForChannel,
 } from "@/lib/channel-settings";
+import { ChannelLogo } from "@/components/ChannelLogo";
 
 interface ProductRow {
   id: string; sku: string; name: string; unit: string;
@@ -254,7 +255,7 @@ export function ChannelSettingsClient({
             return (
               <div key={ch.channelId} className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
                 <div className="flex items-center gap-3">
-                  <span className="text-2xl">{meta.emoji}</span>
+                  <ChannelLogo channelId={ch.channelId} size={36} />
                   <div>
                     <div className="font-bold text-slate-900">{meta.name}</div>
                     <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${meta.colorCls}`}>{meta.badge}</span>
@@ -366,7 +367,10 @@ export function ChannelSettingsClient({
               style={{ gridTemplateColumns: "1fr repeat(4, 120px)" }}>
               <div>Produk</div>
               {CHANNEL_IDS.map((cid) => (
-                <div key={cid} className="text-center">{CHANNEL_META[cid].emoji} {CHANNEL_META[cid].badge}</div>
+                <div key={cid} className="flex items-center justify-center gap-1.5">
+                  <ChannelLogo channelId={cid} size={15} />
+                  <span>{CHANNEL_META[cid].badge}</span>
+                </div>
               ))}
             </div>
 
