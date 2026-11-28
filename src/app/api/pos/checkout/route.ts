@@ -8,6 +8,7 @@ interface PosItemInput {
   productId: string;
   qty: number;
   unitPrice: number;
+  discountRp?: number;
   discountPct?: number;
   variantsLabel?: string;
 }
@@ -137,10 +138,13 @@ export async function POST(req: Request) {
 
       const qty = Math.max(1, Number(item.qty) || 1);
       const unitPrice = Number(item.unitPrice ?? prod.sellPrice) || 0;
+      const discountRp = Math.max(0, Number(item.discountRp) || 0);
       const discountPct = Number(item.discountPct) || 0;
 
       const rawLine = qty * unitPrice;
-      const lineDisc = rawLine * (discountPct / 100);
+      const lineDisc = discountRp > 0
+        ? Math.min(discountRp * qty, rawLine)
+        : rawLine * (discountPct / 100);
 
       grossSubtotal += rawLine;
       itemDiscountTotal += lineDisc;

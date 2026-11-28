@@ -6,7 +6,6 @@ import {
   ArrowLeft,
   CheckCircle2,
   Minus,
-  Percent,
   Plus,
   Printer,
   RotateCcw,
@@ -39,7 +38,7 @@ interface CartItem {
   cartKey: string;
   product: ProductItem;
   qty: number;
-  discountPct: number;
+  discountRp: number; // Diskon per-item dalam Rupiah (nominal)
   customPrice?: number; // Override harga jika diubah kasir
   variantsLabel?: string;
   variantsExtraPrice?: number;
@@ -103,7 +102,7 @@ export function PosClient({
     grandTotal: number;
     tenderedAmount: number;
     changeAmount: number;
-    items: { name: string; qty: number; unitPrice: number; discountPct: number; total: number }[];
+    items: { name: string; qty: number; unitPrice: number; discountRp: number; total: number }[];
     date: string;
   } | null>(null);
 
@@ -156,7 +155,7 @@ export function PosClient({
           it.cartKey === p.id ? { ...it, qty: it.qty + 1 } : it
         );
       }
-      return [...prev, { cartKey: p.id, product: p, qty: 1, discountPct: 0, customPrice: channelPrice }];
+      return [...prev, { cartKey: p.id, product: p, qty: 1, discountRp: 0, customPrice: channelPrice }];
     });
   }
 
@@ -187,7 +186,7 @@ export function PosClient({
           cartKey,
           product: p,
           qty: 1,
-          discountPct: 0,
+          discountRp: 0,
           customPrice: unitPrice,
           variantsLabel: variantsLabel || undefined,
           variantsExtraPrice: extraPrice,
@@ -223,10 +222,10 @@ export function PosClient({
     });
   }
 
-  function updateItemDiscount(cartKey: string, discountPct: number) {
+  function updateItemDiscount(cartKey: string, discountRp: number) {
     setCart((prev) =>
       prev.map((it) =>
-        it.cartKey === cartKey ? { ...it, discountPct: Math.max(0, Math.min(100, discountPct)) } : it
+        it.cartKey === cartKey ? { ...it, discountRp: Math.max(0, discountRp) } : it
       )
     );
   }
@@ -256,7 +255,7 @@ export function PosClient({
     return cart.reduce((sum, item) => {
       const price = item.customPrice ?? getProductPrice(item.product);
       const lineRaw = price * item.qty;
-      const lineDisc = lineRaw * (item.discountPct / 100);
+      const lineDisc = Math.min(item.discountRp * item.qty, lineRaw);
       return sum + (lineRaw - lineDisc);
     }, 0);
   }, [cart, activeChannelCfg]);
@@ -281,7 +280,9 @@ export function PosClient({
   const posCalcResult = useMemo(() => {
     const calcItems = cart.map((it) => {
       const price = it.customPrice ?? getProductPrice(it.product);
-      const lineNet = price * it.qty * (1 - it.discountPct / 100);
+      const lineRaw = price * it.qty;
+      const lineDisc = Math.min(it.discountRp * it.qty, lineRaw);
+      const lineNet = lineRaw - lineDisc;
       return { productId: it.product.id, qty: it.qty, lineNet };
     });
     return calculateCartNetRevenue(
@@ -300,7 +301,8 @@ export function PosClient({
     let itemDiscounts = 0;
     for (const item of cart) {
       const price = item.customPrice ?? getProductPrice(item.product);
-      itemDiscounts += price * item.qty * (item.discountPct / 100);
+      const lineRaw = price * item.qty;
+      itemDiscounts += Math.min(item.discountRp * item.qty, lineRaw);
     }
     return itemDiscounts + autoBillDiscount + (Number(extraDiscountTotal) || 0);
   }, [cart, autoBillDiscount, extraDiscountTotal, activeChannelCfg]);
@@ -342,7 +344,7 @@ export function PosClient({
             productId: it.product.id,
             qty: it.qty,
             unitPrice: it.customPrice ?? getProductPrice(it.product),
-            discountPct: it.discountPct,
+            discountRp: it.discountRp,
             variantsLabel: it.variantsLabel,
           })),
         }),
@@ -372,12 +374,13 @@ export function PosClient({
         changeAmount: data.invoice.changeAmount,
         items: cart.map((it) => {
           const price = it.customPrice ?? getProductPrice(it.product);
-          const lineNet = price * it.qty * (1 - it.discountPct / 100);
+          const lineRaw = price * it.qty;
+          const lineNet = lineRaw - Math.min(it.discountRp * it.qty, lineRaw);
           return {
-            name: it.product.name,
+            name: it.variantsLabel ? `${it.product.name} [${it.variantsLabel}]` : it.product.name,
             qty: it.qty,
             unitPrice: price,
-            discountPct: it.discountPct,
+            discountRp: it.discountRp,
             total: lineNet,
           };
         }),
@@ -606,7 +609,8 @@ export function PosClient({
             {cart.map((it) => {
               const currentPrice = it.customPrice ?? getProductPrice(it.product);
               const lineRaw = currentPrice * it.qty;
-              const lineNet = lineRaw * (1 - it.discountPct / 100);
+              const lineDisc = Math.min(it.discountRp * it.qty, lineRaw);
+              const lineNet = lineRaw - lineDisc;
 
               return (
                 <div
@@ -664,24 +668,27 @@ export function PosClient({
                       </button>
                     </div>
 
-                    {/* Diskon Item (%) */}
+                    {/* Diskon Item (Rp / pcs) */}
                     <div className="flex items-center gap-1">
                       <div className="relative">
+                        <span className="text-[10px] font-bold text-slate-400 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none">
+                          Rp
+                        </span>
                         <input
                           type="number"
                           min="0"
-                          max="100"
-                          value={it.discountPct || ""}
+                          step="500"
+                          value={it.discountRp || ""}
                           onChange={(e) => updateItemDiscount(it.cartKey, Number(e.target.value))}
                           placeholder="0"
-                          className="w-14 pl-2 pr-5 py-1 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-right"
+                          title="Diskon nominal per pcs (Rp)"
+                          className="w-24 pl-7 pr-2 py-1 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-right"
                         />
-                        <Percent className="w-3 h-3 text-slate-400 absolute right-1.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                       </div>
                     </div>
 
                     <div className="text-right">
-                      {it.discountPct > 0 && (
+                      {it.discountRp > 0 && (
                         <span className="text-[10px] text-slate-400 line-through block">
                           {fmtIDR(lineRaw)}
                         </span>
@@ -1006,7 +1013,7 @@ export function PosClient({
                     </div>
                     <div className="text-[10px] text-slate-400">
                       {it.qty} x {fmtIDR(it.unitPrice)}
-                      {it.discountPct > 0 ? ` (Disc ${it.discountPct}%)` : ""}
+                      {it.discountRp > 0 ? ` (Disc -${fmtIDR(it.discountRp)}/pcs)` : ""}
                     </div>
                   </div>
                 ))}
