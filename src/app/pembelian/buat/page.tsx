@@ -2,7 +2,7 @@ import { AppShell } from "@/components/AppShell";
 import { BillFormClient } from "@/components/BillFormClient";
 import { requirePageSession } from "@/lib/require-page-session";
 import { prisma } from "@/lib/prisma";
-
+import { getChannelSettings } from "@/lib/channel-settings-server";
 
 export default async function NewPurchaseBillPage() {
   const { session, company } = await requirePageSession();
@@ -10,7 +10,7 @@ export default async function NewPurchaseBillPage() {
   const due = new Date(today);
   due.setDate(due.getDate() + 30);
 
-  const [seq, contacts, products, terms, taxes] = await Promise.all([
+  const [seq, contacts, products, terms, taxes, channelSettings] = await Promise.all([
     prisma.numberSequence.findUnique({
       where: { companyId_docType: { companyId: company.id, docType: "BILL" } },
     }),
@@ -26,6 +26,7 @@ export default async function NewPurchaseBillPage() {
     }),
     prisma.paymentTerm.findMany({ where: { companyId: company.id }, orderBy: { days: "asc" } }),
     prisma.tax.findMany({ where: { companyId: company.id }, orderBy: { rate: "asc" } }),
+    getChannelSettings(company.id),
   ]);
 
   const previewNo = seq
@@ -45,6 +46,7 @@ export default async function NewPurchaseBillPage() {
         products={products.map((p) => ({ ...p, buyPrice: Number(p.buyPrice) }))}
         terms={terms}
         taxes={taxes.map((t) => ({ id: t.id, name: t.name, rate: Number(t.rate) }))}
+        unitConversions={channelSettings.unitConversions ?? {}}
       />
     </AppShell>
   );

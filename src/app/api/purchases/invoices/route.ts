@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { createBalancedJournal, getNextDocNumber } from "@/lib/accounting";
+import { getChannelSettings } from "@/lib/channel-settings-server";
 
 export async function GET() {
   const session = await getSession();
@@ -233,10 +234,18 @@ export async function POST(req: Request) {
       },
     });
 
-    // Handle inventory tracking for each item
+    // Handle inventory tracking for each item (with optional unit conversion, e.g. 1 Kg -> 8 Potong)
     if (warehouse) {
+      const channelSettings = await getChannelSettings(session.companyId);
+      const unitConversions = channelSettings.unitConversions ?? {};
+
       for (const item of processedItems) {
         if (item.productId && item.product?.trackInventory) {
+          const conv = unitConversions[item.productId];
+          const factor = conv && conv.conversionFactor > 0 ? conv.conversionFactor : 1;
+          const stockQtyIn = item.qty * factor;
+          const stockUnitCost = item.unitCost / factor;
+
           // Weighted average cost calculation
           const existingStock = await prisma.warehouseStock.findUnique({
             where: { warehouseId_productId: { warehouseId: warehouse.id, productId: item.productId } },
@@ -244,11 +253,11 @@ export async function POST(req: Request) {
 
           const prevQty = existingStock ? Number(existingStock.qtyOnHand) : 0;
           const prevAvgCost = existingStock ? Number(existingStock.avgCost) : 0;
-          const newQty = prevQty + item.qty;
+          const newQty = prevQty + stockQtyIn;
           const newAvgCost =
             newQty > 0
-              ? (prevQty * prevAvgCost + item.qty * item.unitCost) / newQty
-              : item.unitCost;
+              ? (prevQty * prevAvgCost + stockQtyIn * stockUnitCost) / newQty
+              : stockUnitCost;
 
           await prisma.warehouseStock.upsert({
             where: { warehouseId_productId: { warehouseId: warehouse.id, productId: item.productId } },
@@ -259,8 +268,8 @@ export async function POST(req: Request) {
             create: {
               warehouseId: warehouse.id,
               productId: item.productId,
-              qtyOnHand: item.qty,
-              avgCost: item.unitCost,
+              qtyOnHand: stockQtyIn,
+              avgCost: stockUnitCost,
             },
           });
 
@@ -270,9 +279,9 @@ export async function POST(req: Request) {
               productId: item.productId,
               sourceType: "PURCHASE",
               sourceId: invoice.id,
-              qtyIn: item.qty,
+              qtyIn: stockQtyIn,
               qtyOut: 0,
-              unitCost: item.unitCost,
+              unitCost: stockUnitCost,
               movementDate: new Date(transDate),
             },
           });

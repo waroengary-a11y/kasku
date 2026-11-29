@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { CurrencyInput } from "@/components/CurrencyInput";
+import type { ProductUnitConversion } from "@/lib/channel-settings";
 import {
   InvoiceSummaryExtras,
   computeExtrasTotals,
@@ -68,6 +69,7 @@ export function BillFormClient({
   products,
   terms,
   taxes,
+  unitConversions = {},
 }: {
   mode: "create" | "edit";
   billId?: string;
@@ -81,6 +83,7 @@ export function BillFormClient({
   products: ProductOpt[];
   terms: TermOpt[];
   taxes: TaxOpt[];
+  unitConversions?: Record<string, ProductUnitConversion>;
 }) {
   const router = useRouter();
   const [contactId, setContactId] = useState(initialContactId || "");
@@ -116,8 +119,9 @@ export function BillFormClient({
     if (field === "productId") {
       const p = products.find((x) => x.id === val);
       if (p) {
+        const conv = unitConversions[p.id];
         next[idx].description = p.name;
-        next[idx].unit = p.unit || "pcs";
+        next[idx].unit = conv?.purchaseUnit || p.unit || "pcs";
         next[idx].unitCost = String(p.buyPrice);
         next[idx].lineTotalOverride = undefined;
       }
@@ -463,6 +467,17 @@ export function BillFormClient({
                       onChange={(e) => updateItem(idx, "unit", e.target.value)}
                       className="w-full px-2 py-1.5 border border-slate-300 rounded-lg text-xs"
                     />
+                    {(() => {
+                      const conv = unitConversions[it.productId];
+                      const p = products.find((x) => x.id === it.productId);
+                      const q = Number(it.qty) || 0;
+                      if (!conv || !p || conv.conversionFactor <= 0 || q <= 0) return null;
+                      return (
+                        <div className="text-[10px] text-purple-600 font-semibold mt-0.5 whitespace-nowrap">
+                          → +{(q * conv.conversionFactor).toLocaleString("id-ID")} {p.unit}
+                        </div>
+                      );
+                    })()}
                   </td>
                   <td className="p-2">
                     <CurrencyInput

@@ -95,6 +95,18 @@ export interface MenuVariantGroup {
   options: MenuVariantOption[];
 }
 
+// ─── 5c. Konversi Satuan Beli -> Satuan Pakai (Stok) ───────────
+export interface ProductUnitConversion {
+  purchaseUnit: string;     // Satuan saat beli, misal "Kg", "Liter", "Sak"
+  conversionFactor: number; // 1 satuan beli = X satuan stok (misal 8 Potong, 1000 Gram)
+}
+
+// ─── 5d. Resep Menu / Bill of Materials (BOM) ───────────────────
+export interface RecipeIngredient {
+  ingredientProductId: string; // ID bahan baku (Product)
+  qtyPerPortion: number;       // Takaran per 1 porsi menu (dalam satuan stok bahan baku)
+}
+
 // ─── 6. Payload Utama (disimpan di DB) ───────────────────────
 export interface ChannelSettingsPayload {
   channels: ChannelCommission[];
@@ -104,6 +116,8 @@ export interface ChannelSettingsPayload {
   strikePromos: Record<string, number>;  // productId -> harga coret global (backward compat)
   variantGroups?: MenuVariantGroup[];    // Grup variasi & tambahan menu
   productVariants?: Record<string, string[]>; // productId -> list of MenuVariantGroup.id
+  unitConversions?: Record<string, ProductUnitConversion>; // productId -> konversi satuan beli
+  recipes?: Record<string, RecipeIngredient[]>;           // menuProductId -> komposisi bahan baku
 }
 
 // ─── 7. Default Values ────────────────────────────────────────
@@ -153,6 +167,8 @@ export const DEFAULT_CHANNEL_SETTINGS: ChannelSettingsPayload = {
   strikePromos: {},
   variantGroups: [],
   productVariants: {},
+  unitConversions: {},
+  recipes: {},
 };
 
 // ─── 8. Fungsi Kalkulasi Net Revenue ──────────────────────────

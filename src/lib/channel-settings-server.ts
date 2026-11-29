@@ -24,6 +24,8 @@ export async function getChannelSettings(companyId: string): Promise<ChannelSett
       strikePromos: typeof parsed.strikePromos === "object" && parsed.strikePromos ? parsed.strikePromos : {},
       variantGroups: Array.isArray(parsed.variantGroups) ? parsed.variantGroups : [],
       productVariants: typeof parsed.productVariants === "object" && parsed.productVariants ? parsed.productVariants : {},
+      unitConversions: typeof parsed.unitConversions === "object" && parsed.unitConversions ? parsed.unitConversions : {},
+      recipes: typeof parsed.recipes === "object" && parsed.recipes ? parsed.recipes : {},
     };
   } catch {
     return DEFAULT_CHANNEL_SETTINGS;

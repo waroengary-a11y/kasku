@@ -2,12 +2,12 @@ import { AppShell } from "@/components/AppShell";
 import { ProductsClient } from "@/components/ProductsClient";
 import { requirePageSession } from "@/lib/require-page-session";
 import { prisma } from "@/lib/prisma";
-
+import { getChannelSettings } from "@/lib/channel-settings-server";
 
 export default async function ProductsPage() {
   const { session, company } = await requirePageSession();
 
-  const [products, categories, accounts] = await Promise.all([
+  const [products, categories, accounts, channelSettings] = await Promise.all([
     prisma.product.findMany({
       where: { companyId: company.id },
       include: { category: true },
@@ -22,6 +22,7 @@ export default async function ProductsPage() {
       select: { id: true, code: true, name: true, category: true },
       orderBy: { code: "asc" },
     }),
+    getChannelSettings(company.id),
   ]);
 
   return (
@@ -46,6 +47,8 @@ export default async function ProductsPage() {
         }))}
         initialCategories={categories}
         accounts={accounts}
+        initialUnitConversions={channelSettings.unitConversions ?? {}}
+        initialRecipes={channelSettings.recipes ?? {}}
       />
     </AppShell>
   );

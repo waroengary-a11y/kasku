@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { Plus, Pencil, Search, Trash2, Tag } from "lucide-react";
+import { Plus, Pencil, Search, Trash2, Tag, UtensilsCrossed } from "lucide-react";
 import { CurrencyInput } from "@/components/CurrencyInput";
+import type { ProductUnitConversion, RecipeIngredient } from "@/lib/channel-settings";
 
 interface Category {
   id: string;
@@ -43,25 +44,34 @@ const TYPE_LABELS: Record<string, string> = {
   bundle: "Paket",
 };
 
-const DEFAULT_UNITS = ["Pcs", "Kg", "LITER", "Pack", "Galon", "Box", "Lusin", "Gram", "Botol"];
+const DEFAULT_UNITS = ["Pcs", "Potong", "Porsi", "Kg", "Gram", "LITER", "Ml", "Pack", "Sak", "Galon", "Box", "Lusin", "Botol", "Tabung"];
 
 export function ProductsClient({
   initialProducts,
   initialCategories,
   accounts = [],
+  initialUnitConversions = {},
+  initialRecipes = {},
 }: {
   initialProducts: ProductItem[];
   initialCategories: Category[];
   accounts?: AccountOpt[];
+  initialUnitConversions?: Record<string, ProductUnitConversion>;
+  initialRecipes?: Record<string, RecipeIngredient[]>;
 }) {
   const [products, setProducts] = useState<ProductItem[]>(initialProducts);
   const [categories, setCategories] = useState<Category[]>(initialCategories);
+  const [unitConversions, setUnitConversions] = useState<Record<string, ProductUnitConversion>>(initialUnitConversions);
+  const [recipes, setRecipes] = useState<Record<string, RecipeIngredient[]>>(initialRecipes);
   const [search, setSearch] = useState("");
   const [filterCat, setFilterCat] = useState("all");
   const [showModal, setShowModal] = useState(false);
   const [showCatModal, setShowCatModal] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [recipeModalProduct, setRecipeModalProduct] = useState<ProductItem | null>(null);
+  const [recipeDraft, setRecipeDraft] = useState<RecipeIngredient[]>([]);
+  const [savingRecipe, setSavingRecipe] = useState(false);
 
   // Form fields
   const [sku, setSku] = useState("");
@@ -83,6 +93,8 @@ export function ProductsClient({
   const [salesAccountId, setSalesAccountId] = useState("");
   const [categoryId, setCategoryId] = useState("");
   const [trackInventory, setTrackInventory] = useState(true);
+  const [purchaseUnit, setPurchaseUnit] = useState("");
+  const [conversionFactor, setConversionFactor] = useState("");
   const [newCatName, setNewCatName] = useState("");
 
   async function refresh() {
@@ -113,6 +125,8 @@ export function ProductsClient({
     setSalesAccountId("");
     setCategoryId("");
     setTrackInventory(true);
+    setPurchaseUnit("");
+    setConversionFactor("");
     setError("");
     setShowModal(true);
   }
@@ -132,6 +146,9 @@ export function ProductsClient({
     setSalesAccountId(p.salesAccountId || "");
     setCategoryId(p.categoryId || "");
     setTrackInventory(p.trackInventory);
+    const conv = unitConversions[p.id];
+    setPurchaseUnit(conv?.purchaseUnit || "");
+    setConversionFactor(conv?.conversionFactor ? String(conv.conversionFactor) : "");
     setError("");
     setShowModal(true);
   }
@@ -169,8 +186,67 @@ export function ProductsClient({
       setError(data.error || "Gagal menyimpan produk.");
       return;
     }
+
+    const savedId: string | undefined = editId || data.product?.id;
+    if (savedId) {
+      const factor = Number(conversionFactor) || 0;
+      const pUnit = purchaseUnit.trim();
+      const nextConversions = { ...unitConversions };
+      if (isPurchased && pUnit && factor > 0 && factor !== 1) {
+        nextConversions[savedId] = { purchaseUnit: pUnit, conversionFactor: factor };
+      } else {
+        delete nextConversions[savedId];
+      }
+      setUnitConversions(nextConversions);
+      await fetch("/api/channel-settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ unitConversions: nextConversions }),
+      });
+    }
+
     setShowModal(false);
     await refresh();
+  }
+
+  function getIngredientUnitCost(ingId: string): number {
+    const ing = products.find((p) => p.id === ingId);
+    if (!ing) return 0;
+    const conv = unitConversions[ingId];
+    if (conv && conv.conversionFactor > 0) {
+      return ing.buyPrice / conv.conversionFactor;
+    }
+    return ing.buyPrice;
+  }
+
+  function openRecipeModal(p: ProductItem) {
+    setRecipeModalProduct(p);
+    setRecipeDraft(recipes[p.id] ? recipes[p.id].map((r) => ({ ...r })) : []);
+  }
+
+  async function saveRecipe() {
+    if (!recipeModalProduct) return;
+    setSavingRecipe(true);
+    try {
+      const clean = recipeDraft.filter((r) => r.ingredientProductId && r.qtyPerPortion > 0);
+      const nextRecipes = { ...recipes };
+      if (clean.length > 0) {
+        nextRecipes[recipeModalProduct.id] = clean;
+      } else {
+        delete nextRecipes[recipeModalProduct.id];
+      }
+      const res = await fetch("/api/channel-settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ recipes: nextRecipes }),
+      });
+      if (res.ok) {
+        setRecipes(nextRecipes);
+        setRecipeModalProduct(null);
+      }
+    } finally {
+      setSavingRecipe(false);
+    }
   }
 
   async function handleDelete(id: string) {
@@ -280,6 +356,21 @@ export function ProductsClient({
                   </div>
                 </div>
                 <div className="flex items-center gap-1 flex-shrink-0">
+                  {p.isSold && (
+                    <button
+                      type="button"
+                      onClick={() => openRecipeModal(p)}
+                      className={`px-2 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1 border ${
+                        (recipes[p.id]?.length ?? 0) > 0
+                          ? "bg-amber-50 text-amber-700 border-amber-200"
+                          : "bg-slate-50 text-slate-600 border-slate-200"
+                      }`}
+                      title="Atur Resep / Bahan Baku"
+                    >
+                      <UtensilsCrossed className="w-3.5 h-3.5" />
+                      {(recipes[p.id]?.length ?? 0) > 0 ? recipes[p.id].length : "Resep"}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => openEdit(p)}
@@ -442,14 +533,36 @@ export function ProductsClient({
                 </td>
                 <td className="px-4 py-3 text-slate-600">{TYPE_LABELS[p.type] || p.type}</td>
                 <td className="px-4 py-3 text-slate-600">{p.category?.name || "—"}</td>
-                <td className="px-4 py-3 text-slate-600">{p.unit}</td>
+                <td className="px-4 py-3 text-slate-600">
+                  <div>{p.unit}</div>
+                  {unitConversions[p.id] && (
+                    <div className="text-[10px] text-purple-600 font-semibold">
+                      1 {unitConversions[p.id].purchaseUnit} = {unitConversions[p.id].conversionFactor} {p.unit}
+                    </div>
+                  )}
+                </td>
                 <td className="px-4 py-3 text-right text-slate-700">
                   {p.isPurchased ? money(p.buyPrice) : "—"}
                 </td>
                 <td className="px-4 py-3 text-right font-semibold text-slate-900">
                   {p.isSold ? money(p.sellPrice) : "—"}
                 </td>
-                <td className="px-4 py-3 text-right space-x-2">
+                <td className="px-4 py-3 text-right space-x-1 whitespace-nowrap">
+                  {p.isSold && (
+                    <button
+                      type="button"
+                      onClick={() => openRecipeModal(p)}
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold border transition ${
+                        (recipes[p.id]?.length ?? 0) > 0
+                          ? "bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100"
+                          : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                      }`}
+                      title="Atur Resep / Komponen Bahan Baku"
+                    >
+                      <UtensilsCrossed className="w-3.5 h-3.5" />
+                      {(recipes[p.id]?.length ?? 0) > 0 ? `Resep (${recipes[p.id].length})` : "Resep"}
+                    </button>
+                  )}
                   <button
                     onClick={() => openEdit(p)}
                     className="text-slate-400 hover:text-blue-600 p-1"
@@ -622,31 +735,78 @@ export function ProductsClient({
                     <span>Saya membeli item ini</span>
                   </button>
                   {isPurchased && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs font-medium text-slate-700 mb-1">Harga Beli</label>
-                        <CurrencyInput
-                          value={buyPrice}
-                          onValueChange={setBuyPrice}
-                          className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-right"
-                        />
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs font-medium text-slate-700 mb-1">Harga Beli</label>
+                          <CurrencyInput
+                            value={buyPrice}
+                            onValueChange={setBuyPrice}
+                            className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-right"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-medium text-slate-700 mb-1">Akun Pembelian</label>
+                          <select
+                            value={purchaseAccountId}
+                            onChange={(e) => setPurchaseAccountId(e.target.value)}
+                            className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
+                          >
+                            <option value="">Default (Persediaan Barang)</option>
+                            {accounts
+                              .filter((a) => ["cogs", "expense", "asset"].includes(a.category))
+                              .map((a) => (
+                                <option key={a.id} value={a.id}>
+                                  {a.code} {a.name}
+                                </option>
+                              ))}
+                          </select>
+                        </div>
                       </div>
-                      <div>
-                        <label className="block text-xs font-medium text-slate-700 mb-1">Akun Pembelian</label>
-                        <select
-                          value={purchaseAccountId}
-                          onChange={(e) => setPurchaseAccountId(e.target.value)}
-                          className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
-                        >
-                          <option value="">Default (Persediaan Barang)</option>
-                          {accounts
-                            .filter((a) => ["cogs", "expense", "asset"].includes(a.category))
-                            .map((a) => (
-                              <option key={a.id} value={a.id}>
-                                {a.code} {a.name}
-                              </option>
-                            ))}
-                        </select>
+
+                      {/* Konversi Satuan Beli -> Satuan Stok */}
+                      <div className="p-3 rounded-xl bg-purple-50/60 border border-purple-200 space-y-2">
+                        <div className="text-xs font-bold text-purple-900">
+                          Konversi Satuan Beli → Stok (Opsional)
+                        </div>
+                        <p className="text-[11px] text-purple-700 leading-relaxed">
+                          Isi jika satuan saat beli berbeda dengan satuan stok (misal beli per <strong>Kg</strong>, stok disimpan per <strong>{unit || "Potong"}</strong>).
+                        </p>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                              Satuan Beli
+                            </label>
+                            <input
+                              type="text"
+                              value={purchaseUnit}
+                              onChange={(e) => setPurchaseUnit(e.target.value)}
+                              placeholder="Misal: Kg / Sak / Liter"
+                              className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                              1 {purchaseUnit || "Satuan Beli"} = ... {unit || "Stok"}
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              value={conversionFactor}
+                              onChange={(e) => setConversionFactor(e.target.value)}
+                              placeholder="Misal: 8 atau 1000"
+                              className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-right"
+                            />
+                          </div>
+                        </div>
+                        {purchaseUnit.trim() && Number(conversionFactor) > 1 && Number(buyPrice) > 0 && (
+                          <div className="text-[11px] text-purple-800 font-semibold pt-1">
+                            Simulasi: Beli 1 {purchaseUnit} ({money(Number(buyPrice))}) → masuk stok{" "}
+                            <strong>{Number(conversionFactor)} {unit}</strong> (@{" "}
+                            {money(Math.round(Number(buyPrice) / Number(conversionFactor)))}/{unit})
+                          </div>
+                        )}
                       </div>
                     </div>
                   )}
@@ -730,6 +890,147 @@ export function ProductsClient({
           </div>
         </div>
       )}
+
+      {/* Modal Resep Menu (BOM) */}
+      {recipeModalProduct && (() => {
+        const ingredientOptions = products.filter((x) => x.id !== recipeModalProduct.id && (x.isPurchased || x.trackInventory));
+        const totalModal = recipeDraft.reduce((s, r) => s + getIngredientUnitCost(r.ingredientProductId) * (Number(r.qtyPerPortion) || 0), 0);
+        const margin = recipeModalProduct.sellPrice - totalModal;
+
+        return (
+          <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+            <div className="bg-white rounded-2xl max-w-xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto shadow-2xl">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                    <UtensilsCrossed className="w-5 h-5 text-amber-600" />
+                    Resep Menu (BOM) — {recipeModalProduct.name}
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Setiap 1 porsi menu ini terjual di Kasir POS, stok bahan baku di bawah ini otomatis terpotong.
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-2.5">
+                {recipeDraft.map((row, idx) => {
+                  const ing = products.find((p) => p.id === row.ingredientProductId);
+                  const unitCost = getIngredientUnitCost(row.ingredientProductId);
+                  const lineCost = unitCost * (Number(row.qtyPerPortion) || 0);
+                  return (
+                    <div key={idx} className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap sm:flex-nowrap items-center gap-2">
+                      <select
+                        value={row.ingredientProductId}
+                        onChange={(e) =>
+                          setRecipeDraft((prev) =>
+                            prev.map((r, i) => (i === idx ? { ...r, ingredientProductId: e.target.value } : r))
+                          )
+                        }
+                        className="flex-1 min-w-[160px] px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-medium"
+                      >
+                        <option value="">-- Pilih Bahan Baku --</option>
+                        {ingredientOptions.map((opt) => (
+                          <option key={opt.id} value={opt.id}>
+                            {opt.name} ({opt.unit})
+                          </option>
+                        ))}
+                      </select>
+
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          value={row.qtyPerPortion || ""}
+                          onChange={(e) =>
+                            setRecipeDraft((prev) =>
+                              prev.map((r, i) => (i === idx ? { ...r, qtyPerPortion: Number(e.target.value) } : r))
+                            )
+                          }
+                          placeholder="Qty"
+                          className="w-20 px-2 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-bold text-right"
+                        />
+                        <span className="text-xs text-slate-500 w-14 truncate">
+                          {ing?.unit || "unit"}
+                        </span>
+                      </div>
+
+                      <div className="text-right text-xs font-semibold text-slate-700 w-24">
+                        {money(Math.round(lineCost))}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setRecipeDraft((prev) => prev.filter((_, i) => i !== idx))}
+                        className="p-1.5 text-slate-400 hover:text-rose-600"
+                        title="Hapus bahan"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  );
+                })}
+
+                {recipeDraft.length === 0 && (
+                  <div className="p-6 rounded-xl border border-dashed border-slate-300 text-center text-xs text-slate-400">
+                    Belum ada bahan baku di resep ini. Klik &ldquo;+ Tambah Bahan&rdquo; di bawah.
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setRecipeDraft((prev) => [
+                      ...prev,
+                      { ingredientProductId: ingredientOptions[0]?.id || "", qtyPerPortion: 1 },
+                    ])
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 text-xs font-semibold hover:bg-amber-100"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Tambah Bahan Baku
+                </button>
+              </div>
+
+              {/* Ringkasan HPP Modal */}
+              <div className="p-3.5 rounded-xl bg-slate-900 text-white text-xs space-y-1.5">
+                <div className="flex justify-between text-slate-300">
+                  <span>Estimasi HPP Modal / Porsi</span>
+                  <span className="font-bold text-white">{money(Math.round(totalModal))}</span>
+                </div>
+                <div className="flex justify-between text-slate-300">
+                  <span>Harga Jual Normal</span>
+                  <span className="font-bold text-white">{money(recipeModalProduct.sellPrice)}</span>
+                </div>
+                <div className="flex justify-between pt-1.5 border-t border-slate-700 font-bold text-sm">
+                  <span>Estimasi Laba Kotor</span>
+                  <span className={margin >= 0 ? "text-emerald-400" : "text-rose-400"}>
+                    {money(Math.round(margin))}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setRecipeModalProduct(null)}
+                  className="px-4 py-2 text-sm text-slate-600 hover:bg-slate-100 rounded-lg"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={savingRecipe}
+                  onClick={saveRecipe}
+                  className="px-4 py-2 text-sm bg-blue-600 text-white rounded-lg font-semibold hover:bg-blue-700 disabled:opacity-50"
+                >
+                  {savingRecipe ? "Menyimpan..." : "Simpan Resep"}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Modal Tambah Kategori */}
       {showCatModal && (

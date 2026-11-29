@@ -426,29 +426,73 @@ export async function POST(req: Request) {
       targetInvoiceCreatedAt = invoice.createdAt;
     }
 
-    // 9. Potong Stok
+    // 9. Potong Stok (jika menu punya Resep/BOM, potong bahan baku penyusunnya; jika tidak, potong produk langsung)
     const defaultWarehouse = await prisma.warehouse.findFirst({
       where: { companyId: session.companyId, isDefault: true },
     });
 
     if (defaultWarehouse) {
+      const recipes = channelSettings.recipes ?? {};
+      const unitConversions = channelSettings.unitConversions ?? {};
+
+      // Kumpulkan total pengurangan per productId agar 1 bahan yang dipakai beberapa menu terakumulasi rapi
+      const deductions = new Map<string, number>();
       for (const item of processedItems) {
-        if (!item.trackInventory) continue;
-        await prisma.warehouseStock.upsert({
-          where: { warehouseId_productId: { warehouseId: defaultWarehouse.id, productId: item.productId } },
-          update: { qtyOnHand: { decrement: item.qty } },
-          create: { warehouseId: defaultWarehouse.id, productId: item.productId, qtyOnHand: -item.qty, avgCost: item.buyPrice },
-        });
-        await prisma.stockMovement.create({
-          data: {
-            warehouseId: defaultWarehouse.id,
-            productId: item.productId,
-            sourceType: "SALE",
-            sourceId: targetInvoiceId,
-            qtyOut: item.qty,
-            unitCost: item.buyPrice,
-          },
-        });
+        const recipe = recipes[item.productId];
+        if (recipe && recipe.length > 0) {
+          for (const ing of recipe) {
+            const deductQty = item.qty * (Number(ing.qtyPerPortion) || 0);
+            if (ing.ingredientProductId && deductQty > 0) {
+              deductions.set(ing.ingredientProductId, (deductions.get(ing.ingredientProductId) || 0) + deductQty);
+            }
+          }
+        } else if (item.trackInventory) {
+          deductions.set(item.productId, (deductions.get(item.productId) || 0) + item.qty);
+        }
+      }
+
+      if (deductions.size > 0) {
+        const deductIds = Array.from(deductions.keys());
+        const [deductProducts, existingStocks] = await Promise.all([
+          prisma.product.findMany({
+            where: { id: { in: deductIds }, companyId: session.companyId },
+            select: { id: true, trackInventory: true, buyPrice: true },
+          }),
+          prisma.warehouseStock.findMany({
+            where: { warehouseId: defaultWarehouse.id, productId: { in: deductIds } },
+            select: { productId: true, avgCost: true },
+          }),
+        ]);
+        const deductProdMap = new Map(deductProducts.map((p) => [p.id, p]));
+        const stockCostMap = new Map(existingStocks.map((s) => [s.productId, Number(s.avgCost)]));
+
+        for (const [prodId, qtyOut] of deductions.entries()) {
+          const prodInfo = deductProdMap.get(prodId);
+          if (!prodInfo || !prodInfo.trackInventory) continue;
+
+          const conv = unitConversions[prodId];
+          const fallbackUnitCost =
+            conv && conv.conversionFactor > 0
+              ? Number(prodInfo.buyPrice) / conv.conversionFactor
+              : Number(prodInfo.buyPrice);
+          const unitCost = stockCostMap.get(prodId) ?? fallbackUnitCost;
+
+          await prisma.warehouseStock.upsert({
+            where: { warehouseId_productId: { warehouseId: defaultWarehouse.id, productId: prodId } },
+            update: { qtyOnHand: { decrement: qtyOut } },
+            create: { warehouseId: defaultWarehouse.id, productId: prodId, qtyOnHand: -qtyOut, avgCost: unitCost },
+          });
+          await prisma.stockMovement.create({
+            data: {
+              warehouseId: defaultWarehouse.id,
+              productId: prodId,
+              sourceType: "SALE",
+              sourceId: targetInvoiceId,
+              qtyOut,
+              unitCost,
+            },
+          });
+        }
       }
     }
 
