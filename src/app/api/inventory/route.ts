@@ -2,12 +2,13 @@ import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { createBalancedJournal, getNextDocNumber } from "@/lib/accounting";
+import { getChannelSettings } from "@/lib/channel-settings-server";
 
 export async function GET() {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const [stocks, movements] = await Promise.all([
+  const [stocks, movements, channelSettings] = await Promise.all([
     prisma.warehouseStock.findMany({
       where: { warehouse: { companyId: session.companyId }, product: { isPurchased: true } },
       include: {
@@ -25,10 +26,18 @@ export async function GET() {
       orderBy: { movementDate: "desc" },
       take: 50,
     }),
+    getChannelSettings(session.companyId),
   ]);
 
+  const recipeProductIds = new Set(
+    Object.keys(channelSettings.recipes ?? {}).filter(
+      (id) => (channelSettings.recipes?.[id]?.length ?? 0) > 0
+    )
+  );
+  const visibleStocks = stocks.filter((s) => !recipeProductIds.has(s.productId));
+
   return NextResponse.json({
-    stocks: stocks.map((s) => ({
+    stocks: visibleStocks.map((s) => ({
       id: s.id,
       warehouseId: s.warehouseId,
       productId: s.productId,

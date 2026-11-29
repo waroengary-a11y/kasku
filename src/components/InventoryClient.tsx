@@ -846,7 +846,14 @@ export function InventoryClient({
                   onChange={(e) => {
                     setAdjProductId(e.target.value);
                     const p = products.find((x) => x.id === e.target.value);
-                    if (p) setAdjCost(String(p.buyPrice));
+                    if (p) {
+                      const conv = unitConversions[p.id];
+                      const perUnit =
+                        conv && conv.conversionFactor > 0
+                          ? Math.round(p.buyPrice / conv.conversionFactor)
+                          : p.buyPrice;
+                      setAdjCost(String(perUnit));
+                    }
                   }}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
                 >

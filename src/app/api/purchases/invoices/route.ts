@@ -84,6 +84,7 @@ export async function POST(req: Request) {
       productId?: string;
       description: string;
       qty: number;
+      unit?: string;
       unitCost: number;
       taxRate?: number;
     };
@@ -95,11 +96,12 @@ export async function POST(req: Request) {
       productId?: string;
       description: string;
       qty: number;
+      unit?: string;
       unitCost: number;
       taxRate: number;
       lineSubtotal: number;
       lineTotal: number;
-      product?: { trackInventory: boolean; name: string; purchaseAccountId: string | null };
+      product?: { trackInventory: boolean; name: string; purchaseAccountId: string | null; buyPrice: unknown };
     }> = [];
 
     for (const item of items as ItemInput[]) {
@@ -112,11 +114,11 @@ export async function POST(req: Request) {
       subtotal += lineSubtotal;
       taxTotal += lineTax;
 
-      let product: { trackInventory: boolean; name: string; purchaseAccountId: string | null } | undefined;
+      let product: { trackInventory: boolean; name: string; purchaseAccountId: string | null; buyPrice: unknown } | undefined;
       if (item.productId) {
         const p = await prisma.product.findFirst({
           where: { id: item.productId, companyId: session.companyId },
-          select: { trackInventory: true, name: true, purchaseAccountId: true },
+          select: { trackInventory: true, name: true, purchaseAccountId: true, buyPrice: true },
         });
         if (p) product = p;
       }
@@ -125,6 +127,7 @@ export async function POST(req: Request) {
         productId: item.productId,
         description: item.description,
         qty,
+        unit: item.unit,
         unitCost,
         taxRate,
         lineSubtotal,
@@ -242,9 +245,29 @@ export async function POST(req: Request) {
       for (const item of processedItems) {
         if (item.productId && item.product?.trackInventory) {
           const conv = unitConversions[item.productId];
-          const factor = conv && conv.conversionFactor > 0 ? conv.conversionFactor : 1;
+          const itemUnitLower = (item.unit || "").trim().toLowerCase();
+          const stockUnitLower = (conv?.stockUnit || "").trim().toLowerCase();
+          const purchaseUnitLower = (conv?.purchaseUnit || "").trim().toLowerCase();
+          const alreadyInStockUnit =
+            Boolean(stockUnitLower) &&
+            itemUnitLower === stockUnitLower &&
+            stockUnitLower !== purchaseUnitLower;
+          const factor =
+            !alreadyInStockUnit && conv && conv.conversionFactor > 0 ? conv.conversionFactor : 1;
           const stockQtyIn = item.qty * factor;
           const stockUnitCost = item.unitCost / factor;
+
+          // Jika buyPrice produk masih 0, isi otomatis dari harga pembelian ini
+          if (Number(item.product.buyPrice) <= 0 && item.unitCost > 0) {
+            const masterBuyPrice =
+              alreadyInStockUnit && conv && conv.conversionFactor > 0
+                ? item.unitCost * conv.conversionFactor
+                : item.unitCost;
+            await prisma.product.update({
+              where: { id: item.productId },
+              data: { buyPrice: masterBuyPrice },
+            });
+          }
 
           // Weighted average cost calculation
           const existingStock = await prisma.warehouseStock.findUnique({

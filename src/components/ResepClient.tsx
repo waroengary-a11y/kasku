@@ -21,6 +21,7 @@ interface ResepClientProps {
   initialProducts: ProductItem[];
   initialRecipes: Record<string, RecipeIngredient[]>;
   initialUnitConversions: Record<string, ProductUnitConversion>;
+  stockAvgCosts?: Record<string, number>;
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────
@@ -28,7 +29,12 @@ function money(n: number) {
   return new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n);
 }
 
-export function ResepClient({ initialProducts, initialRecipes, initialUnitConversions }: ResepClientProps) {
+export function ResepClient({
+  initialProducts,
+  initialRecipes,
+  initialUnitConversions,
+  stockAvgCosts = {},
+}: ResepClientProps) {
   const [recipes, setRecipes] = useState<Record<string, RecipeIngredient[]>>(initialRecipes);
   const [unitConversions] = useState<Record<string, ProductUnitConversion>>(initialUnitConversions);
   const [search, setSearch] = useState("");
@@ -56,6 +62,10 @@ export function ResepClient({ initialProducts, initialRecipes, initialUnitConver
   }
 
   function getIngredientUnitCost(ingId: string): number {
+    // Prioritaskan HPP rata-rata aktual dari gudang jika sudah ada pembelian
+    const avg = stockAvgCosts[ingId] ?? 0;
+    if (avg > 0) return avg;
+
     const ing = initialProducts.find((p) => p.id === ingId);
     if (!ing) return 0;
     const conv = unitConversions[ingId];

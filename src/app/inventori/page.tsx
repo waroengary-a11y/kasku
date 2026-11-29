@@ -38,10 +38,18 @@ export default async function InventoryPage() {
     getChannelSettings(company.id),
   ]);
 
+  const recipeProductIds = new Set(
+    Object.keys(channelSettings.recipes ?? {}).filter(
+      (id) => (channelSettings.recipes?.[id]?.length ?? 0) > 0
+    )
+  );
+  const visibleStocks = stocks.filter((s) => !recipeProductIds.has(s.productId));
+  const visibleProducts = products.filter((p) => !recipeProductIds.has(p.id));
+
   return (
     <AppShell companyName={company.name} userName={session.name} isDemo={company.isDemo}>
       <InventoryClient
-        initialStocks={stocks.map((s) => ({
+        initialStocks={visibleStocks.map((s) => ({
           id: s.id,
           warehouseId: s.warehouseId,
           productId: s.productId,
@@ -65,7 +73,7 @@ export default async function InventoryPage() {
           product: m.product,
         }))}
         initialWarehouses={warehouses}
-        products={products.map((p) => ({ ...p, buyPrice: Number(p.buyPrice) }))}
+        products={visibleProducts.map((p) => ({ ...p, buyPrice: Number(p.buyPrice) }))}
         initialDate={today}
         unitConversions={channelSettings.unitConversions ?? {}}
         initialMinStocks={channelSettings.minStocks ?? {}}

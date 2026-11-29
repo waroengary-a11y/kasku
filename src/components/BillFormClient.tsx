@@ -185,6 +185,7 @@ export function BillFormClient({
           description:
             it.description || products.find((p) => p.id === it.productId)?.name || "Item Pembelian",
           qty: Number(it.qty) || 1,
+          unit: it.unit || "",
           unitCost: Number(it.unitCost) || 0,
           taxRate: Number(it.taxRate) || 0,
         })),
