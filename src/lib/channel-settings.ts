@@ -120,6 +120,7 @@ export interface ChannelSettingsPayload {
   unitConversions?: Record<string, ProductUnitConversion>; // productId -> konversi satuan beli
   recipes?: Record<string, RecipeIngredient[]>;           // menuProductId -> komposisi bahan baku
   minStocks?: Record<string, number>;                     // productId -> batas minimum stok (low stock alert)
+  paymentAccountMappings?: Record<string, string>;        // metode pembayaran POS -> accountId Kas/Bank
 }
 
 // ─── 7. Default Values ────────────────────────────────────────
@@ -172,6 +173,7 @@ export const DEFAULT_CHANNEL_SETTINGS: ChannelSettingsPayload = {
   unitConversions: {},
   recipes: {},
   minStocks: {},
+  paymentAccountMappings: {},
 };
 
 // ─── 8. Fungsi Kalkulasi Net Revenue ──────────────────────────

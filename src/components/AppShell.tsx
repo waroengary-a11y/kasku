@@ -104,6 +104,7 @@ function getBreadcrumbLabel(pathname: string) {
   if (pathname.startsWith("/kontak")) return "Kontak";
   if (pathname.startsWith("/laporan")) return "Laporan";
   if (pathname.startsWith("/pengaturan/promo")) return "Pengaturan Promo";
+  if (pathname.startsWith("/pengaturan/pemetaan-pembayaran")) return "Pemetaan Pembayaran POS";
   if (pathname.startsWith("/pengaturan")) return "Pengaturan";
   return "KASKU";
 }
@@ -579,6 +580,19 @@ export function AppShell({ companyName, userName, isDemo, children }: AppShellPr
                 <span>Pengaturan Promo</span>
               </Link>
 
+              <Link
+                href="/pengaturan/pemetaan-pembayaran"
+                onClick={() => setMobileOpen(false)}
+                className={`flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
+                  pathname.startsWith("/pengaturan/pemetaan-pembayaran")
+                    ? "text-yellow-300 font-bold"
+                    : "text-white/90 hover:text-white hover:bg-white/10"
+                }`}
+              >
+                <CreditCard size={19} className={pathname.startsWith("/pengaturan/pemetaan-pembayaran") ? "text-yellow-300" : "text-white"} />
+                <span>Pemetaan Pembayaran</span>
+              </Link>
+
               {/* Pengaturan */}
               {isOwner && (
                 <Link
@@ -803,6 +817,14 @@ export function AppShell({ companyName, userName, isDemo, children }: AppShellPr
           >
             <IconPengaturan />
             {!collapsed && <span>Pengaturan</span>}
+          </Link>
+          <Link
+            href="/pengaturan/pemetaan-pembayaran"
+            title={collapsed ? "Pemetaan Pembayaran" : undefined}
+            className={`kledo-nav-item ${pathname.startsWith("/pengaturan/pemetaan-pembayaran") ? "kledo-nav-item-active" : ""}`}
+          >
+            <CreditCard size={18} />
+            {!collapsed && <span>Pemetaan Pembayaran</span>}
           </Link>
           {isOwner && (
             <Link

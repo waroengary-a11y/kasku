@@ -56,6 +56,15 @@ export async function POST(req: Request) {
     if (!cashAccountId && !isOnlineChannelEarly) {
       return NextResponse.json({ error: "Pilih akun penerimaan kas/bank." }, { status: 400 });
     }
+    if (!isOnlineChannelEarly) {
+      const cashAccount = await prisma.account.findFirst({
+        where: { id: cashAccountId, companyId: session.companyId, isCashBank: true },
+        select: { id: true },
+      });
+      if (!cashAccount) {
+        return NextResponse.json({ error: "Akun Kas/Bank tidak valid untuk perusahaan ini." }, { status: 400 });
+      }
+    }
 
     // 1. Kontak pelanggan: untuk channel online pakai nama platform (GoFood/GrabFood/ShopeeFood), offline pakai Pelanggan Umum
     const isOnlineChannel = channelId !== "offline";

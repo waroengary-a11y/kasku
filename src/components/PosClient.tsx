@@ -81,7 +81,13 @@ export function PosClient({
   const [selectedCat, setSelectedCat] = useState("all");
   const [search, setSearch] = useState("");
   const [cart, setCart] = useState<CartItem[]>([]);
-  const [selectedCashId, setSelectedCashId] = useState(cashAccounts[0]?.id || "");
+  const paymentAccountMappings = channelSettings.paymentAccountMappings ?? {};
+  const defaultCashId = cashAccounts[0]?.id || "";
+  const [selectedCashId, setSelectedCashId] = useState(
+    paymentAccountMappings.Tunai && cashAccounts.some((account) => account.id === paymentAccountMappings.Tunai)
+      ? paymentAccountMappings.Tunai
+      : defaultCashId
+  );
   const [paymentMethod, setPaymentMethod] = useState("Tunai");
   const [extraDiscountTotal, setExtraDiscountTotal] = useState<number>(0);
   const [deliverySubsidy, setDeliverySubsidy] = useState<number>(0);
@@ -423,7 +429,7 @@ export function PosClient({
         </div>
 
         {/* Tipe Pelanggan / Channel Selector */}
-        <div className="flex items-center gap-2 min-w-0 max-w-[52%] sm:max-w-none">
+        <div className="hidden lg:flex items-center gap-2 min-w-0">
           <div className="flex items-center bg-slate-100 p-1 rounded-2xl border border-slate-200 min-w-0">
             <Users className="w-4 h-4 text-slate-500 ml-2 mr-1 hidden md:block" />
             <div className="flex gap-1 overflow-x-auto no-scrollbar">
@@ -460,6 +466,37 @@ export function PosClient({
           </Link>
         </div>
       </header>
+
+      {/* Full-width order-type picker on mobile so every option stays readable and easy to tap. */}
+      <section className="lg:hidden bg-white border-b border-slate-200 px-3 py-3 space-y-2">
+        <h2 className="text-xs font-bold text-slate-500">Jenis pesanan</h2>
+        <div className="grid grid-cols-2 gap-2">
+          {CHANNEL_IDS.map((cid) => {
+            const meta = CHANNEL_META[cid];
+            const cfg = channelSettings.channels.find((c) => c.channelId === cid);
+            const selected = channel === cid;
+            return (
+              <button
+                key={cid}
+                type="button"
+                onClick={() => handleChannelChange(cid)}
+                aria-pressed={selected}
+                className={`min-h-12 w-full rounded-xl border px-3 py-2 text-sm font-bold transition flex items-center justify-center gap-2 ${
+                  selected
+                    ? "border-blue-500 bg-blue-50 text-blue-700 ring-2 ring-blue-500/15"
+                    : "border-slate-200 bg-white text-slate-700 active:bg-slate-50"
+                }`}
+              >
+                <ChannelLogo channelId={cid} size={18} />
+                <span className="truncate">{meta.badge}</span>
+                {cfg && cfg.commissionPct > 0 && (
+                  <span className="shrink-0 text-[10px] text-rose-600 font-extrabold">-{cfg.commissionPct}%</span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </section>
 
       {/* Main Content: 2 Kolom (Katalog Menu + Keranjang Kasir) */}
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
@@ -752,7 +789,16 @@ export function PosClient({
                   </label>
                   <select
                     value={paymentMethod}
-                    onChange={(e) => setPaymentMethod(e.target.value)}
+                    onChange={(e) => {
+                      const method = e.target.value;
+                      setPaymentMethod(method);
+                      const mappedAccountId = paymentAccountMappings[method];
+                      setSelectedCashId(
+                        mappedAccountId && cashAccounts.some((account) => account.id === mappedAccountId)
+                          ? mappedAccountId
+                          : defaultCashId
+                      );
+                    }}
                     className="w-full px-2.5 py-2 bg-white border border-slate-300 rounded-xl font-medium"
                   >
                     <option value="Tunai">Tunai / Cash</option>

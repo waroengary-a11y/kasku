@@ -3,6 +3,25 @@ import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getChannelSettings, saveChannelSettings, ChannelSettingsPayload } from "@/lib/channel-settings-server";
 
+const PAYMENT_METHODS = ["Tunai", "QRIS", "Transfer Bank", "Kartu Debit"] as const;
+
+async function validatePaymentMappings(companyId: string, mappings: Record<string, string>) {
+  const accountIds = Object.entries(mappings)
+    .filter(([method, accountId]) => PAYMENT_METHODS.includes(method as (typeof PAYMENT_METHODS)[number]) && accountId)
+    .map(([, accountId]) => accountId);
+  if (Object.keys(mappings).some((method) => !PAYMENT_METHODS.includes(method as (typeof PAYMENT_METHODS)[number]))) {
+    throw new Error("Metode pembayaran tidak dikenal.");
+  }
+  if (accountIds.length === 0) return;
+  const validAccounts = await prisma.account.findMany({
+    where: { companyId, isCashBank: true, id: { in: accountIds } },
+    select: { id: true },
+  });
+  if (new Set(validAccounts.map((account) => account.id)).size !== new Set(accountIds).size) {
+    throw new Error("Pemetaan harus menggunakan akun Kas/Bank milik perusahaan ini.");
+  }
+}
+
 async function rescaleInventoryForConversions(
   companyId: string,
   previous: ChannelSettingsPayload["unitConversions"] = {},
@@ -57,6 +76,9 @@ export async function POST(req: Request) {
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   try {
     const body = (await req.json()) as ChannelSettingsPayload;
+    if (body.paymentAccountMappings) {
+      await validatePaymentMappings(session.companyId, body.paymentAccountMappings);
+    }
     // Preserve unitConversions & recipes if caller (e.g. ChannelSettingsClient) didn't send them
     const existing = await getChannelSettings(session.companyId);
     const merged: ChannelSettingsPayload = {
@@ -64,6 +86,7 @@ export async function POST(req: Request) {
       unitConversions: body.unitConversions ?? existing.unitConversions ?? {},
       recipes: body.recipes ?? existing.recipes ?? {},
       minStocks: body.minStocks ?? existing.minStocks ?? {},
+      paymentAccountMappings: body.paymentAccountMappings ?? existing.paymentAccountMappings ?? {},
     };
     await saveChannelSettings(session.companyId, merged);
     return NextResponse.json({ ok: true });
@@ -80,6 +103,9 @@ export async function PATCH(req: Request) {
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   try {
     const patch = (await req.json()) as Partial<ChannelSettingsPayload>;
+    if (patch.paymentAccountMappings) {
+      await validatePaymentMappings(session.companyId, patch.paymentAccountMappings);
+    }
     const existing = await getChannelSettings(session.companyId);
     const merged: ChannelSettingsPayload = {
       ...existing,
