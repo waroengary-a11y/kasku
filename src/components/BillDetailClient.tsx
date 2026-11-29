@@ -193,7 +193,7 @@ export function BillDetailClient({
               Edit
             </Link>
           )}
-          {bill.status === "OPEN" && bill.paidAmount === 0 && (
+          {bill.status !== "VOID" && (
             <button
               onClick={handleDelete}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700 hover:bg-red-100"
