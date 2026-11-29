@@ -1,13 +1,13 @@
 import { requirePageSession } from "@/lib/require-page-session";
 import { prisma } from "@/lib/prisma";
-import { getTrialBalance } from "@/lib/accounting";
+import { getCashBankAccountsWithBalance } from "@/lib/accounting";
 import { getChannelSettings } from "@/lib/channel-settings-server";
 import { PosClient } from "@/components/PosClient";
 
 export default async function KasirPage() {
   const { company } = await requirePageSession();
 
-  const [products, categories, channelSettings, { rows }] = await Promise.all([
+  const [products, categories, channelSettings, cashAccounts] = await Promise.all([
     prisma.product.findMany({
       where: { companyId: company.id, isSold: true },
       include: { category: true },
@@ -18,12 +18,8 @@ export default async function KasirPage() {
       orderBy: { name: "asc" },
     }),
     getChannelSettings(company.id),
-    getTrialBalance(company.id),
+    getCashBankAccountsWithBalance(company.id),
   ]);
-
-  const cashAccounts = rows
-    .filter((r) => r.isCashBank)
-    .map((r) => ({ id: r.id, name: r.name, balance: r.endingBalance }));
 
   return (
     <PosClient

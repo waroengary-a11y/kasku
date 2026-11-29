@@ -2,6 +2,9 @@ import { requirePageSession } from "@/lib/require-page-session";
 import { prisma } from "@/lib/prisma";
 import { AppShell } from "@/components/AppShell";
 import { DashboardClient, type DashboardPayload } from "@/components/DashboardClient";
+import { getCashBankAccountsWithBalance } from "@/lib/accounting";
+import { headers } from "next/headers";
+import { userAgent } from "next/server";
 
 
 const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agt", "Sep", "Okt", "Nov", "Des"];
@@ -42,6 +45,9 @@ function buildAgingBuckets(
 
 export default async function HomePage() {
   const { session, company } = await requirePageSession();
+  const requestHeaders = await headers();
+  const deviceType = userAgent({ headers: requestHeaders }).device.type;
+  const isMobileView = deviceType === "mobile" || deviceType === "tablet";
   const now = new Date();
 
   // Last 6 months windows
@@ -51,20 +57,58 @@ export default async function HomePage() {
     months.push({ year: d.getFullYear(), month: d.getMonth(), label: MONTH_NAMES[d.getMonth()] });
   }
 
-  const [accounts, journalLines, openSales, openPurchases, openExpenses, allSales] = await Promise.all([
+  const sixMonthStart = new Date(months[0].year, months[0].month, 1);
+  const yearStart = new Date(now.getFullYear(), 0, 1);
+  const prevMonthDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  const journalStart = new Date(
+    Math.min(sixMonthStart.getTime(), yearStart.getTime(), prevMonthDate.getTime())
+  );
+
+  const openSalesQuery = isMobileView
+    ? null
+    : prisma.salesInvoice.findMany({
+        where: { companyId: company.id, status: { in: ["OPEN", "PARTIAL"] } },
+        select: { dueDate: true, balanceDue: true, transDate: true },
+      });
+  const allSalesQuery = isMobileView
+    ? null
+    : prisma.salesInvoice.findMany({
+        where: { companyId: company.id, status: { not: "VOID" }, transDate: { gte: sixMonthStart } },
+        select: { transDate: true, grandTotal: true },
+      });
+
+  const [accounts, cashBalances, journalLines, queriedOpenSales, openPurchases, openExpenses, queriedAllSales] = await Promise.all([
     prisma.account.findMany({
       where: { companyId: company.id },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        category: true,
+        isCashBank: true,
+        normalBalance: true,
+        subCategory: true,
+      },
       orderBy: { code: "asc" },
     }),
+    getCashBankAccountsWithBalance(company.id),
     prisma.journalLine.findMany({
-      where: { journalEntry: { companyId: company.id, status: "POSTED" } },
-      include: { journalEntry: { select: { transDate: true } }, account: true },
-      orderBy: { journalEntry: { transDate: "asc" } },
+      where: {
+        journalEntry: {
+          companyId: company.id,
+          status: "POSTED",
+          transDate: { gte: journalStart },
+        },
+      },
+      select: {
+        accountId: true,
+        debit: true,
+        credit: true,
+        journalEntry: { select: { transDate: true } },
+        account: { select: { category: true, isCashBank: true, name: true } },
+      },
     }),
-    prisma.salesInvoice.findMany({
-      where: { companyId: company.id, status: { in: ["OPEN", "PARTIAL"] } },
-      select: { dueDate: true, balanceDue: true, transDate: true },
-    }),
+    openSalesQuery,
     prisma.purchaseInvoice.findMany({
       where: { companyId: company.id, status: { in: ["OPEN", "PARTIAL"] } },
       select: { dueDate: true, balanceDue: true, transDate: true },
@@ -73,23 +117,24 @@ export default async function HomePage() {
       where: { companyId: company.id, status: { not: "PAID" } },
       select: { dueDate: true, transDate: true, grandTotal: true, paidAmount: true },
     }),
-    prisma.salesInvoice.findMany({
-      where: { companyId: company.id, status: { not: "VOID" } },
-      select: { transDate: true, grandTotal: true },
-    }),
+    allSalesQuery,
   ]);
 
+  const openSales = queriedOpenSales ?? [];
+  const allSales = queriedAllSales ?? [];
   const cashAccounts = accounts.filter((a) => a.isCashBank);
+  const cashBalanceById = new Map(cashBalances.map((account) => [account.id, account.balance]));
 
   // 1. Per-cash-account running balance over 6 months
   const cashWidgets: DashboardPayload["cashWidgets"] = cashAccounts.map((acc) => {
     const accLines = journalLines.filter((l) => l.accountId === acc.id);
-    const totalBalance = accLines.reduce((s, l) => s + Number(l.debit) - Number(l.credit), 0);
+    const totalBalance = cashBalanceById.get(acc.id) ?? 0;
     const series = months.map((m) => {
       const endOfMonth = new Date(m.year, m.month + 1, 0, 23, 59, 59);
-      const val = accLines
-        .filter((l) => new Date(l.journalEntry.transDate) <= endOfMonth)
+      const movementAfterMonth = accLines
+        .filter((l) => new Date(l.journalEntry.transDate) > endOfMonth)
         .reduce((s, l) => s + Number(l.debit) - Number(l.credit), 0);
+      const val = totalBalance - movementAfterMonth;
       return { label: m.label, value: val };
     });
     return { id: acc.id, code: acc.code, name: acc.name, balance: totalBalance, series };
@@ -151,7 +196,7 @@ export default async function HomePage() {
     for (const l of journalLines) {
       const d = new Date(l.journalEntry.transDate);
       if (d.getFullYear() !== m.year || d.getMonth() !== m.month) continue;
-      if (l.account.isCashBank && l.account.category === "asset") {
+      if (!isMobileView && l.account.isCashBank && l.account.category === "asset") {
         cashIn += Number(l.debit);
         cashOut += Number(l.credit);
       }
@@ -171,18 +216,22 @@ export default async function HomePage() {
       .reduce((sum, s) => sum + Number(s.grandTotal), 0);
     salesSeries.push({ label: m.label, value: monthSales });
 
-    const monthAr = openSales
-      .filter((s) => {
-        const d = new Date(s.transDate);
-        return d.getFullYear() === m.year && d.getMonth() === m.month;
-      })
-      .reduce((sum, s) => sum + Number(s.balanceDue), 0);
-    const monthAp = openPayables
-      .filter((p) => {
-        const d = new Date(p.transDate);
-        return d.getFullYear() === m.year && d.getMonth() === m.month;
-      })
-      .reduce((sum, p) => sum + p.balanceDue, 0);
+    const monthAr = isMobileView
+      ? 0
+      : openSales
+          .filter((s) => {
+            const d = new Date(s.transDate);
+            return d.getFullYear() === m.year && d.getMonth() === m.month;
+          })
+          .reduce((sum, s) => sum + Number(s.balanceDue), 0);
+    const monthAp = isMobileView
+      ? 0
+      : openPayables
+          .filter((p) => {
+            const d = new Date(p.transDate);
+            return d.getFullYear() === m.year && d.getMonth() === m.month;
+          })
+          .reduce((sum, p) => sum + p.balanceDue, 0);
     arApSeries.push({ label: m.label, ar: monthAr, ap: monthAp, net: monthAr - monthAp });
   }
 
@@ -197,27 +246,28 @@ export default async function HomePage() {
     }, 0);
 
   // 5. Net Pergerakan Akun (Kas/Bank + Piutang + Utang)
-  const prevMonthDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-  const netAccountMovements = accounts
-    .filter((a) => a.isCashBank || a.subCategory === "piutang" || a.subCategory === "utang_usaha")
-    .map((acc) => {
-      const calc = (fn: (d: Date) => boolean) =>
-        journalLines
-          .filter((l) => l.accountId === acc.id && fn(new Date(l.journalEntry.transDate)))
-          .reduce(
-            (s, l) =>
-              s + (acc.normalBalance === "DEBIT" ? Number(l.debit) - Number(l.credit) : Number(l.credit) - Number(l.debit)),
-            0
-          );
-      return {
-        id: acc.id,
-        code: acc.code,
-        name: acc.name,
-        thisMonth: calc((d) => d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth()),
-        thisYear: calc((d) => d.getFullYear() === now.getFullYear()),
-        lastMonth: calc((d) => d.getFullYear() === prevMonthDate.getFullYear() && d.getMonth() === prevMonthDate.getMonth()),
-      };
-    });
+  const netAccountMovements = isMobileView
+    ? []
+    : accounts
+        .filter((a) => a.isCashBank || a.subCategory === "piutang" || a.subCategory === "utang_usaha")
+        .map((acc) => {
+          const calc = (fn: (d: Date) => boolean) =>
+            journalLines
+              .filter((l) => l.accountId === acc.id && fn(new Date(l.journalEntry.transDate)))
+              .reduce(
+                (s, l) =>
+                  s + (acc.normalBalance === "DEBIT" ? Number(l.debit) - Number(l.credit) : Number(l.credit) - Number(l.debit)),
+                0
+              );
+          return {
+            id: acc.id,
+            code: acc.code,
+            name: acc.name,
+            thisMonth: calc((d) => d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth()),
+            thisYear: calc((d) => d.getFullYear() === now.getFullYear()),
+            lastMonth: calc((d) => d.getFullYear() === prevMonthDate.getFullYear() && d.getMonth() === prevMonthDate.getMonth()),
+          };
+        });
 
   const thisMonthSalesList = allSales.filter((s) => {
     const d = new Date(s.transDate);
@@ -252,6 +302,7 @@ export default async function HomePage() {
         data={payload}
         companyName={company.name}
         userName={session.name}
+        isMobileView={isMobileView}
       />
     </AppShell>
   );

@@ -171,10 +171,12 @@ export function DashboardClient({
   data,
   companyName,
   userName = "RENDY",
+  isMobileView,
 }: {
   data: DashboardPayload;
   companyName?: string;
   userName?: string;
+  isMobileView: boolean;
 }) {
   const [search, setSearch] = useState("");
   const [customizeOpen, setCustomizeOpen] = useState(false);
@@ -248,11 +250,13 @@ export function DashboardClient({
   ];
 
   return (
-    <div>
+    <>
+      {isMobileView ? (
+        <>
       {/* ==================================================== */}
       {/* MOBILE DASHBOARD VIEW (Matches Screenshot 1 EXACTLY) */}
       {/* ==================================================== */}
-      <div className="block lg:hidden bg-slate-50 min-h-screen pb-14">
+      <div className="bg-slate-50 min-h-screen pb-14">
         {/* Curved Blue Hero Greeting */}
         <div className="bg-gradient-to-b from-blue-700 via-blue-700 to-blue-800 text-white px-5 pt-3 pb-16 rounded-b-[36px] relative overflow-hidden">
           {/* Decorative 8-dot grid on top right */}
@@ -457,11 +461,13 @@ export function DashboardClient({
           </div>
         </div>
       </div>
-
+        </>
+      ) : (
+        <>
       {/* ==================================================== */}
       {/* DESKTOP DASHBOARD VIEW (Unchanged Desktop Experience) */}
       {/* ==================================================== */}
-      <div className="hidden lg:block space-y-5">
+      <div className="space-y-5">
         {/* Header Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold text-slate-900">Beranda</h1>
@@ -762,6 +768,8 @@ export function DashboardClient({
         )}
       </div>
       </div>
-    </div>
+        </>
+      )}
+    </>
   );
 }
