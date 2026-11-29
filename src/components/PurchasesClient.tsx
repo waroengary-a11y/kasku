@@ -19,8 +19,14 @@ import {
   X,
 } from "lucide-react";
 import { BulkPaymentModal } from "@/components/BulkPaymentModal";
+import { BillFormClient } from "@/components/BillFormClient";
+import { QuickEntryModal } from "@/components/QuickEntryModal";
+import type { ProductUnitConversion } from "@/lib/channel-settings";
 
 type Option = { id: string; name: string };
+type PurchaseProductOption = { id: string; sku: string; name: string; unit: string; buyPrice: number };
+type TermOption = { id: string; name: string; days: number };
+type TaxOption = { id: string; name: string; rate: number };
 type Invoice = {
   id: string;
   billNo: string;
@@ -56,12 +62,24 @@ function StatusText({ status }: { status: string }) {
 
 export function PurchasesClient({
   invoices,
+  contacts = [],
+  products = [],
+  terms = [],
+  taxes = [],
+  unitConversions = {},
+  initialNo = "BILL-0001",
+  initialTransDate = new Date().toISOString().slice(0, 10),
+  initialDueDate = "",
 }: {
   invoices: Invoice[];
   contacts?: Option[];
-  products?: unknown[];
+  products?: PurchaseProductOption[];
   initialTransDate?: string;
   initialDueDate?: string;
+  initialNo?: string;
+  terms?: TermOption[];
+  taxes?: TaxOption[];
+  unitConversions?: Record<string, ProductUnitConversion>;
 }) {
   const router = useRouter();
   const [statusTab, setStatusTab] = useState<string>("ALL");
@@ -70,6 +88,7 @@ export function PurchasesClient({
   const [endDate, setEndDate] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkPayOpen, setBulkPayOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
   const [deletingSelected, setDeletingSelected] = useState(false);
   const [showAllTotal, setShowAllTotal] = useState(false);
   const [page, setPage] = useState(1);
@@ -344,15 +363,16 @@ export function PurchasesClient({
         )}
 
         {/* Mobile FAB */}
-        <Link
-          href="/pembelian/buat"
+        <button
+          type="button"
+          onClick={() => setCreateOpen(true)}
           aria-label="Buat Pembelian Baru"
           className={`fixed right-5 w-14 h-14 rounded-full bg-blue-600 text-white shadow-xl shadow-blue-600/30 flex items-center justify-center z-30 active:scale-95 transition-all ${
             selectedIds.length > 0 ? "bottom-24" : "bottom-6"
           }`}
         >
           <Plus className="w-6 h-6" />
-        </Link>
+        </button>
 
         {/* Mobile Multi-Select Bulk Action Bar */}
         {selectedIds.length > 0 && (
@@ -414,13 +434,14 @@ export function PurchasesClient({
             <BarChart3 className="w-3.5 h-3.5" />
             Laporan
           </Link>
-          <Link
-            href="/pembelian/buat"
+          <button
+            type="button"
+            onClick={() => setCreateOpen(true)}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700"
           >
             <Plus className="w-3.5 h-3.5" />
             Tambah
-          </Link>
+          </button>
           <button
             onClick={() => window.print()}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50"
@@ -707,6 +728,24 @@ export function PurchasesClient({
             balanceDue: inv.balanceDue,
           }))}
       />
+      {createOpen && (
+        <QuickEntryModal onClose={() => setCreateOpen(false)}>
+          <BillFormClient
+            key={`quick-purchase-${initialNo}`}
+            mode="create"
+            initialNo={initialNo}
+            initialContactId=""
+            initialTransDate={initialTransDate}
+            initialDueDate={initialDueDate || initialTransDate}
+            contacts={contacts}
+            products={products}
+            terms={terms}
+            taxes={taxes}
+            unitConversions={unitConversions}
+            onCancel={() => setCreateOpen(false)}
+          />
+        </QuickEntryModal>
+      )}
       </div>
     </div>
   );

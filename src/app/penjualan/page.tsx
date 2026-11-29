@@ -9,7 +9,7 @@ export default async function SalesPage() {
   const today = new Date();
   const due = new Date(today);
   due.setDate(due.getDate() + 30);
-  const [invoices, contacts, products, warehouses] = await Promise.all([
+  const [invoices, contacts, products, warehouses, seq, terms, taxes] = await Promise.all([
     prisma.salesInvoice.findMany({
       where: { companyId: company.id },
       include: { contact: { select: { id: true, name: true } }, items: true },
@@ -22,7 +22,7 @@ export default async function SalesPage() {
     }),
     prisma.product.findMany({
       where: { companyId: company.id, isSold: true },
-      select: { id: true, name: true, sku: true, sellPrice: true },
+      select: { id: true, name: true, sku: true, barcode: true, unit: true, sellPrice: true },
       orderBy: { name: "asc" },
     }),
     prisma.warehouse.findMany({
@@ -30,7 +30,14 @@ export default async function SalesPage() {
       select: { id: true, name: true, isDefault: true },
       orderBy: [{ isDefault: "desc" }, { name: "asc" }],
     }),
+    prisma.numberSequence.findUnique({
+      where: { companyId_docType: { companyId: company.id, docType: "INV" } },
+    }),
+    prisma.paymentTerm.findMany({ where: { companyId: company.id }, orderBy: { days: "asc" } }),
+    prisma.tax.findMany({ where: { companyId: company.id }, orderBy: { rate: "asc" } }),
   ]);
+
+  const previewNo = seq ? `${seq.prefix}${String(seq.nextNumber).padStart(seq.padding, "0")}` : "INV-0001";
 
   return (
     <AppShell companyName={company.name} userName={session.name} isDemo={company.isDemo}>
@@ -51,6 +58,9 @@ export default async function SalesPage() {
         warehouses={warehouses}
         initialTransDate={today.toISOString().slice(0, 10)}
         initialDueDate={due.toISOString().slice(0, 10)}
+        initialNo={previewNo}
+        terms={terms}
+        taxes={taxes.map((tax) => ({ id: tax.id, name: tax.name, rate: Number(tax.rate) }))}
       />
     </AppShell>
   );

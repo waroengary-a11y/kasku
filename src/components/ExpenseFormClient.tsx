@@ -43,6 +43,7 @@ export function ExpenseFormClient({
   contacts,
   expenseAccounts,
   cashAccounts,
+  onCancel,
 }: {
   mode: "create" | "edit";
   expenseId?: string;
@@ -54,6 +55,7 @@ export function ExpenseFormClient({
   contacts: ContactOpt[];
   expenseAccounts: AccountOpt[];
   cashAccounts: CashOpt[];
+  onCancel?: () => void;
 }) {
   const router = useRouter();
   const [contactId, setContactId] = useState(initialContactId);
@@ -117,12 +119,11 @@ export function ExpenseFormClient({
         <h1 className="text-2xl font-bold text-slate-900">
           {mode === "edit" ? `Edit Biaya ${initialNo}` : "Catat Biaya Baru"}
         </h1>
-        <Link
-          href={mode === "edit" && expenseId ? `/biaya/${expenseId}` : "/biaya"}
-          className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-700 hover:bg-slate-50"
-        >
-          Kembali
-        </Link>
+        {onCancel ? (
+          <button type="button" onClick={onCancel} className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-700 hover:bg-slate-50">Kembali</button>
+        ) : (
+          <Link href={mode === "edit" && expenseId ? `/biaya/${expenseId}` : "/biaya"} className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-700 hover:bg-slate-50">Kembali</Link>
+        )}
       </div>
 
       {error && (
@@ -372,12 +373,11 @@ export function ExpenseFormClient({
         </div>
 
         <div className="flex justify-end gap-2 pt-4 border-t border-slate-100">
-          <Link
-            href={mode === "edit" && expenseId ? `/biaya/${expenseId}` : "/biaya"}
-            className="px-5 py-2.5 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50"
-          >
-            Batal
-          </Link>
+          {onCancel ? (
+            <button type="button" onClick={onCancel} className="px-5 py-2.5 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50">Batal</button>
+          ) : (
+            <Link href={mode === "edit" && expenseId ? `/biaya/${expenseId}` : "/biaya"} className="px-5 py-2.5 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50">Batal</Link>
+          )}
           <button
             type="submit"
             disabled={saving || grandTotal <= 0}

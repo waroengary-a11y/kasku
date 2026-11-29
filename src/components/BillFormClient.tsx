@@ -70,6 +70,7 @@ export function BillFormClient({
   terms,
   taxes,
   unitConversions = {},
+  onCancel,
 }: {
   mode: "create" | "edit";
   billId?: string;
@@ -84,6 +85,7 @@ export function BillFormClient({
   terms: TermOpt[];
   taxes: TaxOpt[];
   unitConversions?: Record<string, ProductUnitConversion>;
+  onCancel?: () => void;
 }) {
   const router = useRouter();
   const [contactId, setContactId] = useState(initialContactId || "");
@@ -218,12 +220,11 @@ export function BillFormClient({
         <h1 className="text-2xl font-bold text-slate-900">
           {mode === "edit" ? `Edit Tagihan Pembelian ${initialNo}` : "Tambah Tagihan Pembelian"}
         </h1>
-        <Link
-          href={mode === "edit" && billId ? `/pembelian/${billId}` : "/pembelian"}
-          className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-700 hover:bg-slate-50"
-        >
-          Kembali
-        </Link>
+        {onCancel ? (
+          <button type="button" onClick={onCancel} className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-700 hover:bg-slate-50">Kembali</button>
+        ) : (
+          <Link href={mode === "edit" && billId ? `/pembelian/${billId}` : "/pembelian"} className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-700 hover:bg-slate-50">Kembali</Link>
+        )}
       </div>
 
       {error && (
@@ -568,12 +569,11 @@ export function BillFormClient({
         </div>
 
         <div className="flex justify-end gap-2 pt-4 border-t border-slate-100">
-          <Link
-            href={mode === "edit" && billId ? `/pembelian/${billId}` : "/pembelian"}
-            className="px-5 py-2.5 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50"
-          >
-            Batal
-          </Link>
+          {onCancel ? (
+            <button type="button" onClick={onCancel} className="px-5 py-2.5 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50">Batal</button>
+          ) : (
+            <Link href={mode === "edit" && billId ? `/pembelian/${billId}` : "/pembelian"} className="px-5 py-2.5 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50">Batal</Link>
+          )}
           <button
             type="submit"
             disabled={saving || grandTotal <= 0}

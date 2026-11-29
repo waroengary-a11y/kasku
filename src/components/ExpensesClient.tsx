@@ -14,8 +14,12 @@ import {
   X,
 } from "lucide-react";
 import { BulkPaymentModal } from "@/components/BulkPaymentModal";
+import { ExpenseFormClient } from "@/components/ExpenseFormClient";
+import { QuickEntryModal } from "@/components/QuickEntryModal";
 
 type Option = { id: string; name: string };
+type ExpenseAccountOption = { id: string; code: string; name: string };
+type CashAccountOption = { id: string; name: string; balance: number };
 type ExpenseRow = {
   id: string;
   expenseNo: string;
@@ -47,16 +51,25 @@ function StatusBadge({ status }: { status: string }) {
 
 export function ExpensesClient({
   expenses,
+  contacts = [],
+  expenseAccounts = [],
+  cashAccounts = [],
+  initialDate = new Date().toISOString().slice(0, 10),
+  initialDueDate = "",
+  initialNo = "EXP-0001",
 }: {
   expenses: ExpenseRow[];
   contacts?: Option[];
-  expenseAccounts?: unknown[];
-  cashAccounts?: unknown[];
+  expenseAccounts?: ExpenseAccountOption[];
+  cashAccounts?: CashAccountOption[];
   initialDate?: string;
+  initialDueDate?: string;
+  initialNo?: string;
 }) {
   const router = useRouter();
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkPayOpen, setBulkPayOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
 
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressTriggered = useRef(false);
@@ -196,15 +209,16 @@ export function ExpensesClient({
           )}
         </div>
 
-        <Link
-          href="/biaya/buat"
+        <button
+          type="button"
+          onClick={() => setCreateOpen(true)}
           aria-label="Catat Biaya Baru"
           className={`fixed right-5 w-14 h-14 rounded-full bg-blue-600 text-white shadow-xl shadow-blue-600/30 flex items-center justify-center z-30 active:scale-95 transition-all ${
             selectedIds.length > 0 ? "bottom-24" : "bottom-6"
           }`}
         >
           <Plus className="w-6 h-6" />
-        </Link>
+        </button>
 
         {/* Mobile Multi-Select Bulk Action Bar */}
         {selectedIds.length > 0 && (
@@ -253,13 +267,14 @@ export function ExpensesClient({
             Catat biaya operasional, kasbon, edit/hapus, dan pantau riwayat pembayarannya.
           </p>
         </div>
-        <Link
-          href="/biaya/buat"
+        <button
+          type="button"
+          onClick={() => setCreateOpen(true)}
           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700"
         >
           <Plus className="w-4 h-4" />
           Catat Biaya
-        </Link>
+        </button>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -389,6 +404,22 @@ export function ExpensesClient({
             balanceDue: Math.max(0, exp.grandTotal - exp.paidAmount),
           }))}
       />
+      {createOpen && (
+        <QuickEntryModal onClose={() => setCreateOpen(false)}>
+          <ExpenseFormClient
+            key={`quick-expense-${initialNo}`}
+            mode="create"
+            initialNo={initialNo}
+            initialContactId=""
+            initialTransDate={initialDate}
+            initialDueDate={initialDueDate || initialDate}
+            contacts={contacts}
+            expenseAccounts={expenseAccounts}
+            cashAccounts={cashAccounts}
+            onCancel={() => setCreateOpen(false)}
+          />
+        </QuickEntryModal>
+      )}
       </div>
     </div>
   );
