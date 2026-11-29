@@ -1,5 +1,6 @@
 import { cookies, headers } from "next/headers";
 import { SignJWT, jwtVerify } from "jose";
+import { prisma } from "@/lib/prisma";
 
 const SECRET = new TextEncoder().encode(
   process.env.AUTH_SECRET || "kasku-dev-secret-change-in-production-2026"
@@ -28,12 +29,17 @@ export async function getSession(): Promise<SessionPayload | null> {
 
   try {
     const { payload } = await jwtVerify(token, SECRET);
-    return {
+    const session = {
       userId: String(payload.userId),
       companyId: String(payload.companyId),
       email: String(payload.email),
       name: String(payload.name),
     };
+    const membership = await prisma.companyUser.findUnique({
+      where: { companyId_userId: { companyId: session.companyId, userId: session.userId } },
+      select: { isActive: true },
+    });
+    return membership?.isActive ? session : null;
   } catch {
     return null;
   }

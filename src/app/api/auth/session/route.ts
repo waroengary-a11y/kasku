@@ -11,6 +11,13 @@ export async function GET() {
   const session = await getSession();
   if (!session) return NextResponse.json({ user: null }, { status: 401 });
 
-  const company = await prisma.company.findUnique({ where: { id: session.companyId } });
-  return NextResponse.json({ user: session, company });
+  const [company, membership] = await Promise.all([
+    prisma.company.findUnique({ where: { id: session.companyId } }),
+    prisma.companyUser.findUnique({
+      where: { companyId_userId: { companyId: session.companyId, userId: session.userId } },
+      include: { role: { select: { name: true } } },
+    }),
+  ]);
+  if (!membership?.isActive) return NextResponse.json({ user: null }, { status: 401 });
+  return NextResponse.json({ user: session, company, roleName: membership.role.name });
 }

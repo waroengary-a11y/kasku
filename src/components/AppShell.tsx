@@ -145,6 +145,20 @@ export function AppShell({ companyName, userName, isDemo, children }: AppShellPr
   const [showNewCompany, setShowNewCompany] = useState(false);
   const [newCompanyName, setNewCompanyName] = useState("");
   const [newCompanyDemo, setNewCompanyDemo] = useState(false);
+  const [isOwner, setIsOwner] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/auth/session")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active) setIsOwner(data?.roleName === "Owner");
+      })
+      .catch(() => {
+        if (active) setIsOwner(false);
+      });
+    return () => { active = false; };
+  }, []);
 
   async function toggleCompanyDropdown() {
     const next = !companyDropdownOpen;
@@ -566,6 +580,20 @@ export function AppShell({ companyName, userName, isDemo, children }: AppShellPr
               </Link>
 
               {/* Pengaturan */}
+              {isOwner && (
+                <Link
+                  href="/pengaturan/karyawan"
+                  onClick={() => setMobileOpen(false)}
+                  className={`flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
+                    pathname.startsWith("/pengaturan/karyawan")
+                      ? "text-yellow-300 font-bold"
+                      : "text-white/90 hover:text-white hover:bg-white/10"
+                  }`}
+                >
+                  <Users size={19} className={pathname.startsWith("/pengaturan/karyawan") ? "text-yellow-300" : "text-white"} />
+                  <span>Karyawan</span>
+                </Link>
+              )}
               <Link
                 href="/pengaturan"
                 onClick={() => setMobileOpen(false)}
@@ -776,6 +804,16 @@ export function AppShell({ companyName, userName, isDemo, children }: AppShellPr
             <IconPengaturan />
             {!collapsed && <span>Pengaturan</span>}
           </Link>
+          {isOwner && (
+            <Link
+              href="/pengaturan/karyawan"
+              title={collapsed ? "Karyawan" : undefined}
+              className={`kledo-nav-item ${pathname.startsWith("/pengaturan/karyawan") ? "kledo-nav-item-active" : ""}`}
+            >
+              <Users size={18} />
+              {!collapsed && <span>Karyawan</span>}
+            </Link>
+          )}
           <div className="kledo-profile">
             <div className="kledo-avatar" title={collapsed ? `${userName} (${companyName})` : undefined}>
               {userName.slice(0, 1).toUpperCase()}

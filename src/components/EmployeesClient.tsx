@@ -1,0 +1,139 @@
+"use client";
+
+import { useState } from "react";
+import { LockKeyhole, Plus, UserRound, Users } from "lucide-react";
+
+interface Employee {
+  membershipId: string;
+  isActive: boolean;
+  createdAt: string;
+  user: { id: string; name: string; email: string };
+}
+
+export function EmployeesClient({ initialEmployees }: { initialEmployees: Employee[] }) {
+  const [employees, setEmployees] = useState(initialEmployees);
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  async function createEmployee(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+    setNotice("");
+    setBusy(true);
+    try {
+      const response = await fetch("/api/employees", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, email, password }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        setError(data.error || "Akun karyawan gagal dibuat.");
+        return;
+      }
+      setEmployees((current) => [data.employee, ...current]);
+      setNotice(`Akun untuk ${data.employee.user.name} berhasil dibuat.`);
+      setName("");
+      setEmail("");
+      setPassword("");
+    } catch {
+      setError("Tidak dapat terhubung ke server.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function toggleEmployee(employee: Employee) {
+    setError("");
+    setNotice("");
+    const nextStatus = !employee.isActive;
+    const response = await fetch(`/api/employees/${employee.membershipId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ isActive: nextStatus }),
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      setError(data.error || "Status akun gagal diubah.");
+      return;
+    }
+    setEmployees((current) => current.map((item) => item.membershipId === employee.membershipId
+      ? { ...item, isActive: nextStatus }
+      : item));
+    setNotice(nextStatus ? "Akun karyawan diaktifkan." : "Akun karyawan dinonaktifkan.");
+  }
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-6">
+      <header>
+        <div className="flex items-center gap-3">
+          <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-100 text-blue-700"><Users size={22} /></span>
+          <div>
+            <h1 className="text-2xl font-bold text-slate-900">Karyawan</h1>
+            <p className="text-sm text-slate-500">Buat dan kelola akun login karyawan untuk perusahaan ini.</p>
+          </div>
+        </div>
+      </header>
+
+      {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+      {notice && <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</p>}
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+        <div className="mb-5 flex items-center gap-2">
+          <Plus size={19} className="text-blue-600" />
+          <h2 className="font-semibold text-slate-900">Buat akun karyawan</h2>
+        </div>
+        <form onSubmit={createEmployee} className="grid gap-4 md:grid-cols-2">
+          <label className="text-sm font-medium text-slate-700">Nama karyawan
+            <input required maxLength={100} value={name} onChange={(event) => setName(event.target.value)} className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5 font-normal" placeholder="Nama lengkap" />
+          </label>
+          <label className="text-sm font-medium text-slate-700">Email untuk login
+            <input required type="email" autoComplete="off" value={email} onChange={(event) => setEmail(event.target.value)} className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5 font-normal" placeholder="nama@email.com" />
+          </label>
+          <label className="text-sm font-medium text-slate-700">Kata sandi awal
+            <input required minLength={8} type="password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5 font-normal" placeholder="Minimal 8 karakter" />
+          </label>
+          <div className="flex items-end">
+            <button disabled={busy} className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 font-semibold text-white hover:bg-blue-700 disabled:cursor-wait disabled:opacity-60 md:w-auto">
+              <Plus size={17} /> {busy ? "Membuat akun…" : "Buat akun"}
+            </button>
+          </div>
+        </form>
+        <div className="mt-5 flex gap-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+          <LockKeyhole size={18} className="mt-0.5 shrink-0" />
+          <p>Kata sandi disimpan dalam bentuk hash, tidak dapat dilihat kembali setelah akun dibuat. Berikan kata sandi awal kepada karyawan secara pribadi.</p>
+        </div>
+        <p className="mt-3 text-xs text-slate-500">Akun karyawan saat ini memiliki akses aplikasi yang sama dengan akun owner. Pembatasan akses per menu belum tersedia.</p>
+      </section>
+
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="border-b border-slate-200 px-5 py-4 sm:px-6">
+          <h2 className="font-semibold text-slate-900">Daftar akun</h2>
+        </div>
+        {employees.length === 0 ? (
+          <div className="p-10 text-center text-sm text-slate-500"><UserRound className="mx-auto mb-2 text-slate-400" />Belum ada akun karyawan.</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[620px] text-left text-sm">
+              <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-6 py-3">Nama</th><th className="px-6 py-3">Email login</th><th className="px-6 py-3">Status</th><th className="px-6 py-3 text-right">Aksi</th></tr></thead>
+              <tbody className="divide-y divide-slate-100">
+                {employees.map((employee) => (
+                  <tr key={employee.membershipId}>
+                    <td className="px-6 py-4 font-medium text-slate-900">{employee.user.name}</td>
+                    <td className="px-6 py-4 text-slate-600">{employee.user.email}</td>
+                    <td className="px-6 py-4"><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${employee.isActive ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>{employee.isActive ? "Aktif" : "Nonaktif"}</span></td>
+                    <td className="px-6 py-4 text-right"><button onClick={() => void toggleEmployee(employee)} className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${employee.isActive ? "border-red-200 text-red-700 hover:bg-red-50" : "border-blue-200 text-blue-700 hover:bg-blue-50"}`}>{employee.isActive ? "Nonaktifkan" : "Aktifkan"}</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
