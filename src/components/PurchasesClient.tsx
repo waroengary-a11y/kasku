@@ -15,6 +15,7 @@ import {
   Plus,
   Printer,
   Search,
+  Trash2,
   X,
 } from "lucide-react";
 import { BulkPaymentModal } from "@/components/BulkPaymentModal";
@@ -69,6 +70,7 @@ export function PurchasesClient({
   const [endDate, setEndDate] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkPayOpen, setBulkPayOpen] = useState(false);
+  const [deletingSelected, setDeletingSelected] = useState(false);
   const [showAllTotal, setShowAllTotal] = useState(false);
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(15);
@@ -140,6 +142,27 @@ export function PurchasesClient({
     if (selectedIds.length > 0) {
       e.preventDefault();
       toggleItem(id);
+    }
+  }
+
+  async function deleteSelected() {
+    if (deletingSelected || selectedIds.length === 0) return;
+    if (!confirm(`Hapus ${selectedIds.length} tagihan pembelian terpilih? Pembayaran akan dibalik ke saldo kas/bank dan stok yang masih tersedia akan dikurangi. Jika stok tidak cukup atau ada data yang tidak aman, seluruh proses dibatalkan.`)) return;
+    setDeletingSelected(true);
+    try {
+      const response = await fetch("/api/purchases/invoices/bulk-delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids: selectedIds }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Gagal menghapus tagihan pembelian terpilih.");
+      setSelectedIds([]);
+      router.refresh();
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "Gagal menghapus tagihan pembelian terpilih.");
+    } finally {
+      setDeletingSelected(false);
     }
   }
 
@@ -364,6 +387,15 @@ export function PurchasesClient({
                 <Check className="w-4 h-4 stroke-[2.5]" />
                 <span>Set Lunas</span>
               </button>
+              <button
+                type="button"
+                disabled={deletingSelected}
+                onClick={deleteSelected}
+                className="flex-1 py-2.5 px-3 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-sm"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>{deletingSelected ? "Menghapus…" : "Hapus"}</span>
+              </button>
             </div>
           </>
         )}
@@ -476,6 +508,15 @@ export function PurchasesClient({
             >
               <CircleDollarSign className="w-3.5 h-3.5 text-slate-600" />
               Set Lunas
+            </button>
+            <button
+              type="button"
+              disabled={deletingSelected}
+              onClick={deleteSelected}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-200 bg-red-50 text-xs font-medium text-red-700 hover:bg-red-100 disabled:opacity-60 transition"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              {deletingSelected ? "Menghapus…" : "Hapus terpilih"}
             </button>
             <button
               type="button"

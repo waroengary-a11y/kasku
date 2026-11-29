@@ -100,7 +100,7 @@ export function BillDetailClient({
   }
 
   async function handleDelete() {
-    if (!confirm("Hapus tagihan pembelian ini beserta jurnal dan mutasi stoknya?")) return;
+    if (!confirm("Hapus tagihan pembelian ini? Jurnal dan pembayaran terkait akan dibalik, lalu stok pembelian dikurangi. Jika stok tidak cukup, ada pembayaran bersama, atau data tidak cocok, transaksi tidak akan dihapus.")) return;
     const res = await fetch(`/api/purchases/invoices/${bill.id}`, { method: "DELETE" });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {

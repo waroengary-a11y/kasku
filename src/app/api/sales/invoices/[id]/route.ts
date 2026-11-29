@@ -2,6 +2,7 @@ import { getSaleStockItems } from "@/lib/sale-stock-items";
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { deleteInvoicesSafely } from "@/lib/invoice-delete";
 
 interface EditItemInput {
   productId?: string | null;
@@ -243,40 +244,11 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { id } = await params;
-
-  const existing = await prisma.salesInvoice.findFirst({ where: { id, companyId: session.companyId }, include: { items: true } });
-  if (!existing) return NextResponse.json({ error: "Tagihan tidak ditemukan." }, { status: 404 });
-
-  // Reverse stock movements
-  const oldMovements = await prisma.stockMovement.findMany({
-    where: { sourceType: "SALE", sourceId: id },
-  });
-  for (const m of oldMovements) {
-    await prisma.warehouseStock.updateMany({
-      where: { warehouseId: m.warehouseId, productId: m.productId },
-      data: { qtyOnHand: { increment: Number(m.qtyOut) } },
-    });
+  try {
+    const result = await deleteInvoicesSafely({ kind: "sales", ids: [id], companyId: session.companyId });
+    return NextResponse.json({ ok: true, ...result });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Gagal menghapus tagihan.";
+    return NextResponse.json({ error: message }, { status: 400 });
   }
-  await prisma.stockMovement.deleteMany({ where: { sourceType: "SALE", sourceId: id } });
-
-  const allocations = await prisma.paymentAllocation.findMany({
-    where: { targetType: "SALES_INVOICE", targetId: id },
-    include: { payment: true },
-  });
-  for (const { payment } of allocations) {
-    const allocationCount = await prisma.paymentAllocation.count({ where: { paymentId: payment.id } });
-    if (allocationCount > 1) {
-      return NextResponse.json({ error: "Pembayaran ini juga terhubung ke tagihan lain. Pisahkan alokasinya sebelum menghapus tagihan." }, { status: 400 });
-    }
-  }
-  for (const { payment } of allocations) {
-    if (payment.journalEntryId) await prisma.journalEntry.delete({ where: { id: payment.journalEntryId } });
-    await prisma.payment.delete({ where: { id: payment.id } });
-  }
-
-  if (existing.journalEntryId) {
-    await prisma.journalEntry.delete({ where: { id: existing.journalEntryId } });
-  }
-  await prisma.salesInvoice.delete({ where: { id } });
-  return NextResponse.json({ ok: true });
 }

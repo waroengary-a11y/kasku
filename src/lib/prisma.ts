@@ -4,6 +4,7 @@ import { PrismaClient } from "@/generated/prisma/client";
 import { getLocalPrismaClient } from "./prisma-local";
 
 const d1ClientCache = new WeakMap<object, PrismaClient>();
+let databaseFallbackActive = false;
 
 function createMockPrisma(): PrismaClient {
   const noOp = {
@@ -39,6 +40,7 @@ export function getPrismaClient(): PrismaClient {
     const ctx = getCloudflareContext();
     const env = ctx?.env as { DB?: unknown } | undefined;
     if (env?.DB) {
+      databaseFallbackActive = false;
       let client = d1ClientCache.get(env.DB as object);
       if (!client) {
         const adapter = new PrismaD1(env.DB as ConstructorParameters<typeof PrismaD1>[0]);
@@ -52,11 +54,19 @@ export function getPrismaClient(): PrismaClient {
   }
 
   try {
-    return getLocalPrismaClient();
+    const client = getLocalPrismaClient();
+    databaseFallbackActive = false;
+    return client;
   } catch (err) {
     console.warn("[KASKU] Database fallback active:", err);
+    databaseFallbackActive = true;
     return createMockPrisma();
   }
+}
+
+export function isDatabaseAvailable(): boolean {
+  getPrismaClient();
+  return !databaseFallbackActive;
 }
 
 export const prisma: PrismaClient = new Proxy({} as PrismaClient, {
