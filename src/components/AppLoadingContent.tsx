@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation";
 import { TransactionListLoading } from "@/components/TransactionListLoading";
 import { PageListLoading, type PageLoadingConfig } from "@/components/PageListLoading";
+import { DashboardLoading } from "@/components/DashboardLoading";
 
 const pageConfigs: Record<string, PageLoadingConfig> = {
   "/biaya": { title: "Biaya / Pengeluaran", action: "Catat Biaya", search: "Cari nomor / kontak...", columns: ["No.", "Kontak", "Tanggal", "Status", "Total", "Sisa"], tabs: ["Semua", "Belum Dibayar", "Dibayar Sebagian", "Lunas"], summary: true },
@@ -26,6 +27,7 @@ const pageConfigs: Record<string, PageLoadingConfig> = {
 export function AppLoadingContent() {
   const pathname = usePathname();
 
+  if (pathname === "/") return <DashboardLoading />;
   if (pathname === "/penjualan") return <TransactionListLoading kind="sales" />;
   if (pathname === "/pembelian") return <TransactionListLoading kind="purchases" />;
   if (pathname && pageConfigs[pathname]) return <PageListLoading config={pageConfigs[pathname]} />;
