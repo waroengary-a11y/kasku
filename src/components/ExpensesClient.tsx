@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import {
   Calendar,
@@ -15,7 +15,6 @@ import {
 } from "lucide-react";
 import { BulkPaymentModal } from "@/components/BulkPaymentModal";
 import { ExpenseFormClient } from "@/components/ExpenseFormClient";
-import { QuickEntryModal } from "@/components/QuickEntryModal";
 
 type Option = { id: string; name: string };
 type ExpenseAccountOption = { id: string; code: string; name: string };
@@ -67,9 +66,9 @@ export function ExpensesClient({
   initialNo?: string;
 }) {
   const router = useRouter();
+  const pathname = usePathname();
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkPayOpen, setBulkPayOpen] = useState(false);
-  const [createOpen, setCreateOpen] = useState(false);
 
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressTriggered = useRef(false);
@@ -120,6 +119,28 @@ export function ExpensesClient({
     .filter((e) => e.status !== "PAID")
     .reduce((s, e) => s + Math.max(0, e.grandTotal - e.paidAmount), 0);
   const paidTotal = expenses.reduce((s, e) => s + e.paidAmount, 0);
+  function openCreateForm() {
+    window.history.pushState(null, "", "/biaya/buat");
+  }
+
+  if (pathname === "/biaya/buat") {
+    return (
+      <div className="mx-auto w-full max-w-[1600px] p-3 sm:p-5 lg:p-7">
+        <ExpenseFormClient
+          key={`quick-expense-${initialNo}`}
+          mode="create"
+          initialNo={initialNo}
+          initialContactId=""
+          initialTransDate={initialDate}
+          initialDueDate={initialDueDate || initialDate}
+          contacts={contacts}
+          expenseAccounts={expenseAccounts}
+          cashAccounts={cashAccounts}
+          onCancel={() => window.history.back()}
+        />
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -211,7 +232,7 @@ export function ExpensesClient({
 
         <button
           type="button"
-          onClick={() => setCreateOpen(true)}
+          onClick={openCreateForm}
           aria-label="Catat Biaya Baru"
           className={`fixed right-5 w-14 h-14 rounded-full bg-blue-600 text-white shadow-xl shadow-blue-600/30 flex items-center justify-center z-30 active:scale-95 transition-all ${
             selectedIds.length > 0 ? "bottom-24" : "bottom-6"
@@ -269,7 +290,7 @@ export function ExpensesClient({
         </div>
         <button
           type="button"
-          onClick={() => setCreateOpen(true)}
+          onClick={openCreateForm}
           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700"
         >
           <Plus className="w-4 h-4" />
@@ -404,22 +425,6 @@ export function ExpensesClient({
             balanceDue: Math.max(0, exp.grandTotal - exp.paidAmount),
           }))}
       />
-      {createOpen && (
-        <QuickEntryModal onClose={() => setCreateOpen(false)}>
-          <ExpenseFormClient
-            key={`quick-expense-${initialNo}`}
-            mode="create"
-            initialNo={initialNo}
-            initialContactId=""
-            initialTransDate={initialDate}
-            initialDueDate={initialDueDate || initialDate}
-            contacts={contacts}
-            expenseAccounts={expenseAccounts}
-            cashAccounts={cashAccounts}
-            onCancel={() => setCreateOpen(false)}
-          />
-        </QuickEntryModal>
-      )}
       </div>
     </div>
   );

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import {
   BarChart3,
@@ -20,7 +20,6 @@ import {
 } from "lucide-react";
 import { BulkPaymentModal } from "@/components/BulkPaymentModal";
 import { BillFormClient } from "@/components/BillFormClient";
-import { QuickEntryModal } from "@/components/QuickEntryModal";
 import type { ProductUnitConversion } from "@/lib/channel-settings";
 
 type Option = { id: string; name: string };
@@ -82,17 +81,19 @@ export function PurchasesClient({
   unitConversions?: Record<string, ProductUnitConversion>;
 }) {
   const router = useRouter();
+  const pathname = usePathname();
   const [statusTab, setStatusTab] = useState<string>("ALL");
   const [search, setSearch] = useState("");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkPayOpen, setBulkPayOpen] = useState(false);
-  const [createOpen, setCreateOpen] = useState(false);
   const [deletingSelected, setDeletingSelected] = useState(false);
   const [showAllTotal, setShowAllTotal] = useState(false);
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(15);
+  const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const longPressTriggered = useRef(false);
 
   const q = search.trim().toLowerCase();
   const filtered = invoices.filter((inv) => {
@@ -112,15 +113,36 @@ export function PurchasesClient({
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / perPage));
   const safePage = Math.min(page, totalPages);
+  function openCreateForm() {
+    window.history.pushState(null, "", "/pembelian/buat");
+  }
+
+  if (pathname === "/pembelian/buat") {
+    return (
+      <div className="mx-auto w-full max-w-[1600px] p-3 sm:p-5 lg:p-7">
+        <BillFormClient
+          key={`quick-purchase-${initialNo}`}
+          mode="create"
+          initialNo={initialNo}
+          initialContactId=""
+          initialTransDate={initialTransDate}
+          initialDueDate={initialDueDate || initialTransDate}
+          contacts={contacts}
+          products={products}
+          terms={terms}
+          taxes={taxes}
+          unitConversions={unitConversions}
+          onCancel={() => window.history.back()}
+        />
+      </div>
+    );
+  }
   const paged = filtered.slice((safePage - 1) * perPage, safePage * perPage);
 
   const pageBalanceSum = paged.reduce((s, i) => s + i.balanceDue, 0);
   const pageGrandSum = paged.reduce((s, i) => s + i.grandTotal, 0);
   const allBalanceSum = filtered.reduce((s, i) => s + i.balanceDue, 0);
   const allGrandSum = filtered.reduce((s, i) => s + i.grandTotal, 0);
-
-  const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const longPressTriggered = useRef(false);
 
   function toggleAll() {
     if (selectedIds.length === paged.length) setSelectedIds([]);
@@ -365,7 +387,7 @@ export function PurchasesClient({
         {/* Mobile FAB */}
         <button
           type="button"
-          onClick={() => setCreateOpen(true)}
+          onClick={openCreateForm}
           aria-label="Buat Pembelian Baru"
           className={`fixed right-5 w-14 h-14 rounded-full bg-blue-600 text-white shadow-xl shadow-blue-600/30 flex items-center justify-center z-30 active:scale-95 transition-all ${
             selectedIds.length > 0 ? "bottom-24" : "bottom-6"
@@ -436,7 +458,7 @@ export function PurchasesClient({
           </Link>
           <button
             type="button"
-            onClick={() => setCreateOpen(true)}
+            onClick={openCreateForm}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700"
           >
             <Plus className="w-3.5 h-3.5" />
@@ -728,24 +750,6 @@ export function PurchasesClient({
             balanceDue: inv.balanceDue,
           }))}
       />
-      {createOpen && (
-        <QuickEntryModal onClose={() => setCreateOpen(false)}>
-          <BillFormClient
-            key={`quick-purchase-${initialNo}`}
-            mode="create"
-            initialNo={initialNo}
-            initialContactId=""
-            initialTransDate={initialTransDate}
-            initialDueDate={initialDueDate || initialTransDate}
-            contacts={contacts}
-            products={products}
-            terms={terms}
-            taxes={taxes}
-            unitConversions={unitConversions}
-            onCancel={() => setCreateOpen(false)}
-          />
-        </QuickEntryModal>
-      )}
       </div>
     </div>
   );
