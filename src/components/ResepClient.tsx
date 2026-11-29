@@ -22,6 +22,7 @@ interface ResepClientProps {
   initialRecipes: Record<string, RecipeIngredient[]>;
   initialUnitConversions: Record<string, ProductUnitConversion>;
   stockAvgCosts?: Record<string, number>;
+  latestPurchaseCosts?: Record<string, number>;
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────
@@ -34,6 +35,7 @@ export function ResepClient({
   initialRecipes,
   initialUnitConversions,
   stockAvgCosts = {},
+  latestPurchaseCosts = {},
 }: ResepClientProps) {
   const [recipes, setRecipes] = useState<Record<string, RecipeIngredient[]>>(initialRecipes);
   const [unitConversions] = useState<Record<string, ProductUnitConversion>>(initialUnitConversions);
@@ -64,11 +66,13 @@ export function ResepClient({
   function getIngredientUnitCost(ingId: string): number {
     // Prioritaskan HPP rata-rata aktual dari gudang jika sudah ada pembelian
     const avg = stockAvgCosts[ingId] ?? 0;
-    if (avg > 0) return avg;
+    const latestPurchase = latestPurchaseCosts[ingId] ?? 0;
+    const baseCost = avg > 0 ? avg : latestPurchase;
 
     const ing = initialProducts.find((p) => p.id === ingId);
     if (!ing) return 0;
     const conv = unitConversions[ingId];
+    if (baseCost > 0) return baseCost;
     if (conv && conv.conversionFactor > 0) {
       return ing.buyPrice / conv.conversionFactor;
     }

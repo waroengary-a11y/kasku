@@ -7,7 +7,7 @@ import { getChannelSettings } from "@/lib/channel-settings-server";
 export default async function ResepPage() {
   const { session, company } = await requirePageSession();
 
-  const [products, channelSettings, stocks] = await Promise.all([
+  const [products, channelSettings, stocks, latestPurchases] = await Promise.all([
     prisma.product.findMany({
       where: { companyId: company.id },
       orderBy: { name: "asc" },
@@ -17,6 +17,11 @@ export default async function ResepPage() {
       where: { warehouse: { companyId: company.id } },
       select: { productId: true, avgCost: true, qtyOnHand: true },
     }),
+    prisma.stockMovement.findMany({
+      where: { sourceType: "PURCHASE", product: { companyId: company.id } },
+      orderBy: { movementDate: "desc" },
+      select: { productId: true, unitCost: true },
+    }),
   ]);
 
   const stockAvgCosts: Record<string, number> = {};
@@ -24,6 +29,13 @@ export default async function ResepPage() {
     const avg = Number(s.avgCost);
     if (avg > 0 && (!stockAvgCosts[s.productId] || Number(s.qtyOnHand) > 0)) {
       stockAvgCosts[s.productId] = avg;
+    }
+  }
+
+  const latestPurchaseCosts: Record<string, number> = {};
+  for (const movement of latestPurchases) {
+    if (!(movement.productId in latestPurchaseCosts)) {
+      latestPurchaseCosts[movement.productId] = Number(movement.unitCost);
     }
   }
 
@@ -44,6 +56,7 @@ export default async function ResepPage() {
         initialRecipes={channelSettings.recipes ?? {}}
         initialUnitConversions={channelSettings.unitConversions ?? {}}
         stockAvgCosts={stockAvgCosts}
+        latestPurchaseCosts={latestPurchaseCosts}
       />
     </AppShell>
   );
