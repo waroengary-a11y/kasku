@@ -412,10 +412,18 @@ export function InventoryClient({
                     </div>
                   </div>
                   <div className="text-right flex-shrink-0">
-                    <span className={`text-sm font-extrabold ${low ? "text-rose-600" : "text-blue-600"}`}>
-                      {s.qtyOnHand.toLocaleString("id-ID")}
-                    </span>
-                    <span className="text-xs text-slate-500 ml-1">{unitLabel}</span>
+                    <div>
+                      <span className={`text-sm font-extrabold ${low ? "text-rose-600" : "text-blue-600"}`}>
+                        {s.qtyOnHand.toLocaleString("id-ID")}
+                      </span>
+                      <span className="text-xs text-slate-500 ml-1">{unitLabel}</span>
+                    </div>
+                    {unitConversions[s.productId]?.conversionFactor > 0 && (
+                      <div className="text-[10px] text-purple-600 font-medium">
+                        ≈ {(s.qtyOnHand / unitConversions[s.productId].conversionFactor).toLocaleString("id-ID", { maximumFractionDigits: 2 })}{" "}
+                        {unitConversions[s.productId].purchaseUnit}
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -472,7 +480,7 @@ export function InventoryClient({
                     ) : (
                       <span className="text-rose-600">-{m.qtyOut}</span>
                     )}{" "}
-                    <span className="text-[11px] font-normal text-slate-500">{m.product.unit}</span>
+                    <span className="text-[11px] font-normal text-slate-500">{getStockUnit(m.product.id, m.product.unit)}</span>
                   </div>
                 </div>
 
@@ -675,7 +683,15 @@ export function InventoryClient({
                   </td>
                   <td className="px-4 py-3 text-slate-600">{s.warehouse.name}</td>
                   <td className={`px-4 py-3 text-right font-semibold ${low ? "text-rose-600" : "text-slate-900"}`}>
-                    {s.qtyOnHand.toLocaleString("id-ID")} {unitLabel}
+                    <div>
+                      {s.qtyOnHand.toLocaleString("id-ID")} {unitLabel}
+                    </div>
+                    {unitConversions[s.productId]?.conversionFactor > 0 && (
+                      <div className="text-[11px] text-purple-600 font-normal">
+                        ≈ {(s.qtyOnHand / unitConversions[s.productId].conversionFactor).toLocaleString("id-ID", { maximumFractionDigits: 2 })}{" "}
+                        {unitConversions[s.productId].purchaseUnit}
+                      </div>
+                    )}
                   </td>
                   <td className="px-4 py-3 text-right">
                     {editingMinId === s.productId ? (
