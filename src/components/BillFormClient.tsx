@@ -375,7 +375,7 @@ export function BillFormClient({
                     if (!conv || !p || conv.conversionFactor <= 0 || q <= 0) return null;
                     return (
                       <div className="text-[11px] text-purple-600 font-semibold mt-1">
-                        → +{(q * conv.conversionFactor).toLocaleString("id-ID")} {p.unit}
+                        → +{(q * conv.conversionFactor).toLocaleString("id-ID")} {conv.stockUnit?.trim() || p.unit}
                       </div>
                     );
                   })()}
@@ -487,7 +487,7 @@ export function BillFormClient({
                       if (!conv || !p || conv.conversionFactor <= 0 || q <= 0) return null;
                       return (
                         <div className="text-[10px] text-purple-600 font-semibold mt-0.5 whitespace-nowrap">
-                          → +{(q * conv.conversionFactor).toLocaleString("id-ID")} {p.unit}
+                          → +{(q * conv.conversionFactor).toLocaleString("id-ID")} {conv.stockUnit?.trim() || p.unit}
                         </div>
                       );
                     })()}

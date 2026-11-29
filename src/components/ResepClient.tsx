@@ -49,6 +49,12 @@ export function ResepClient({ initialProducts, initialRecipes, initialUnitConver
     [initialProducts]
   );
 
+  function getIngredientUnit(ingId: string): string {
+    const ing = initialProducts.find((p) => p.id === ingId);
+    const conv = unitConversions[ingId];
+    return conv?.stockUnit?.trim() || ing?.unit || "unit";
+  }
+
   function getIngredientUnitCost(ingId: string): number {
     const ing = initialProducts.find((p) => p.id === ingId);
     if (!ing) return 0;
@@ -274,11 +280,13 @@ export function ResepClient({ initialProducts, initialRecipes, initialUnitConver
                               className="flex-1 min-w-[150px] px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-medium"
                             >
                               <option value="">-- Pilih Bahan Baku --</option>
-                              {ingredientOptions.map((opt) => (
-                                <option key={opt.id} value={opt.id}>
-                                  {opt.name} ({opt.unit})
-                                </option>
-                              ))}
+                              {ingredientOptions
+                                .filter((opt) => opt.id !== menu.id)
+                                .map((opt) => (
+                                  <option key={opt.id} value={opt.id}>
+                                    {opt.name} ({getIngredientUnit(opt.id)})
+                                  </option>
+                                ))}
                             </select>
 
                             {/* Qty */}
@@ -299,17 +307,17 @@ export function ResepClient({ initialProducts, initialRecipes, initialUnitConver
                                 placeholder="Qty"
                                 className="w-20 px-2 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-bold text-right"
                               />
-                              <span className="text-xs text-slate-500 w-14 truncate">
-                                {ing?.unit || "unit"}
+                              <span className="text-xs font-medium text-slate-600 w-16 truncate" title={getIngredientUnit(row.ingredientProductId)}>
+                                {ing ? getIngredientUnit(ing.id) : "unit"}
                               </span>
                             </div>
 
                             {/* Line cost + konversi info */}
-                            <div className="text-right text-xs space-y-0.5">
+                            <div className="text-right text-xs space-y-0.5 min-w-[90px]">
                               <div className="font-semibold text-slate-700">{money(Math.round(lineCost))}</div>
-                              {conv && (
-                                <div className="text-[10px] text-slate-400">
-                                  HPP/unit: {money(Math.round(unitCost))}
+                              {conv && ing && (
+                                <div className="text-[10px] text-purple-600">
+                                  HPP/{getIngredientUnit(ing.id)}: {money(Math.round(unitCost))}
                                 </div>
                               )}
                             </div>

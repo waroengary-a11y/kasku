@@ -99,6 +99,7 @@ export interface MenuVariantGroup {
 export interface ProductUnitConversion {
   purchaseUnit: string;     // Satuan saat beli, misal "Kg", "Liter", "Sak"
   conversionFactor: number; // 1 satuan beli = X satuan stok (misal 8 Potong, 1000 Gram)
+  stockUnit?: string;       // Satuan hasil konversi / satuan stok & resep (opsional, fallback ke product.unit)
 }
 
 // ─── 5d. Resep Menu / Bill of Materials (BOM) ───────────────────

@@ -193,7 +193,11 @@ export function ProductsClient({
       const pUnit = purchaseUnit.trim();
       const nextConversions = { ...unitConversions };
       if (isPurchased && pUnit && factor > 0 && factor !== 1) {
-        nextConversions[savedId] = { purchaseUnit: pUnit, conversionFactor: factor };
+        nextConversions[savedId] = {
+          purchaseUnit: pUnit,
+          conversionFactor: factor,
+          stockUnit: unitConversions[savedId]?.stockUnit || unit.trim() || undefined,
+        };
       } else {
         delete nextConversions[savedId];
       }
@@ -537,7 +541,8 @@ export function ProductsClient({
                   <div>{p.unit}</div>
                   {unitConversions[p.id] && (
                     <div className="text-[10px] text-purple-600 font-semibold">
-                      1 {unitConversions[p.id].purchaseUnit} = {unitConversions[p.id].conversionFactor} {p.unit}
+                      1 {unitConversions[p.id].purchaseUnit} = {unitConversions[p.id].conversionFactor}{" "}
+                      {unitConversions[p.id].stockUnit?.trim() || p.unit}
                     </div>
                   )}
                 </td>
