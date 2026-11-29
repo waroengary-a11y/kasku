@@ -121,16 +121,24 @@ export async function deleteInvoicesSafely(input: {
     throw new Error("Pembayaran terkait tidak cocok dengan usaha ini. Tidak ada data yang diubah.");
   }
 
-  const journalIds = [...new Set([
+  const linkedJournalIds = [...new Set([
     ...invoices.map((invoice) => invoice.journalEntryId).filter((id): id is string => Boolean(id)),
     ...payments.map((payment) => payment.journalEntryId).filter((id): id is string => Boolean(id)),
   ])];
-  const journals = journalIds.length
-    ? await prisma.journalEntry.findMany({ where: { id: { in: journalIds }, companyId } })
-    : [];
-  if (journals.length !== journalIds.length) {
+  const journals = await prisma.journalEntry.findMany({
+    where: {
+      companyId,
+      OR: [
+        { id: { in: linkedJournalIds } },
+        ...(kind === "sales" ? [{ sourceType: "SALES_INVOICE", sourceId: { in: ids } }] : []),
+      ],
+    },
+  });
+  const foundLinkedJournalIds = new Set(journals.map((journal) => journal.id));
+  if (linkedJournalIds.some((journalId) => !foundLinkedJournalIds.has(journalId))) {
     throw new Error("Jurnal transaksi tidak ditemukan atau berbeda usaha. Tidak ada data yang diubah.");
   }
+  const journalIds = [...foundLinkedJournalIds];
   const invoiceJournalById = new Map(invoices.map((invoice) => [invoice.journalEntryId, invoice.id]));
   const paymentJournalIds = new Set(payments.map((payment) => payment.journalEntryId).filter(Boolean));
   for (const journal of journals) {
@@ -138,6 +146,10 @@ export async function deleteInvoicesSafely(input: {
     if (invoiceId && (journal.sourceType !== expectedJournalType || (journal.sourceId && journal.sourceId !== invoiceId))) {
       throw new Error("Jurnal invoice terhubung ke transaksi lain. Tidak ada data yang diubah.");
     }
+    const linkedSalesInvoiceId = journal.sourceType === "SALES_INVOICE" && journal.sourceId && selectedTargets.has(journal.sourceId)
+      ? journal.sourceId
+      : null;
+    if (!invoiceId && linkedSalesInvoiceId) continue;
     if (!invoiceId && paymentJournalIds.has(journal.id) && journal.sourceType !== "PAYMENT") {
       throw new Error("Jurnal pembayaran terhubung ke transaksi lain. Tidak ada data yang diubah.");
     }
