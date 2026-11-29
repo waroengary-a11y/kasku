@@ -14,6 +14,7 @@ import {
   Tag,
   Trash2,
   Users,
+  X,
 } from "lucide-react";
 
 import {
@@ -88,6 +89,7 @@ export function PosClient({
   const [error, setError] = useState("");
   const [variantModalProduct, setVariantModalProduct] = useState<ProductItem | null>(null);
   const [variantSelections, setVariantSelections] = useState<Record<string, string[]>>({});
+  const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const [checkoutSuccess, setCheckoutSuccess] = useState<{
     invoiceNo: string;
     recapInvoiceNo?: string;
@@ -397,33 +399,33 @@ export function PosClient({
   }
 
   return (
-    <div className="min-h-screen lg:h-screen lg:overflow-hidden bg-slate-100 flex flex-col">
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden bg-slate-100 flex flex-col pb-20 lg:pb-0">
       {/* Top Bar Kasir */}
-      <header className="bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between sticky top-0 z-20">
-        <div className="flex items-center gap-3">
+      <header className="bg-white border-b border-slate-200 px-3 py-2.5 sm:px-4 sm:py-3 flex items-center justify-between sticky top-0 z-30">
+        <div className="flex items-center gap-2.5 min-w-0">
           <Link
             href="/"
-            className="p-2 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition"
+            className="p-2 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition shrink-0"
             title="Kembali ke Dashboard KASKU"
           >
             <ArrowLeft className="w-5 h-5" />
           </Link>
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <h1 className="font-bold text-slate-900 text-lg leading-tight">Kasir POS</h1>
-              <span className="text-[11px] font-semibold bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">
+              <h1 className="font-bold text-slate-900 text-base sm:text-lg leading-tight">Kasir POS</h1>
+              <span className="text-[10px] sm:text-[11px] font-semibold bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full truncate max-w-28 sm:max-w-none">
                 {company.name}
               </span>
             </div>
-            <p className="text-xs text-slate-500">Pilih channel pelanggan, diskon, &amp; metode pembayaran</p>
+            <p className="text-[11px] sm:text-xs text-slate-500 truncate">Pilih produk untuk membuat transaksi</p>
           </div>
         </div>
 
         {/* Tipe Pelanggan / Channel Selector */}
-        <div className="flex items-center gap-2">
-          <div className="flex items-center bg-slate-100 p-1 rounded-2xl border border-slate-200">
-            <Users className="w-4 h-4 text-slate-500 ml-2 mr-1 hidden sm:block" />
-            <div className="flex gap-1">
+        <div className="flex items-center gap-2 min-w-0 max-w-[52%] sm:max-w-none">
+          <div className="flex items-center bg-slate-100 p-1 rounded-2xl border border-slate-200 min-w-0">
+            <Users className="w-4 h-4 text-slate-500 ml-2 mr-1 hidden md:block" />
+            <div className="flex gap-1 overflow-x-auto no-scrollbar">
               {CHANNEL_IDS.map((cid) => {
                 const meta = CHANNEL_META[cid];
                 const cfg = channelSettings.channels.find((c) => c.channelId === cid);
@@ -432,7 +434,7 @@ export function PosClient({
                     key={cid}
                     type="button"
                     onClick={() => handleChannelChange(cid)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
+                    className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap ${
                       channel === cid
                         ? "bg-white text-slate-900 shadow-xs border border-slate-200"
                         : "text-slate-600 hover:text-slate-900"
@@ -451,7 +453,7 @@ export function PosClient({
 
           <Link
             href="/penjualan"
-            className="text-xs font-semibold text-slate-600 bg-white border border-slate-200 hover:bg-slate-50 px-3 py-2 rounded-xl transition hidden md:block"
+            className="text-xs font-semibold text-slate-600 bg-white border border-slate-200 hover:bg-slate-50 px-3 py-2 rounded-xl transition hidden lg:block"
           >
             Riwayat Penjualan
           </Link>
@@ -461,7 +463,7 @@ export function PosClient({
       {/* Main Content: 2 Kolom (Katalog Menu + Keranjang Kasir) */}
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
         {/* Kolom Kiri: Katalog Menu / Produk */}
-        <div className="flex-1 p-4 lg:p-6 overflow-y-auto space-y-4">
+        <div className="flex-1 p-3 sm:p-4 lg:p-6 overflow-y-auto space-y-4">
           {/* Channel Info Banner jika channel ojol */}
           {activeChannelCfg && (activeChannelCfg.commissionPct > 0 || activeChannelCfg.markupPct > 0) && (
             <div className="bg-blue-50 border border-blue-200 text-blue-800 text-xs px-4 py-2.5 rounded-2xl flex items-center justify-between">
@@ -476,15 +478,15 @@ export function PosClient({
           )}
 
           {/* Search + Category Filter */}
-          <div className="space-y-3">
+          <div className="space-y-3 lg:sticky lg:top-0 lg:z-10 lg:-mt-1 lg:pt-1 lg:bg-slate-100">
             <div className="relative">
               <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Cari menu makanan / minuman / produk..."
-                className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-2xl text-sm shadow-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600"
+                placeholder="Cari produk atau SKU..."
+                className="w-full pl-10 pr-4 py-3 bg-white border border-slate-200 rounded-2xl text-sm shadow-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600"
               />
             </div>
 
@@ -519,7 +521,7 @@ export function PosClient({
           </div>
 
           {/* Grid Menu Kartu */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 sm:gap-3">
             {filteredProducts.map((p) => {
               const inCartQty = cart.filter((it) => it.product.id === p.id).reduce((s, it) => s + it.qty, 0);
               const inCart = inCartQty > 0;
@@ -567,7 +569,11 @@ export function PosClient({
                     </div>
                     <button
                       type="button"
-                      className="p-1 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        addToCart(p);
+                      }}
+                      className="p-2 rounded-xl bg-blue-50 text-blue-600 hover:bg-blue-100"
                       aria-label="Tambah"
                     >
                       <Plus className="w-4 h-4" />
@@ -585,7 +591,7 @@ export function PosClient({
         </div>
 
         {/* Kolom Kanan: Panel Keranjang & Pembayaran Kasir */}
-        <div className="w-full lg:w-[420px] lg:h-full lg:min-h-0 bg-white border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col shadow-lg z-10">
+        <div className={`${mobileCartOpen ? "translate-y-0" : "translate-y-full lg:translate-y-0"} fixed lg:static inset-x-0 bottom-0 lg:inset-auto w-full lg:w-[420px] h-[min(88vh,760px)] lg:h-full lg:min-h-0 bg-white border-t lg:border-t-0 lg:border-l border-slate-200 rounded-t-[2rem] lg:rounded-none flex flex-col shadow-2xl lg:shadow-lg z-40 transition-transform duration-300`}>
           <div className="p-3.5 border-b border-slate-100 flex items-center justify-between shrink-0">
             <div className="flex items-center gap-2">
               <ShoppingCart className="w-5 h-5 text-blue-600" />
@@ -604,10 +610,18 @@ export function PosClient({
                 Reset
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => setMobileCartOpen(false)}
+              className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              aria-label="Tutup keranjang"
+            >
+              <X className="w-5 h-5" />
+            </button>
           </div>
 
           {/* List Item Keranjang */}
-          <div className="flex-1 min-h-[120px] p-3.5 overflow-y-auto space-y-2.5 max-h-[35vh] lg:max-h-none">
+          <div className="flex-1 min-h-[120px] p-3.5 overflow-y-auto space-y-2.5 max-h-[31vh] lg:max-h-none">
             {cart.map((it) => {
               const currentPrice = it.customPrice ?? getProductPrice(it.product);
               const lineRaw = currentPrice * it.qty;
@@ -906,6 +920,38 @@ export function PosClient({
           </div>
         </div>
       </div>
+
+      {/* Mobile cart summary */}
+      <div className="lg:hidden fixed inset-x-0 bottom-0 z-30 px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] bg-gradient-to-t from-slate-100 via-slate-100 to-transparent pointer-events-none">
+        <button
+          type="button"
+          onClick={() => setMobileCartOpen(true)}
+          className="w-full pointer-events-auto flex items-center justify-between gap-3 px-4 py-3.5 rounded-2xl bg-blue-600 text-white shadow-xl shadow-blue-600/25 active:scale-[0.99] transition disabled:opacity-50"
+          disabled={cart.length === 0}
+        >
+          <span className="flex items-center gap-2 text-sm font-bold">
+            <span className="relative">
+              <ShoppingCart className="w-5 h-5" />
+              {cart.length > 0 && (
+                <span className="absolute -right-2 -top-2 min-w-4 h-4 px-1 rounded-full bg-white text-blue-600 text-[10px] leading-4 text-center">
+                  {cart.reduce((sum, item) => sum + item.qty, 0)}
+                </span>
+              )}
+            </span>
+            {cart.length > 0 ? "Lihat pesanan" : "Keranjang kosong"}
+          </span>
+          <span className="text-base font-extrabold">{fmtIDR(netTotalToReceive)}</span>
+        </button>
+      </div>
+
+      {mobileCartOpen && (
+        <button
+          type="button"
+          aria-label="Tutup keranjang"
+          onClick={() => setMobileCartOpen(false)}
+          className="lg:hidden fixed inset-0 bg-slate-950/35 z-30"
+        />
+      )}
 
       {/* Modal Pilih Variasi Menu */}
       {variantModalProduct && (() => {
