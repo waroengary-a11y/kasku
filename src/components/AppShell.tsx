@@ -58,6 +58,7 @@ interface AppShellProps {
   companyName: string;
   userName: string;
   isDemo: boolean;
+  isOwner?: boolean;
   children: React.ReactNode;
 }
 
@@ -109,7 +110,7 @@ function getBreadcrumbLabel(pathname: string) {
   return "KASKU";
 }
 
-export function AppShell({ companyName, userName, isDemo, children }: AppShellProps) {
+export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, children }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
   const [clearingDemo, setClearingDemo] = useState(false);
@@ -146,9 +147,13 @@ export function AppShell({ companyName, userName, isDemo, children }: AppShellPr
   const [showNewCompany, setShowNewCompany] = useState(false);
   const [newCompanyName, setNewCompanyName] = useState("");
   const [newCompanyDemo, setNewCompanyDemo] = useState(false);
-  const [isOwner, setIsOwner] = useState(false);
+  const [isOwner, setIsOwner] = useState(isOwnerProp ?? false);
 
   useEffect(() => {
+    if (typeof isOwnerProp === "boolean") {
+      setIsOwner(isOwnerProp);
+      return;
+    }
     let active = true;
     fetch("/api/auth/session")
       .then((res) => (res.ok ? res.json() : null))
@@ -159,7 +164,7 @@ export function AppShell({ companyName, userName, isDemo, children }: AppShellPr
         if (active) setIsOwner(false);
       });
     return () => { active = false; };
-  }, []);
+  }, [isOwnerProp]);
 
   async function toggleCompanyDropdown() {
     const next = !companyDropdownOpen;

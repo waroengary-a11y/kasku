@@ -5,14 +5,14 @@ import { prisma } from "@/lib/prisma";
 
 
 export default async function SalesPage() {
-  const { session, company } = await requirePageSession();
+  const { session, company, isOwner } = await requirePageSession();
   const today = new Date();
   const due = new Date(today);
   due.setDate(due.getDate() + 30);
   const [invoices, contacts, products, warehouses, seq, terms, taxes] = await Promise.all([
     prisma.salesInvoice.findMany({
       where: { companyId: company.id },
-      include: { contact: { select: { id: true, name: true } }, items: true },
+      include: { contact: { select: { id: true, name: true } }, _count: { select: { items: true } } },
       orderBy: [{ transDate: "desc" }, { createdAt: "desc" }],
     }),
     prisma.contact.findMany({
@@ -40,7 +40,7 @@ export default async function SalesPage() {
   const previewNo = seq ? `${seq.prefix}${String(seq.nextNumber).padStart(seq.padding, "0")}` : "INV-0001";
 
   return (
-    <AppShell companyName={company.name} userName={session.name} isDemo={company.isDemo}>
+    <AppShell companyName={company.name} userName={session.name} isDemo={company.isDemo} isOwner={isOwner}>
       <SalesClient
         invoices={invoices.map((invoice) => ({
           id: invoice.id,
@@ -51,7 +51,7 @@ export default async function SalesPage() {
           grandTotal: Number(invoice.grandTotal),
           balanceDue: Number(invoice.balanceDue),
           contact: invoice.contact,
-          itemCount: invoice.items.length,
+          itemCount: invoice._count.items,
         }))}
         contacts={contacts}
         products={products.map((product) => ({ ...product, sellPrice: Number(product.sellPrice) }))}

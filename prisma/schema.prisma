@@ -143,6 +143,8 @@ model Account {
   journalLines JournalLine[]
 
   @@unique([companyId, code])
+  @@index([companyId, isCashBank])
+  @@index([companyId, category])
 }
 
 model AccountMapping {
@@ -174,6 +176,8 @@ model JournalEntry {
   lines   JournalLine[]
 
   @@unique([companyId, entryNo])
+  @@index([companyId, status, transDate])
+  @@index([companyId, sourceType, sourceId])
 }
 
 model JournalLine {
@@ -188,6 +192,9 @@ model JournalLine {
   journalEntry JournalEntry @relation(fields: [journalEntryId], references: [id], onDelete: Cascade)
   account      Account      @relation(fields: [accountId], references: [id])
   contact      Contact?     @relation(fields: [contactId], references: [id])
+
+  @@index([journalEntryId])
+  @@index([accountId])
 }
 
 // ==========================================
@@ -218,6 +225,8 @@ model Contact {
   purchaseInvoices PurchaseInvoice[]
   payments         Payment[]
   expenses         Expense[]
+
+  @@index([companyId, name])
 }
 
 model PaymentTerm {
@@ -299,6 +308,8 @@ model Product {
   purchaseInvoiceItems PurchaseInvoiceItem[]
 
   @@unique([companyId, sku])
+  @@index([companyId, isSold, name])
+  @@index([companyId, isPurchased, name])
 }
 
 // ==========================================
@@ -350,6 +361,8 @@ model SalesInvoice {
   items   SalesInvoiceItem[]
 
   @@unique([companyId, invoiceNo])
+  @@index([companyId, transDate, createdAt])
+  @@index([companyId, status])
 }
 
 model SalesInvoiceItem {
@@ -364,6 +377,8 @@ model SalesInvoiceItem {
 
   salesInvoice SalesInvoice @relation(fields: [salesInvoiceId], references: [id], onDelete: Cascade)
   product      Product?     @relation(fields: [productId], references: [id])
+
+  @@index([salesInvoiceId])
 }
 
 model PurchaseOrder {
@@ -405,6 +420,8 @@ model PurchaseInvoice {
   items   PurchaseInvoiceItem[]
 
   @@unique([companyId, billNo])
+  @@index([companyId, transDate, createdAt])
+  @@index([companyId, status])
 }
 
 model PurchaseInvoiceItem {
@@ -419,6 +436,8 @@ model PurchaseInvoiceItem {
 
   purchaseInvoice PurchaseInvoice @relation(fields: [purchaseInvoiceId], references: [id], onDelete: Cascade)
   product         Product?        @relation(fields: [productId], references: [id])
+
+  @@index([purchaseInvoiceId])
 }
 
 model Payment {
@@ -440,6 +459,7 @@ model Payment {
   allocations PaymentAllocation[]
 
   @@unique([companyId, paymentNo])
+  @@index([companyId, paymentDate])
 }
 
 model PaymentAllocation {
@@ -450,6 +470,9 @@ model PaymentAllocation {
   allocatedAmount Decimal @default(0)
 
   payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  @@index([paymentId])
+  @@index([targetType, targetId])
 }
 
 // ==========================================
@@ -475,6 +498,8 @@ model Expense {
   items   ExpenseItem[]
 
   @@unique([companyId, expenseNo])
+  @@index([companyId, transDate, createdAt])
+  @@index([companyId, status])
 }
 
 model ExpenseItem {
@@ -485,6 +510,8 @@ model ExpenseItem {
   amount      Decimal @default(0)
 
   expense Expense @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+
+  @@index([expenseId])
 }
 
 model CashTransfer {
@@ -532,6 +559,8 @@ model StockMovement {
 
   warehouse Warehouse @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
   product   Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([warehouseId, productId, movementDate])
 }
 
 model FixedAsset {

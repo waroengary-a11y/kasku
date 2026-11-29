@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { getChannelSettings } from "@/lib/channel-settings-server";
 
 export default async function NewPurchaseBillPage() {
-  const { session, company } = await requirePageSession();
+  const { session, company, isOwner } = await requirePageSession();
   const today = new Date();
   const due = new Date(today);
   due.setDate(due.getDate() + 30);
@@ -34,7 +34,7 @@ export default async function NewPurchaseBillPage() {
     : "BILL-0001";
 
   return (
-    <AppShell companyName={company.name} userName={session.name} isDemo={company.isDemo}>
+    <AppShell companyName={company.name} userName={session.name} isDemo={company.isDemo} isOwner={isOwner}>
       <BillFormClient
         key={`create-${previewNo}`}
         mode="create"

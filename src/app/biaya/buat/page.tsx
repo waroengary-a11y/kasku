@@ -1,17 +1,17 @@
 import { AppShell } from "@/components/AppShell";
 import { ExpenseFormClient } from "@/components/ExpenseFormClient";
 import { requirePageSession } from "@/lib/require-page-session";
-import { getTrialBalance } from "@/lib/accounting";
+import { getCashBankAccountsWithBalance } from "@/lib/accounting";
 import { prisma } from "@/lib/prisma";
 
 
 export default async function NewExpensePage() {
-  const { session, company } = await requirePageSession();
+  const { session, company, isOwner } = await requirePageSession();
   const today = new Date();
   const due = new Date(today);
   due.setDate(due.getDate() + 30);
 
-  const [seq, contacts, { rows }] = await Promise.all([
+  const [seq, contacts, expenseAccounts, cashAccounts] = await Promise.all([
     prisma.numberSequence.findUnique({
       where: { companyId_docType: { companyId: company.id, docType: "EXP" } },
     }),
@@ -20,23 +20,20 @@ export default async function NewExpensePage() {
       select: { id: true, name: true },
       orderBy: { name: "asc" },
     }),
-    getTrialBalance(company.id),
+    prisma.account.findMany({
+      where: { companyId: company.id, category: { in: ["expense", "cogs"] } },
+      select: { id: true, code: true, name: true },
+      orderBy: { code: "asc" },
+    }),
+    getCashBankAccountsWithBalance(company.id),
   ]);
 
   const previewNo = seq
     ? `${seq.prefix}${String(seq.nextNumber).padStart(seq.padding, "0")}`
     : "EXP-0001";
 
-  const expenseAccounts = rows
-    .filter((r) => r.category === "expense" || r.category === "cogs")
-    .map((r) => ({ id: r.id, code: r.code, name: r.name }));
-
-  const cashAccounts = rows
-    .filter((r) => r.isCashBank)
-    .map((r) => ({ id: r.id, name: r.name, balance: r.endingBalance }));
-
   return (
-    <AppShell companyName={company.name} userName={session.name} isDemo={company.isDemo}>
+    <AppShell companyName={company.name} userName={session.name} isDemo={company.isDemo} isOwner={isOwner}>
       <ExpenseFormClient
         mode="create"
         initialNo={previewNo}

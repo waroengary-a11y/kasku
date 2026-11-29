@@ -149,3 +149,40 @@ export async function getTrialBalance(companyId: string, startDate?: Date, endDa
 
   return { rows, sumTrialDebit, sumTrialCredit };
 }
+
+/**
+ * Fetch only cash/bank accounts and compute their posted balances via SQL aggregation,
+ * avoiding a full trial-balance scan of all journal lines.
+ */
+export async function getCashBankAccountsWithBalance(companyId: string) {
+  const accounts = await prisma.account.findMany({
+    where: { companyId, isCashBank: true },
+    select: { id: true, name: true, normalBalance: true },
+    orderBy: { code: "asc" },
+  });
+
+  if (accounts.length === 0) return [];
+
+  const grouped = await prisma.journalLine.groupBy({
+    by: ["accountId"],
+    where: {
+      accountId: { in: accounts.map((a) => a.id) },
+      journalEntry: { companyId, status: "POSTED" },
+    },
+    _sum: { debit: true, credit: true },
+  });
+
+  const totals = new Map(
+    grouped.map((g) => [
+      g.accountId,
+      { debit: Number(g._sum.debit ?? 0), credit: Number(g._sum.credit ?? 0) },
+    ])
+  );
+
+  return accounts.map((acc) => {
+    const t = totals.get(acc.id) ?? { debit: 0, credit: 0 };
+    const balance =
+      acc.normalBalance === "DEBIT" ? t.debit - t.credit : t.credit - t.debit;
+    return { id: acc.id, name: acc.name, balance };
+  });
+}

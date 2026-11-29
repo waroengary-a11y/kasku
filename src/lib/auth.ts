@@ -22,27 +22,33 @@ export async function createSessionToken(payload: SessionPayload) {
     .sign(SECRET);
 }
 
-export async function getSession(): Promise<SessionPayload | null> {
+export async function readSessionCookie(): Promise<SessionPayload | null> {
   const cookieStore = await cookies();
   const token = cookieStore.get(COOKIE_NAME)?.value;
   if (!token) return null;
 
   try {
     const { payload } = await jwtVerify(token, SECRET);
-    const session = {
+    return {
       userId: String(payload.userId),
       companyId: String(payload.companyId),
       email: String(payload.email),
       name: String(payload.name),
     };
-    const membership = await prisma.companyUser.findUnique({
-      where: { companyId_userId: { companyId: session.companyId, userId: session.userId } },
-      select: { isActive: true },
-    });
-    return membership?.isActive ? session : null;
   } catch {
     return null;
   }
+}
+
+export async function getSession(): Promise<SessionPayload | null> {
+  const session = await readSessionCookie();
+  if (!session) return null;
+
+  const membership = await prisma.companyUser.findUnique({
+    where: { companyId_userId: { companyId: session.companyId, userId: session.userId } },
+    select: { isActive: true },
+  });
+  return membership?.isActive ? session : null;
 }
 
 export async function setSessionCookie(payload: SessionPayload) {

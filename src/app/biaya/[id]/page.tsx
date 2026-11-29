@@ -2,15 +2,15 @@ import { notFound } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
 import { ExpenseDetailClient } from "@/components/ExpenseDetailClient";
 import { requirePageSession } from "@/lib/require-page-session";
-import { getTrialBalance } from "@/lib/accounting";
+import { getCashBankAccountsWithBalance } from "@/lib/accounting";
 import { prisma } from "@/lib/prisma";
 
 
 export default async function ExpenseDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  const { session, company } = await requirePageSession();
+  const { session, company, isOwner } = await requirePageSession();
   const { id } = await params;
 
-  const [expense, allocations, { rows }, accounts] = await Promise.all([
+  const [expense, allocations, cashAccounts, accounts] = await Promise.all([
     prisma.expense.findFirst({
       where: { id, companyId: company.id },
       include: { contact: { select: { id: true, name: true } }, items: true },
@@ -20,19 +20,16 @@ export default async function ExpenseDetailPage({ params }: { params: Promise<{ 
       include: { payment: true },
       orderBy: { payment: { paymentDate: "desc" } },
     }),
-    getTrialBalance(company.id),
+    getCashBankAccountsWithBalance(company.id),
     prisma.account.findMany({ where: { companyId: company.id }, select: { id: true, code: true, name: true } }),
   ]);
 
   if (!expense) notFound();
 
   const accMap = new Map(accounts.map((a) => [a.id, `${a.code} — ${a.name}`]));
-  const cashAccounts = rows
-    .filter((r) => r.isCashBank)
-    .map((r) => ({ id: r.id, name: r.name, balance: r.endingBalance }));
 
   return (
-    <AppShell companyName={company.name} userName={session.name} isDemo={company.isDemo}>
+    <AppShell companyName={company.name} userName={session.name} isDemo={company.isDemo} isOwner={isOwner}>
       <ExpenseDetailClient
         expense={{
           id: expense.id,

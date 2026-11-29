@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 
 
 export default async function NewSalesInvoicePage() {
-  const { session, company } = await requirePageSession();
+  const { session, company, isOwner } = await requirePageSession();
   const today = new Date();
   const due = new Date(today);
   due.setDate(due.getDate() + 30);
@@ -33,7 +33,7 @@ export default async function NewSalesInvoicePage() {
     : "INV-0001";
 
   return (
-    <AppShell companyName={company.name} userName={session.name} isDemo={company.isDemo}>
+    <AppShell companyName={company.name} userName={session.name} isDemo={company.isDemo} isOwner={isOwner}>
       <InvoiceFormClient
         key={`create-${previewNo}`}
         mode="create"

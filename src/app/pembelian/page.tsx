@@ -6,7 +6,7 @@ import { getChannelSettings } from "@/lib/channel-settings-server";
 
 
 export default async function PurchasesPage() {
-  const { session, company } = await requirePageSession();
+  const { session, company, isOwner } = await requirePageSession();
   const today = new Date();
   const due = new Date(today);
   due.setDate(due.getDate() + 30);
@@ -14,7 +14,7 @@ export default async function PurchasesPage() {
   const [invoices, contacts, products, seq, terms, taxes, channelSettings] = await Promise.all([
     prisma.purchaseInvoice.findMany({
       where: { companyId: company.id },
-      include: { contact: { select: { id: true, name: true } }, items: true },
+      include: { contact: { select: { id: true, name: true } }, _count: { select: { items: true } } },
       orderBy: [{ transDate: "desc" }, { createdAt: "desc" }],
     }),
     prisma.contact.findMany({
@@ -38,7 +38,7 @@ export default async function PurchasesPage() {
   const previewNo = seq ? `${seq.prefix}${String(seq.nextNumber).padStart(seq.padding, "0")}` : "BILL-0001";
 
   return (
-    <AppShell companyName={company.name} userName={session.name} isDemo={company.isDemo}>
+    <AppShell companyName={company.name} userName={session.name} isDemo={company.isDemo} isOwner={isOwner}>
       <PurchasesClient
         invoices={invoices.map((inv) => ({
           id: inv.id,
@@ -49,7 +49,7 @@ export default async function PurchasesPage() {
           grandTotal: Number(inv.grandTotal),
           balanceDue: Number(inv.balanceDue),
           contact: inv.contact,
-          itemCount: inv.items.length,
+          itemCount: inv._count.items,
         }))}
         contacts={contacts}
         products={products.map((p) => ({ ...p, buyPrice: Number(p.buyPrice) }))}
