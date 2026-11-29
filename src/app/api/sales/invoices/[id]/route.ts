@@ -1,3 +1,4 @@
+import { getSaleStockItems } from "@/lib/sale-stock-items";
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -179,15 +180,16 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     where: { companyId: session.companyId, isDefault: true },
   });
   if (warehouse) {
-    for (const it of computedItems) {
-      if (!it.productId) continue;
-      const prod = await prisma.product.findUnique({ where: { id: it.productId } });
-      if (!prod || !prod.trackInventory) continue;
-      const qty = Number(it.qty);
+    for (const it of await getSaleStockItems(session.companyId, computedItems)) {
+      const qty = it.qty;
+      const stock = await prisma.warehouseStock.findUnique({
+        where: { warehouseId_productId: { warehouseId: warehouse.id, productId: it.productId } },
+      });
+      const unitCost = stock ? Number(stock.avgCost) : it.unitCost;
       await prisma.warehouseStock.upsert({
         where: { warehouseId_productId: { warehouseId: warehouse.id, productId: it.productId } },
         update: { qtyOnHand: { decrement: qty } },
-        create: { warehouseId: warehouse.id, productId: it.productId, qtyOnHand: -qty, avgCost: Number(prod.buyPrice) },
+        create: { warehouseId: warehouse.id, productId: it.productId, qtyOnHand: -qty, avgCost: unitCost },
       });
       await prisma.stockMovement.create({
         data: {
@@ -196,7 +198,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
           sourceType: "SALE",
           sourceId: id,
           qtyOut: qty,
-          unitCost: Number(prod.buyPrice),
+          unitCost: unitCost,
         },
       });
     }

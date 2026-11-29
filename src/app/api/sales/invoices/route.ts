@@ -1,3 +1,4 @@
+import { getSaleStockItems } from "@/lib/sale-stock-items";
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -29,7 +30,7 @@ export async function POST(req: Request) {
 
   try {
     const body = await req.json();
-    const { contactId, transDate, dueDate, notes, items, warehouseId } = body;
+    const { contactId, transDate, dueDate, notes, items, warehouseId: requestedWarehouseId } = body;
 
     if (!contactId || !transDate || !dueDate) {
       return NextResponse.json(
@@ -235,21 +236,21 @@ export async function POST(req: Request) {
     });
 
     // Handle inventory tracking per item
-    if (warehouseId) {
+    {
       const warehouse = await prisma.warehouse.findFirst({
-        where: { id: warehouseId, companyId: session.companyId },
+        where: { companyId: session.companyId, ...(requestedWarehouseId ? { id: requestedWarehouseId } : { isDefault: true }) },
       });
 
       if (warehouse) {
-        for (const item of invoice.items) {
-          if (!item.product?.trackInventory || !item.productId) continue;
+        const warehouseId = warehouse.id;
+        for (const item of await getSaleStockItems(session.companyId, invoice.items)) {
 
           // Get current stock
           const stock = await prisma.warehouseStock.findUnique({
             where: { warehouseId_productId: { warehouseId, productId: item.productId } },
           });
 
-          const avgCost = stock ? Number(stock.avgCost) : 0;
+          const avgCost = stock ? Number(stock.avgCost) : item.unitCost;
           const qty = Number(item.qty);
           const cogsAmount = qty * avgCost;
 
@@ -261,7 +262,7 @@ export async function POST(req: Request) {
               warehouseId,
               productId: item.productId,
               qtyOnHand: -qty,
-              avgCost: 0,
+              avgCost,
             },
           });
 
