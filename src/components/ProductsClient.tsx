@@ -800,7 +800,7 @@ export function ProductsClient({
                             />
                           </div>
                         </div>
-                        {purchaseUnit.trim() && Number(conversionFactor) > 1 && Number(buyPrice) > 0 && (
+                        {purchaseUnit.trim() && Number(conversionFactor) > 0 && Number(buyPrice) > 0 && (
                           <div className="text-[11px] text-purple-800 font-semibold pt-1">
                             Simulasi: Beli 1 {purchaseUnit} ({money(Number(buyPrice))}) → masuk stok{" "}
                             <strong>{Number(conversionFactor)} {unit}</strong> (@{" "}

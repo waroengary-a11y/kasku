@@ -354,7 +354,8 @@ export function BillFormClient({
                   <label className="block text-[11px] font-semibold text-slate-600 mb-1">Kuantitas</label>
                   <input
                     type="number"
-                    min="1"
+                    min="0"
+                    step="any"
                     value={it.qty}
                     onChange={(e) => updateItem(idx, "qty", e.target.value)}
                     className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm bg-white text-right"
@@ -367,6 +368,17 @@ export function BillFormClient({
                     onChange={(e) => updateItem(idx, "unit", e.target.value)}
                     className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm bg-white"
                   />
+                  {(() => {
+                    const conv = unitConversions[it.productId];
+                    const p = products.find((x) => x.id === it.productId);
+                    const q = Number(it.qty) || 0;
+                    if (!conv || !p || conv.conversionFactor <= 0 || q <= 0) return null;
+                    return (
+                      <div className="text-[11px] text-purple-600 font-semibold mt-1">
+                        → +{(q * conv.conversionFactor).toLocaleString("id-ID")} {p.unit}
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
 
@@ -455,7 +467,8 @@ export function BillFormClient({
                   <td className="p-2">
                     <input
                       type="number"
-                      min="1"
+                      min="0"
+                      step="any"
                       value={it.qty}
                       onChange={(e) => updateItem(idx, "qty", e.target.value)}
                       className="w-full px-2 py-1.5 border border-slate-300 rounded-lg text-xs text-right"
