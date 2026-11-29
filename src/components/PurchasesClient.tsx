@@ -114,29 +114,9 @@ export function PurchasesClient({
   const totalPages = Math.max(1, Math.ceil(filtered.length / perPage));
   const safePage = Math.min(page, totalPages);
   function openCreateForm() {
-    window.history.pushState(null, "", "/pembelian/buat");
+    router.push("/pembelian/buat");
   }
 
-  if (pathname === "/pembelian/buat") {
-    return (
-      <div className="mx-auto w-full max-w-[1600px] p-3 sm:p-5 lg:p-7">
-        <BillFormClient
-          key={`quick-purchase-${initialNo}`}
-          mode="create"
-          initialNo={initialNo}
-          initialContactId=""
-          initialTransDate={initialTransDate}
-          initialDueDate={initialDueDate || initialTransDate}
-          contacts={contacts}
-          products={products}
-          terms={terms}
-          taxes={taxes}
-          unitConversions={unitConversions}
-          onCancel={() => window.history.back()}
-        />
-      </div>
-    );
-  }
   const paged = filtered.slice((safePage - 1) * perPage, safePage * perPage);
 
   const pageBalanceSum = paged.reduce((s, i) => s + i.balanceDue, 0);

@@ -120,26 +120,7 @@ export function ExpensesClient({
     .reduce((s, e) => s + Math.max(0, e.grandTotal - e.paidAmount), 0);
   const paidTotal = expenses.reduce((s, e) => s + e.paidAmount, 0);
   function openCreateForm() {
-    window.history.pushState(null, "", "/biaya/buat");
-  }
-
-  if (pathname === "/biaya/buat") {
-    return (
-      <div className="mx-auto w-full max-w-[1600px] p-3 sm:p-5 lg:p-7">
-        <ExpenseFormClient
-          key={`quick-expense-${initialNo}`}
-          mode="create"
-          initialNo={initialNo}
-          initialContactId=""
-          initialTransDate={initialDate}
-          initialDueDate={initialDueDate || initialDate}
-          contacts={contacts}
-          expenseAccounts={expenseAccounts}
-          cashAccounts={cashAccounts}
-          onCancel={() => window.history.back()}
-        />
-      </div>
-    );
+    router.push("/biaya/buat");
   }
 
   return (
