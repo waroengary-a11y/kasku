@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { getChannelSettings } from "@/lib/channel-settings-server";
 
 interface EditPurchaseItemInput {
   productId?: string | null;
   description: string;
   qty: number;
+  unit?: string;
   unitCost: number;
   taxRate: number;
 }
@@ -77,6 +79,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     dueDate: string;
     items: EditPurchaseItemInput[];
   };
+  const channelSettings = await getChannelSettings(session.companyId);
+  const unitConversions = channelSettings.unitConversions ?? {};
 
   if (!contactId || !transDate || !dueDate || !items?.length) {
     return NextResponse.json({ error: "Supplier, tanggal, jatuh tempo, dan item wajib diisi." }, { status: 400 });
@@ -185,8 +189,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       if (!it.productId) continue;
       const prod = await prisma.product.findUnique({ where: { id: it.productId } });
       if (!prod || !prod.trackInventory) continue;
-      const qty = Number(it.qty);
-      const unitCost = Number(it.unitCost);
+      const conv = it.productId ? unitConversions[it.productId] : undefined;
+      const itemUnit = (it.unit || "").trim().toLowerCase();
+      const stockUnit = (conv?.stockUnit || "").trim().toLowerCase();
+      const purchaseUnit = (conv?.purchaseUnit || "").trim().toLowerCase();
+      const alreadyInStockUnit = Boolean(stockUnit) && itemUnit === stockUnit && stockUnit !== purchaseUnit;
+      const factor = !alreadyInStockUnit && conv && conv.conversionFactor > 0 ? conv.conversionFactor : 1;
+      const qty = Number(it.qty) * factor;
+      const unitCost = Number(it.unitCost) / factor;
       await prisma.warehouseStock.upsert({
         where: { warehouseId_productId: { warehouseId: warehouse.id, productId: it.productId } },
         update: { qtyOnHand: { increment: qty }, avgCost: unitCost },

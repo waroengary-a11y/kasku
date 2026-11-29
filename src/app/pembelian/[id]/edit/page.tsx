@@ -49,7 +49,9 @@ export default async function EditPurchaseBillPage({ params }: { params: Promise
           productId: it.productId || "",
           description: it.description,
           qty: String(Number(it.qty)),
-          unit: "pcs",
+          unit: it.productId
+            ? channelSettings.unitConversions?.[it.productId]?.purchaseUnit || "pcs"
+            : "pcs",
           unitCost: String(Number(it.unitCost)),
           taxRate: String(Number(it.taxRate)),
         }))}
