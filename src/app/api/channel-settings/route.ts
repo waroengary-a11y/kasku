@@ -20,6 +20,7 @@ export async function POST(req: Request) {
       ...body,
       unitConversions: body.unitConversions ?? existing.unitConversions ?? {},
       recipes: body.recipes ?? existing.recipes ?? {},
+      minStocks: body.minStocks ?? existing.minStocks ?? {},
     };
     await saveChannelSettings(session.companyId, merged);
     return NextResponse.json({ ok: true });

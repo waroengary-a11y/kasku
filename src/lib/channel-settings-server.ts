@@ -26,6 +26,7 @@ export async function getChannelSettings(companyId: string): Promise<ChannelSett
       productVariants: typeof parsed.productVariants === "object" && parsed.productVariants ? parsed.productVariants : {},
       unitConversions: typeof parsed.unitConversions === "object" && parsed.unitConversions ? parsed.unitConversions : {},
       recipes: typeof parsed.recipes === "object" && parsed.recipes ? parsed.recipes : {},
+      minStocks: typeof parsed.minStocks === "object" && parsed.minStocks ? parsed.minStocks : {},
     };
   } catch {
     return DEFAULT_CHANNEL_SETTINGS;

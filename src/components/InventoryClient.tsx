@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowRightLeft, ClipboardCheck, Search, Warehouse as WarehouseIcon } from "lucide-react";
+import { AlertTriangle, ArrowRightLeft, ClipboardCheck, Search, Warehouse as WarehouseIcon } from "lucide-react";
 import { CurrencyInput } from "@/components/CurrencyInput";
+import type { ProductUnitConversion } from "@/lib/channel-settings";
 
 interface WarehouseItem {
   id: string;
@@ -57,17 +58,25 @@ export function InventoryClient({
   initialWarehouses,
   products,
   initialDate,
+  unitConversions = {},
+  initialMinStocks = {},
 }: {
   initialStocks: StockRow[];
   initialMovements: MovementRow[];
   initialWarehouses: WarehouseItem[];
   products: ProductOpt[];
   initialDate: string;
+  unitConversions?: Record<string, ProductUnitConversion>;
+  initialMinStocks?: Record<string, number>;
 }) {
   const [tab, setTab] = useState<"stocks" | "movements" | "warehouses">("stocks");
   const [stocks, setStocks] = useState(initialStocks);
   const [movements, setMovements] = useState(initialMovements);
   const [warehouses, setWarehouses] = useState(initialWarehouses);
+  const [minStocks, setMinStocks] = useState<Record<string, number>>(initialMinStocks);
+  const [onlyLowStock, setOnlyLowStock] = useState(false);
+  const [editingMinId, setEditingMinId] = useState<string | null>(null);
+  const [editingMinVal, setEditingMinVal] = useState("");
   const [search, setSearch] = useState("");
   const [filterWh, setFilterWh] = useState("all");
   const [error, setError] = useState("");
@@ -178,18 +187,46 @@ export function InventoryClient({
     await refresh();
   }
 
+  function getStockUnit(productId: string, fallback: string) {
+    return unitConversions[productId]?.stockUnit?.trim() || fallback;
+  }
+
+  function isLowStock(s: StockRow) {
+    const min = minStocks[s.productId] ?? 0;
+    return s.qtyOnHand <= 0 || (min > 0 && s.qtyOnHand <= min);
+  }
+
+  async function saveMinStock(productId: string, rawVal: string) {
+    const val = Math.max(0, Number(rawVal) || 0);
+    const next = { ...minStocks };
+    if (val > 0) {
+      next[productId] = val;
+    } else {
+      delete next[productId];
+    }
+    setMinStocks(next);
+    setEditingMinId(null);
+    await fetch("/api/channel-settings", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ minStocks: next }),
+    });
+  }
+
   const totalQty = stocks.reduce((s, r) => s + r.qtyOnHand, 0);
   const totalValue = stocks.reduce((s, r) => s + r.qtyOnHand * r.avgCost, 0);
+  const lowStockCount = stocks.filter(isLowStock).length;
 
   const filteredStocks = stocks.filter((s) => {
     const matchWh = filterWh === "all" || s.warehouseId === filterWh;
+    const matchLow = !onlyLowStock || isLowStock(s);
     const q = search.trim().toLowerCase();
     const matchSearch =
       !q ||
       s.product.name.toLowerCase().includes(q) ||
       s.product.sku.toLowerCase().includes(q) ||
       s.warehouse.name.toLowerCase().includes(q);
-    return matchWh && matchSearch;
+    return matchWh && matchLow && matchSearch;
   });
 
   const filteredMovements = movements.filter((m) => {
@@ -296,57 +333,89 @@ export function InventoryClient({
         {/* Tab Content: Stocks */}
         {tab === "stocks" && (
           <div className="space-y-2.5">
-            {/* Warehouse Filter Chips */}
-            {warehouses.length > 1 && (
-              <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar text-xs">
-                <button
-                  type="button"
-                  onClick={() => setFilterWh("all")}
-                  className={`px-2.5 py-1 rounded-lg font-medium whitespace-nowrap transition ${
-                    filterWh === "all"
-                      ? "bg-blue-50 text-blue-700 border border-blue-200"
-                      : "bg-slate-100 text-slate-600 border border-transparent"
-                  }`}
-                >
-                  Semua Gudang
-                </button>
-                {warehouses.map((w) => (
+            {/* Warehouse & Low Stock Filter Chips */}
+            <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar text-xs">
+              <button
+                type="button"
+                onClick={() => setOnlyLowStock((v) => !v)}
+                className={`px-2.5 py-1 rounded-lg font-semibold whitespace-nowrap transition inline-flex items-center gap-1 ${
+                  onlyLowStock
+                    ? "bg-rose-600 text-white border border-rose-600"
+                    : lowStockCount > 0
+                    ? "bg-rose-50 text-rose-700 border border-rose-200"
+                    : "bg-slate-100 text-slate-600 border border-transparent"
+                }`}
+              >
+                <AlertTriangle className="w-3 h-3" />
+                Low Stock ({lowStockCount})
+              </button>
+              {warehouses.length > 1 && (
+                <>
                   <button
-                    key={w.id}
                     type="button"
-                    onClick={() => setFilterWh(w.id)}
+                    onClick={() => setFilterWh("all")}
                     className={`px-2.5 py-1 rounded-lg font-medium whitespace-nowrap transition ${
-                      filterWh === w.id
+                      filterWh === "all"
                         ? "bg-blue-50 text-blue-700 border border-blue-200"
                         : "bg-slate-100 text-slate-600 border border-transparent"
                     }`}
                   >
-                    {w.name}
+                    Semua Gudang
                   </button>
-                ))}
-              </div>
-            )}
+                  {warehouses.map((w) => (
+                    <button
+                      key={w.id}
+                      type="button"
+                      onClick={() => setFilterWh(w.id)}
+                      className={`px-2.5 py-1 rounded-lg font-medium whitespace-nowrap transition ${
+                        filterWh === w.id
+                          ? "bg-blue-50 text-blue-700 border border-blue-200"
+                          : "bg-slate-100 text-slate-600 border border-transparent"
+                      }`}
+                    >
+                      {w.name}
+                    </button>
+                  ))}
+                </>
+              )}
+            </div>
 
-            {filteredStocks.map((s) => (
+            {filteredStocks.map((s) => {
+              const unitLabel = getStockUnit(s.productId, s.product.unit);
+              const low = isLowStock(s);
+              const minVal = minStocks[s.productId] ?? 0;
+              return (
               <div
                 key={s.id}
-                className="bg-white rounded-2xl border border-slate-100 p-4 shadow-xs space-y-2.5"
+                className={`bg-white rounded-2xl border p-4 shadow-xs space-y-2.5 ${
+                  low ? "border-rose-200 bg-rose-50/30" : "border-slate-100"
+                }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="text-sm font-bold text-slate-900 truncate">
-                      {s.product.name}
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-sm font-bold text-slate-900 truncate">
+                        {s.product.name}
+                      </span>
+                      {low && (
+                        <span className="px-1.5 py-0.5 text-[10px] font-bold bg-rose-100 text-rose-700 rounded-full">
+                          {s.qtyOnHand <= 0 ? "Habis" : "Low Stock"}
+                        </span>
+                      )}
                     </div>
                     <div className="text-xs text-slate-400 font-mono mt-0.5">
                       {s.product.sku} ·{" "}
                       <span className="text-slate-600 font-sans">{s.warehouse.name}</span>
+                      {minVal > 0 && (
+                        <span className="ml-1.5 font-sans text-slate-500">· Min: {minVal} {unitLabel}</span>
+                      )}
                     </div>
                   </div>
                   <div className="text-right flex-shrink-0">
-                    <span className="text-sm font-extrabold text-blue-600">
+                    <span className={`text-sm font-extrabold ${low ? "text-rose-600" : "text-blue-600"}`}>
                       {s.qtyOnHand.toLocaleString("id-ID")}
                     </span>
-                    <span className="text-xs text-slate-500 ml-1">{s.product.unit}</span>
+                    <span className="text-xs text-slate-500 ml-1">{unitLabel}</span>
                   </div>
                 </div>
 
@@ -363,7 +432,8 @@ export function InventoryClient({
                   </div>
                 </div>
               </div>
-            ))}
+              );
+            })}
 
             {filteredStocks.length === 0 && (
               <div className="bg-white rounded-2xl border border-slate-100 p-8 text-center text-sm text-slate-400">
@@ -515,7 +585,7 @@ export function InventoryClient({
       </div>
 
       {/* Summary */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
         <div className="bg-white p-5 rounded-xl border border-slate-200">
           <div className="text-xs font-medium text-slate-500 uppercase">Nilai Persediaan</div>
           <div className="mt-1 text-xl font-bold text-blue-600">{money(totalValue)}</div>
@@ -524,6 +594,26 @@ export function InventoryClient({
           <div className="text-xs font-medium text-slate-500 uppercase">Total Unit Tersedia</div>
           <div className="mt-1 text-xl font-bold text-slate-900">{totalQty.toLocaleString("id-ID")}</div>
         </div>
+        <button
+          type="button"
+          onClick={() => {
+            setTab("stocks");
+            setOnlyLowStock((v) => !v);
+          }}
+          className={`text-left p-5 rounded-xl border transition ${
+            onlyLowStock
+              ? "bg-rose-50 border-rose-400 ring-2 ring-rose-100"
+              : lowStockCount > 0
+              ? "bg-rose-50/50 border-rose-200 hover:border-rose-300"
+              : "bg-white border-slate-200 hover:border-slate-300"
+          }`}
+        >
+          <div className="text-xs font-medium text-rose-600 uppercase flex items-center gap-1">
+            <AlertTriangle className="w-3.5 h-3.5" />
+            Stok Menipis / Low Stock
+          </div>
+          <div className="mt-1 text-xl font-bold text-rose-700">{lowStockCount} item</div>
+        </button>
         <div className="bg-white p-5 rounded-xl border border-slate-200">
           <div className="text-xs font-medium text-slate-500 uppercase">Jumlah Gudang</div>
           <div className="mt-1 text-xl font-bold text-slate-900">{warehouses.length}</div>
@@ -557,32 +647,87 @@ export function InventoryClient({
             <thead className="bg-slate-50 border-b border-slate-200 text-left text-xs font-semibold text-slate-500 uppercase">
               <tr>
                 <th className="px-4 py-3">SKU</th>
-                <th className="px-4 py-3">Produk</th>
+                <th className="px-4 py-3">Bahan Baku / Barang Beli</th>
                 <th className="px-4 py-3">Gudang</th>
                 <th className="px-4 py-3 text-right">Qty Tersedia</th>
+                <th className="px-4 py-3 text-right">Min. Stok</th>
                 <th className="px-4 py-3 text-right">HPP Rata-rata</th>
                 <th className="px-4 py-3 text-right">Nilai Stok</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {stocks.map((s) => (
-                <tr key={s.id} className="hover:bg-slate-50">
+              {filteredStocks.map((s) => {
+                const unitLabel = getStockUnit(s.productId, s.product.unit);
+                const low = isLowStock(s);
+                const minVal = minStocks[s.productId] ?? 0;
+                return (
+                <tr key={s.id} className={low ? "bg-rose-50/40 hover:bg-rose-50/70" : "hover:bg-slate-50"}>
                   <td className="px-4 py-3 font-mono text-xs text-slate-600">{s.product.sku}</td>
-                  <td className="px-4 py-3 font-medium text-slate-900">{s.product.name}</td>
+                  <td className="px-4 py-3 font-medium text-slate-900">
+                    <div className="flex items-center gap-2">
+                      <span>{s.product.name}</span>
+                      {low && (
+                        <span className="px-1.5 py-0.5 text-[10px] font-bold bg-rose-100 text-rose-700 rounded-full">
+                          {s.qtyOnHand <= 0 ? "Habis" : "Low Stock"}
+                        </span>
+                      )}
+                    </div>
+                  </td>
                   <td className="px-4 py-3 text-slate-600">{s.warehouse.name}</td>
-                  <td className="px-4 py-3 text-right font-semibold text-slate-900">
-                    {s.qtyOnHand.toLocaleString("id-ID")} {s.product.unit}
+                  <td className={`px-4 py-3 text-right font-semibold ${low ? "text-rose-600" : "text-slate-900"}`}>
+                    {s.qtyOnHand.toLocaleString("id-ID")} {unitLabel}
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    {editingMinId === s.productId ? (
+                      <div className="inline-flex items-center gap-1">
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          autoFocus
+                          value={editingMinVal}
+                          onChange={(e) => setEditingMinVal(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") saveMinStock(s.productId, editingMinVal);
+                            if (e.key === "Escape") setEditingMinId(null);
+                          }}
+                          className="w-16 px-2 py-1 border border-blue-400 rounded text-xs text-right"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => saveMinStock(s.productId, editingMinVal)}
+                          className="px-2 py-1 bg-blue-600 text-white rounded text-[11px] font-semibold"
+                        >
+                          OK
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingMinId(s.productId);
+                          setEditingMinVal(minVal > 0 ? String(minVal) : "");
+                        }}
+                        className="text-xs text-slate-500 hover:text-blue-600 underline decoration-dashed"
+                        title="Klik untuk atur batas minimum stok"
+                      >
+                        {minVal > 0 ? `${minVal} ${unitLabel}` : "Atur"}
+                      </button>
+                    )}
                   </td>
                   <td className="px-4 py-3 text-right text-slate-600">{money(s.avgCost)}</td>
                   <td className="px-4 py-3 text-right font-semibold text-blue-700">
                     {money(s.qtyOnHand * s.avgCost)}
                   </td>
                 </tr>
-              ))}
-              {stocks.length === 0 && (
+                );
+              })}
+              {filteredStocks.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
-                    Belum ada data stok. Tambahkan produk bertipe Barang atau lakukan Penyesuaian Stok.
+                  <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
+                    {onlyLowStock
+                      ? "Tidak ada bahan baku yang low stock."
+                      : "Belum ada data stok barang yang dibeli."}
                   </td>
                 </tr>
               )}

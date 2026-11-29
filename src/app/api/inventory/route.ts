@@ -9,7 +9,7 @@ export async function GET() {
 
   const [stocks, movements] = await Promise.all([
     prisma.warehouseStock.findMany({
-      where: { warehouse: { companyId: session.companyId } },
+      where: { warehouse: { companyId: session.companyId }, product: { isPurchased: true } },
       include: {
         warehouse: { select: { id: true, code: true, name: true } },
         product: { select: { id: true, sku: true, name: true, unit: true, buyPrice: true, sellPrice: true } },

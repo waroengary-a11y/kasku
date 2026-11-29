@@ -2,15 +2,15 @@ import { AppShell } from "@/components/AppShell";
 import { InventoryClient } from "@/components/InventoryClient";
 import { requirePageSession } from "@/lib/require-page-session";
 import { prisma } from "@/lib/prisma";
-
+import { getChannelSettings } from "@/lib/channel-settings-server";
 
 export default async function InventoryPage() {
   const { session, company } = await requirePageSession();
   const today = new Date().toISOString().slice(0, 10);
 
-  const [stocks, movements, warehouses, products] = await Promise.all([
+  const [stocks, movements, warehouses, products, channelSettings] = await Promise.all([
     prisma.warehouseStock.findMany({
-      where: { warehouse: { companyId: company.id } },
+      where: { warehouse: { companyId: company.id }, product: { isPurchased: true } },
       include: {
         warehouse: { select: { id: true, code: true, name: true } },
         product: { select: { id: true, sku: true, name: true, unit: true, buyPrice: true, sellPrice: true } },
@@ -31,10 +31,11 @@ export default async function InventoryPage() {
       orderBy: [{ isDefault: "desc" }, { name: "asc" }],
     }),
     prisma.product.findMany({
-      where: { companyId: company.id, trackInventory: true },
+      where: { companyId: company.id, isPurchased: true, trackInventory: true },
       select: { id: true, sku: true, name: true, unit: true, buyPrice: true },
       orderBy: { name: "asc" },
     }),
+    getChannelSettings(company.id),
   ]);
 
   return (
@@ -66,6 +67,8 @@ export default async function InventoryPage() {
         initialWarehouses={warehouses}
         products={products.map((p) => ({ ...p, buyPrice: Number(p.buyPrice) }))}
         initialDate={today}
+        unitConversions={channelSettings.unitConversions ?? {}}
+        initialMinStocks={channelSettings.minStocks ?? {}}
       />
     </AppShell>
   );
