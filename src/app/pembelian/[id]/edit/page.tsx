@@ -45,16 +45,18 @@ export default async function EditPurchaseBillPage({ params }: { params: Promise
         initialContactId={bill.contactId}
         initialTransDate={bill.transDate.toISOString().slice(0, 10)}
         initialDueDate={bill.dueDate.toISOString().slice(0, 10)}
-        initialItems={bill.items.map((it) => ({
-          productId: it.productId || "",
-          description: it.description,
-          qty: String(Number(it.qty)),
-          unit: it.productId
-            ? channelSettings.unitConversions?.[it.productId]?.purchaseUnit || "pcs"
-            : "pcs",
-          unitCost: String(Number(it.unitCost)),
-          taxRate: String(Number(it.taxRate)),
-        }))}
+        initialItems={bill.items.map((it) => {
+          const product = products.find((p) => p.id === it.productId);
+          const conversion = it.productId ? channelSettings.unitConversions?.[it.productId] : undefined;
+          return {
+            productId: it.productId || "",
+            description: it.description,
+            qty: String(Number(it.qty)),
+            unit: conversion?.purchaseUnit || product?.unit || "pcs",
+            unitCost: String(Number(it.unitCost)),
+            taxRate: String(Number(it.taxRate)),
+          };
+        })}
         initialExtras={{
           extraDiscountType: "rp",
           extraDiscountValue: String(computedDiscount),
