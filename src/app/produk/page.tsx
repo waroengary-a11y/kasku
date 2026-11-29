@@ -30,6 +30,7 @@ export default async function ProductsPage() {
       <ProductsClient
         initialProducts={products.map((p) => ({
           id: p.id,
+          imageKey: p.imageKey,
           sku: p.sku,
           barcode: p.barcode,
           name: p.name,

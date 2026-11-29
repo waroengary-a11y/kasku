@@ -30,6 +30,7 @@ export default async function KasirPage() {
       company={{ name: company.name, address: company.address, phone: company.phone }}
       products={products.map((p) => ({
         id: p.id,
+        imageKey: p.imageKey,
         sku: p.sku,
         name: p.name,
         unit: p.unit,

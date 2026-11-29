@@ -9,7 +9,7 @@ const globalForPrisma = globalThis as unknown as {
 
 function ensureSqliteInitialized(
   DatabaseCtor: new (filename: string) => {
-    prepare: (sql: string) => { get: () => unknown };
+    prepare: (sql: string) => { get: () => unknown; all: () => unknown[] };
     exec: (sql: string) => void;
     close: () => void;
   },
@@ -27,6 +27,10 @@ function ensureSqliteInitialized(
         const sql = fs.readFileSync(sqlPath, "utf8");
         db.exec(sql);
       }
+    }
+    const productColumns = db.prepare('PRAGMA table_info("Product")').all() as Array<{ name: string }>;
+    if (productColumns.length && !productColumns.some((column) => column.name === "imageKey")) {
+      db.exec('ALTER TABLE "Product" ADD COLUMN "imageKey" TEXT');
     }
   } finally {
     db.close();

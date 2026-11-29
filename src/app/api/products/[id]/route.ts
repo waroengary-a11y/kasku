@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { getProductImagesBucket } from "@/lib/product-images";
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await getSession();
@@ -61,6 +62,12 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   const usedInPurchases = await prisma.purchaseInvoiceItem.count({ where: { productId: id } });
   if (usedInSales > 0 || usedInPurchases > 0) {
     return NextResponse.json({ error: "Produk sudah dipakai di transaksi, tidak dapat dihapus." }, { status: 400 });
+  }
+
+  if (existing.imageKey) {
+    const bucket = await getProductImagesBucket();
+    if (!bucket) return NextResponse.json({ error: "Foto produk belum dapat dihapus karena R2 tidak tersedia." }, { status: 503 });
+    await bucket.delete(existing.imageKey);
   }
 
   await prisma.product.delete({ where: { id } });

@@ -27,6 +27,7 @@ import { ChannelLogo } from "@/components/ChannelLogo";
 
 interface ProductItem {
   id: string;
+  imageKey: string | null;
   sku: string;
   name: string;
   unit: string;
@@ -534,6 +535,15 @@ export function PosClient({
                     inCart ? "border-blue-500 ring-2 ring-blue-500/20" : "border-slate-200"
                   }`}
                 >
+                  <div className="mb-3 aspect-[4/3] overflow-hidden rounded-xl bg-slate-100">
+                    {p.imageKey ? (
+                      // The private R2 object is streamed through an authenticated same-origin route.
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={`/api/products/${p.id}/image`} alt={p.name} loading="lazy" className="h-full w-full object-cover" />
+                    ) : (
+                      <div className="flex h-full items-center justify-center text-xs text-slate-400">Foto menu</div>
+                    )}
+                  </div>
                   {inCart && (
                     <span className="absolute -top-2 -right-2 bg-blue-600 text-white text-xs font-bold w-6 h-6 rounded-full flex items-center justify-center shadow-md">
                       {inCartQty}

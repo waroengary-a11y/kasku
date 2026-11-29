@@ -205,6 +205,7 @@ CREATE TABLE "Product" (
     "isPurchased" BOOLEAN NOT NULL DEFAULT true,
     "isSold" BOOLEAN NOT NULL DEFAULT true,
     "trackInventory" BOOLEAN NOT NULL DEFAULT true,
+    "imageKey" TEXT,
     "isDemoData" BOOLEAN NOT NULL DEFAULT false,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" DATETIME NOT NULL,

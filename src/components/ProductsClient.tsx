@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { Plus, Pencil, Search, Trash2, Tag, UtensilsCrossed } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Plus, Pencil, Search, Trash2, Tag, UtensilsCrossed, Image as ImageIcon } from "lucide-react";
 import { CurrencyInput } from "@/components/CurrencyInput";
 import type { ProductUnitConversion, RecipeIngredient } from "@/lib/channel-settings";
 
@@ -19,6 +19,7 @@ interface AccountOpt {
 
 interface ProductItem {
   id: string;
+  imageKey: string | null;
   sku: string;
   barcode: string | null;
   name: string;
@@ -95,6 +96,10 @@ export function ProductsClient({
   const [trackInventory, setTrackInventory] = useState(true);
   const [purchaseUnit, setPurchaseUnit] = useState("");
   const [conversionFactor, setConversionFactor] = useState("");
+  const [imageKey, setImageKey] = useState<string | null>(null);
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const imagePreview = useMemo(() => imageFile ? URL.createObjectURL(imageFile) : null, [imageFile]);
+  useEffect(() => () => { if (imagePreview) URL.revokeObjectURL(imagePreview); }, [imagePreview]);
   const [newCatName, setNewCatName] = useState("");
 
   async function refresh() {
@@ -127,6 +132,8 @@ export function ProductsClient({
     setTrackInventory(true);
     setPurchaseUnit("");
     setConversionFactor("");
+    setImageKey(null);
+    setImageFile(null);
     setError("");
     setShowModal(true);
   }
@@ -149,6 +156,8 @@ export function ProductsClient({
     const conv = unitConversions[p.id];
     setPurchaseUnit(conv?.purchaseUnit || "");
     setConversionFactor(conv?.conversionFactor ? String(conv.conversionFactor) : "");
+    setImageKey(p.imageKey);
+    setImageFile(null);
     setError("");
     setShowModal(true);
   }
@@ -188,6 +197,20 @@ export function ProductsClient({
     }
 
     const savedId: string | undefined = editId || data.product?.id;
+    if (savedId && imageFile) {
+      const formData = new FormData();
+      formData.set("file", imageFile);
+      const upload = await fetch(`/api/products/${savedId}/image`, { method: "POST", body: formData });
+      const uploaded = await upload.json().catch(() => ({}));
+      if (!upload.ok) {
+        setEditId(savedId);
+        setError(`Data produk tersimpan, tetapi foto gagal diunggah: ${uploaded.error || "coba lagi."}`);
+        await refresh();
+        return;
+      }
+      setImageKey(uploaded.imageKey);
+      setImageFile(null);
+    }
     if (savedId) {
       const factor = Number(conversionFactor) || 0;
       const pUnit = purchaseUnit.trim();
@@ -211,6 +234,19 @@ export function ProductsClient({
 
     setShowModal(false);
     await refresh();
+  }
+
+  async function removeProductImage() {
+    if (!editId) return;
+    setError("");
+    const response = await fetch(`/api/products/${editId}/image`, { method: "DELETE" });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      setError(data.error || "Foto gagal dihapus.");
+      return;
+    }
+    setImageKey(null);
+    setImageFile(null);
   }
 
   function getIngredientUnitCost(ingId: string): number {
@@ -637,6 +673,34 @@ export function ProductsClient({
                   placeholder="Contoh: Kopi Arabika 250gr"
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
                 />
+              </div>
+
+              <div className="rounded-xl border border-slate-200 p-3">
+                <label className="block text-xs font-medium text-slate-700 mb-2">Foto menu (opsional)</label>
+                <div className="flex items-center gap-3">
+                  <div className="h-20 w-20 shrink-0 overflow-hidden rounded-lg bg-slate-100">
+                    {(imagePreview || (imageKey && editId)) ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={imagePreview || `/api/products/${editId}/image`} alt="Pratinjau foto menu" className="h-full w-full object-cover" />
+                    ) : (
+                      <div className="flex h-full items-center justify-center text-slate-400"><ImageIcon size={22} /></div>
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/avif"
+                      onChange={(event) => setImageFile(event.target.files?.[0] || null)}
+                      className="block w-full text-xs text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-blue-50 file:px-3 file:py-2 file:font-semibold file:text-blue-700 hover:file:bg-blue-100"
+                    />
+                    <p className="mt-1 text-[11px] text-slate-500">JPG, PNG, WebP, AVIF · maksimal 5 MB. Tampil di Kasir POS.</p>
+                    {imageKey && editId && !imageFile && (
+                      <button type="button" onClick={() => void removeProductImage()} className="mt-1 text-[11px] font-medium text-red-600 hover:text-red-700">
+                        Hapus foto saat ini
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
 
               <div className="grid grid-cols-3 gap-3">

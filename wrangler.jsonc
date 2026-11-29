@@ -12,7 +12,15 @@
     {
       "binding": "DB",
       "database_name": "kasku-db",
-      "database_id": "4da227ad-9c0a-412c-9852-c7f9fc49fe96"
+      "database_id": "4da227ad-9c0a-412c-9852-c7f9fc49fe96",
+      "migrations_dir": "prisma/migrations",
+      "migrations_pattern": "prisma/migrations/*/migration.sql"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "PRODUCT_IMAGES",
+      "bucket_name": "kasku-product-images"
     }
   ],
   "observability": {
