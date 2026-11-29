@@ -64,18 +64,20 @@ export function ResepClient({
   }
 
   function getIngredientUnitCost(ingId: string): number {
-    // Prioritaskan HPP rata-rata aktual dari gudang jika sudah ada pembelian
-    const avg = stockAvgCosts[ingId] ?? 0;
-    const latestPurchase = latestPurchaseCosts[ingId] ?? 0;
-    const baseCost = avg > 0 ? avg : latestPurchase;
-
     const ing = initialProducts.find((p) => p.id === ingId);
     if (!ing) return 0;
     const conv = unitConversions[ingId];
-    if (baseCost > 0) return baseCost;
     if (conv && conv.conversionFactor > 0) {
+      // buyPrice is stored in the purchase unit. Always convert it here so
+      // recipes remain correct even when the conversion was added later.
       return ing.buyPrice / conv.conversionFactor;
     }
+    // Without a conversion, prefer the actual weighted stock cost and then
+    // the latest purchase cost before falling back to the product master.
+    const avg = stockAvgCosts[ingId] ?? 0;
+    if (avg > 0) return avg;
+    const latestPurchase = latestPurchaseCosts[ingId] ?? 0;
+    if (latestPurchase > 0) return latestPurchase;
     return ing.buyPrice;
   }
 
