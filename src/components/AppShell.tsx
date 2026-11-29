@@ -29,6 +29,7 @@ import {
   Users,
   Settings,
   Tag,
+  ChefHat,
 } from "lucide-react";
 import {
   IconBeranda,
@@ -92,6 +93,7 @@ function getBreadcrumbLabel(pathname: string) {
   if (pathname.startsWith("/biaya")) return "Biaya";
   if (pathname.startsWith("/produk")) return "Produk";
   if (pathname.startsWith("/inventori")) return "Inventori";
+  if (pathname.startsWith("/resep")) return "Resep Menu";
   if (pathname.startsWith("/kas-bank")) return "Kas & Bank";
   if (pathname.startsWith("/akun")) return "Akun / COA";
   if (pathname.startsWith("/jurnal")) return "Jurnal Umum";
@@ -445,6 +447,20 @@ export function AppShell({ companyName, userName, isDemo, children }: AppShellPr
               >
                 <Boxes size={19} className={pathname.startsWith("/inventori") ? "text-yellow-300" : "text-white"} />
                 <span>Inventori</span>
+              </Link>
+
+              {/* Resep Menu */}
+              <Link
+                href="/resep"
+                onClick={() => setMobileOpen(false)}
+                className={`flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
+                  pathname.startsWith("/resep")
+                    ? "text-yellow-300 font-bold"
+                    : "text-white/90 hover:text-white hover:bg-white/10"
+                }`}
+              >
+                <ChefHat size={19} className={pathname.startsWith("/resep") ? "text-yellow-300" : "text-white"} />
+                <span>Resep Menu</span>
               </Link>
 
               {/* Laporan */}
