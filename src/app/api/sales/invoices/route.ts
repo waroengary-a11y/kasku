@@ -243,12 +243,20 @@ export async function POST(req: Request) {
 
       if (warehouse) {
         const warehouseId = warehouse.id;
-        for (const item of await getSaleStockItems(session.companyId, invoice.items)) {
+        const saleStockItems = await getSaleStockItems(session.companyId, invoice.items);
+        const itemProductIds = Array.from(new Set(saleStockItems.map((i) => i.productId)));
 
+        const existingStocks = await prisma.warehouseStock.findMany({
+          where: {
+            warehouseId,
+            productId: { in: itemProductIds },
+          },
+        });
+        const stockMap = new Map(existingStocks.map((s) => [s.productId, s]));
+
+        for (const item of saleStockItems) {
           // Get current stock
-          const stock = await prisma.warehouseStock.findUnique({
-            where: { warehouseId_productId: { warehouseId, productId: item.productId } },
-          });
+          const stock = stockMap.get(item.productId);
 
           const avgCost = stock ? Number(stock.avgCost) : item.unitCost;
           const qty = Number(item.qty);

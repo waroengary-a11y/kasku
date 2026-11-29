@@ -104,6 +104,21 @@ export async function POST(req: Request) {
       product?: { trackInventory: boolean; name: string; purchaseAccountId: string | null; buyPrice: unknown };
     }> = [];
 
+    // Pre-fetch all products referenced in items to prevent N+1 queries
+    const productIds = Array.from(
+      new Set(items.map((it: ItemInput) => it.productId).filter((id): id is string => Boolean(id)))
+    );
+    const productsMap = new Map();
+    if (productIds.length > 0) {
+      const fetchedProducts = await prisma.product.findMany({
+        where: { id: { in: productIds }, companyId: session.companyId },
+        select: { id: true, trackInventory: true, name: true, purchaseAccountId: true, buyPrice: true },
+      });
+      for (const p of fetchedProducts) {
+        productsMap.set(p.id, p);
+      }
+    }
+
     for (const item of items as ItemInput[]) {
       const qty = Number(item.qty) || 0;
       const unitCost = Number(item.unitCost) || 0;
@@ -114,14 +129,7 @@ export async function POST(req: Request) {
       subtotal += lineSubtotal;
       taxTotal += lineTax;
 
-      let product: { trackInventory: boolean; name: string; purchaseAccountId: string | null; buyPrice: unknown } | undefined;
-      if (item.productId) {
-        const p = await prisma.product.findFirst({
-          where: { id: item.productId, companyId: session.companyId },
-          select: { trackInventory: true, name: true, purchaseAccountId: true, buyPrice: true },
-        });
-        if (p) product = p;
-      }
+      const product = item.productId ? productsMap.get(item.productId) : undefined;
 
       processedItems.push({
         productId: item.productId,
@@ -242,6 +250,24 @@ export async function POST(req: Request) {
       const channelSettings = await getChannelSettings(session.companyId);
       const unitConversions = channelSettings.unitConversions ?? {};
 
+      const trackedProductIds = Array.from(
+        new Set(
+          processedItems
+            .filter((it) => it.productId && it.product?.trackInventory)
+            .map((it) => it.productId as string)
+        )
+      );
+
+      const existingStocks = trackedProductIds.length > 0
+        ? await prisma.warehouseStock.findMany({
+            where: {
+              warehouseId: warehouse.id,
+              productId: { in: trackedProductIds },
+            },
+          })
+        : [];
+      const stockMap = new Map(existingStocks.map((s) => [s.productId, s]));
+
       for (const item of processedItems) {
         if (item.productId && item.product?.trackInventory) {
           const conv = unitConversions[item.productId];
@@ -270,9 +296,7 @@ export async function POST(req: Request) {
           }
 
           // Weighted average cost calculation
-          const existingStock = await prisma.warehouseStock.findUnique({
-            where: { warehouseId_productId: { warehouseId: warehouse.id, productId: item.productId } },
-          });
+          const existingStock = stockMap.get(item.productId);
 
           const prevQty = existingStock ? Number(existingStock.qtyOnHand) : 0;
           const prevAvgCost = existingStock ? Number(existingStock.avgCost) : 0;
@@ -281,6 +305,16 @@ export async function POST(req: Request) {
             newQty > 0
               ? (prevQty * prevAvgCost + stockQtyIn * stockUnitCost) / newQty
               : stockUnitCost;
+
+          // Update local map so multiple items of the same product calculate consecutively
+          stockMap.set(item.productId, {
+            ...existingStock,
+            id: existingStock?.id || "",
+            warehouseId: warehouse.id,
+            productId: item.productId,
+            qtyOnHand: newQty as any,
+            avgCost: newAvgCost as any,
+          });
 
           await prisma.warehouseStock.upsert({
             where: { warehouseId_productId: { warehouseId: warehouse.id, productId: item.productId } },
