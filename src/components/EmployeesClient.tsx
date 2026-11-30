@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { LockKeyhole, Plus, UserRound, Users, ShieldCheck } from "lucide-react";
 import { DEFAULT_EMPLOYEE_PERMISSIONS, EMPLOYEE_PAGE_PERMISSIONS, type PermissionMap } from "@/lib/permissions";
+import { CHANNEL_IDS, CHANNEL_META, type ChannelId } from "@/lib/channel-settings";
 
 interface Employee {
   membershipId: string;
@@ -10,6 +11,7 @@ interface Employee {
   createdAt: string;
   roleName: string;
   permissions: PermissionMap;
+  salesChannels: ChannelId[];
   user: { id: string; name: string; email: string };
 }
 
@@ -23,12 +25,14 @@ export function EmployeesClient({ initialEmployees }: { initialEmployees: Employ
   const [notice, setNotice] = useState("");
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string | null>(null);
   const [selectedPermissions, setSelectedPermissions] = useState<PermissionMap>(DEFAULT_EMPLOYEE_PERMISSIONS);
+  const [selectedSalesChannels, setSelectedSalesChannels] = useState<ChannelId[]>([...CHANNEL_IDS]);
 
   function editPermissions(employee: Employee) {
     setError("");
     setNotice("");
     setSelectedEmployeeId(employee.membershipId);
     setSelectedPermissions({ ...DEFAULT_EMPLOYEE_PERMISSIONS, ...employee.permissions });
+    setSelectedSalesChannels([...employee.salesChannels]);
   }
 
   async function savePermissions() {
@@ -40,7 +44,7 @@ export function EmployeesClient({ initialEmployees }: { initialEmployees: Employ
       const response = await fetch(`/api/employees/${selectedEmployeeId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ permissions: selectedPermissions }),
+        body: JSON.stringify({ permissions: selectedPermissions, salesChannels: selectedSalesChannels }),
       });
       const data = await response.json();
       if (!response.ok) {
@@ -48,7 +52,7 @@ export function EmployeesClient({ initialEmployees }: { initialEmployees: Employ
         return;
       }
       setEmployees((current) => current.map((employee) => employee.membershipId === selectedEmployeeId
-        ? { ...employee, permissions: selectedPermissions, roleName: `Karyawan:${employee.membershipId}` }
+        ? { ...employee, permissions: selectedPermissions, salesChannels: selectedSalesChannels, roleName: `Karyawan:${employee.membershipId}` }
         : employee));
       setNotice("Pengaturan akses karyawan berhasil disimpan.");
     } catch {
@@ -74,7 +78,7 @@ export function EmployeesClient({ initialEmployees }: { initialEmployees: Employ
         setError(data.error || "Akun karyawan gagal dibuat.");
         return;
       }
-      setEmployees((current) => [{ ...data.employee, permissions: data.employee.permissions || DEFAULT_EMPLOYEE_PERMISSIONS }, ...current]);
+      setEmployees((current) => [{ ...data.employee, permissions: data.employee.permissions || DEFAULT_EMPLOYEE_PERMISSIONS, salesChannels: data.employee.salesChannels || [...CHANNEL_IDS] }, ...current]);
       setNotice(`Akun untuk ${data.employee.user.name} berhasil dibuat.`);
       setName("");
       setEmail("");
@@ -187,6 +191,18 @@ export function EmployeesClient({ initialEmployees }: { initialEmployees: Employ
               <input type="checkbox" checked={selectedPermissions[key]} onChange={(event) => setSelectedPermissions((current) => ({ ...current, [key]: event.target.checked }))} className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
               {label}
             </label>)}
+          </div>
+          <div className="mt-6 border-t border-slate-200 pt-5">
+            <h3 className="font-semibold text-slate-900">Channel penjualan di Kasir POS</h3>
+            <p className="mt-1 text-sm text-slate-500">Tentukan jenis transaksi yang boleh dicatat oleh {selectedEmployee.user.name}.</p>
+            <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              {CHANNEL_IDS.map((channelId) => <label key={channelId} className={`flex min-h-12 items-center gap-3 rounded-xl border border-slate-200 px-3 py-2.5 text-sm text-slate-700 ${selectedPermissions.pos ? "" : "opacity-50"}`}>
+                <input type="checkbox" disabled={!selectedPermissions.pos} checked={selectedSalesChannels.includes(channelId)} onChange={(event) => setSelectedSalesChannels((current) => event.target.checked ? [...current, channelId] : current.filter((item) => item !== channelId))} className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+                <span>{CHANNEL_META[channelId].emoji}</span>
+                <span>{CHANNEL_META[channelId].name}</span>
+              </label>)}
+            </div>
+            {selectedPermissions.pos && selectedSalesChannels.length === 0 && <p className="mt-2 text-xs font-medium text-red-600">Pilih minimal satu channel untuk akses Kasir POS.</p>}
           </div>
           <div className="mt-5 flex justify-end"><button type="button" onClick={() => void savePermissions()} disabled={busy} className="rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60">{busy ? "Menyimpan…" : "Simpan akses"}</button></div>
         </section>;

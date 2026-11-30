@@ -1,3 +1,5 @@
+import { CHANNEL_IDS, type ChannelId } from "@/lib/channel-settings";
+
 export const EMPLOYEE_PAGE_PERMISSIONS = [
   { key: "dashboard", label: "Beranda" },
   { key: "sales", label: "Penjualan" },
@@ -24,6 +26,19 @@ export const EMPLOYEE_PAGE_PERMISSIONS = [
 
 export type PagePermission = (typeof EMPLOYEE_PAGE_PERMISSIONS)[number]["key"];
 export type PermissionMap = Record<PagePermission, boolean>;
+
+export function parseEmployeeSalesChannels(value: string | null | undefined): ChannelId[] {
+  try {
+    const parsed: unknown = JSON.parse(value || "{}");
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return [...CHANNEL_IDS];
+    const channels = (parsed as Record<string, unknown>).salesChannels;
+    if (!Array.isArray(channels)) return [...CHANNEL_IDS];
+    const allowed = channels.filter((channel): channel is ChannelId => CHANNEL_IDS.includes(channel as ChannelId));
+    return allowed.length ? allowed : [];
+  } catch {
+    return [...CHANNEL_IDS];
+  }
+}
 
 export const DEFAULT_EMPLOYEE_PERMISSIONS: PermissionMap = Object.fromEntries(
   EMPLOYEE_PAGE_PERMISSIONS.map(({ key }) => [key, true]),

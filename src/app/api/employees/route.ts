@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { DEFAULT_EMPLOYEE_PERMISSIONS, parsePermissionMap } from "@/lib/permissions";
+import { DEFAULT_EMPLOYEE_PERMISSIONS, parseEmployeeSalesChannels, parsePermissionMap } from "@/lib/permissions";
+import { CHANNEL_IDS } from "@/lib/channel-settings";
 
 async function getOwnerMembership(companyId: string, userId: string) {
   return prisma.companyUser.findUnique({
@@ -31,6 +32,7 @@ export async function GET() {
     user,
     roleName: role.name,
     permissions: { ...DEFAULT_EMPLOYEE_PERMISSIONS, ...parsePermissionMap(role.permissions) },
+    salesChannels: parseEmployeeSalesChannels(role.permissions),
   })) });
 }
 
@@ -66,7 +68,7 @@ export async function POST(req: Request) {
         create: {
           companyId: session.companyId,
           name: `Karyawan:${user.id}`,
-          permissions: JSON.stringify(DEFAULT_EMPLOYEE_PERMISSIONS),
+          permissions: JSON.stringify({ ...DEFAULT_EMPLOYEE_PERMISSIONS, salesChannels: CHANNEL_IDS }),
         },
       });
       const membership = await prisma.companyUser.create({ data: { companyId: session.companyId, userId: user.id, roleId: role.id } });
@@ -77,6 +79,7 @@ export async function POST(req: Request) {
         user: { id: user.id, name: user.name, email: user.email },
         roleName: role.name,
         permissions: DEFAULT_EMPLOYEE_PERMISSIONS,
+        salesChannels: CHANNEL_IDS,
       } }, { status: 201 });
     } catch (error) {
       // D1 doesn't support interactive Prisma transactions; remove the orphaned login if membership creation fails.

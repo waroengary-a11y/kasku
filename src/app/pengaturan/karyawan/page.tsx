@@ -3,7 +3,7 @@ import { AppShell } from "@/components/AppShell";
 import { EmployeesClient } from "@/components/EmployeesClient";
 import { prisma } from "@/lib/prisma";
 import { requirePageSession } from "@/lib/require-page-session";
-import { DEFAULT_EMPLOYEE_PERMISSIONS, parsePermissionMap } from "@/lib/permissions";
+import { DEFAULT_EMPLOYEE_PERMISSIONS, parseEmployeeSalesChannels, parsePermissionMap } from "@/lib/permissions";
 
 export default async function EmployeesPage() {
   const { session, company } = await requirePageSession();
@@ -30,6 +30,7 @@ export default async function EmployeesPage() {
         createdAt: entry.createdAt.toISOString(),
         roleName: entry.role.name,
         permissions: { ...DEFAULT_EMPLOYEE_PERMISSIONS, ...parsePermissionMap(entry.role.permissions) },
+        salesChannels: parseEmployeeSalesChannels(entry.role.permissions),
         user: { id: entry.user.id, name: entry.user.name, email: entry.user.email },
       }))} />
     </AppShell>

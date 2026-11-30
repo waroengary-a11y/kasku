@@ -3,9 +3,12 @@ import { prisma } from "@/lib/prisma";
 import { getCashBankAccountsWithBalance } from "@/lib/accounting";
 import { getChannelSettings } from "@/lib/channel-settings-server";
 import { PosClient } from "@/components/PosClient";
+import { parseEmployeeSalesChannels } from "@/lib/permissions";
+import { CHANNEL_IDS } from "@/lib/channel-settings";
 
 export default async function KasirPage() {
-  const { company } = await requirePageSession("pos");
+  const { company, isOwner, permissions } = await requirePageSession("pos");
+  const allowedSalesChannels = isOwner ? [...CHANNEL_IDS] : parseEmployeeSalesChannels(permissions);
 
   const [products, categories, channelSettings, cashAccounts] = await Promise.all([
     prisma.product.findMany({
@@ -38,6 +41,7 @@ export default async function KasirPage() {
       categories={categories.map((c) => ({ id: c.id, name: c.name }))}
       cashAccounts={cashAccounts}
       initialChannelSettings={channelSettings}
+      allowedSalesChannels={allowedSalesChannels}
     />
   );
 }

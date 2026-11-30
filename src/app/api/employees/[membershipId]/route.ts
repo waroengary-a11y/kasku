@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { EMPLOYEE_PAGE_PERMISSIONS, type PermissionMap } from "@/lib/permissions";
+import { EMPLOYEE_PAGE_PERMISSIONS } from "@/lib/permissions";
+import { CHANNEL_IDS, type ChannelId } from "@/lib/channel-settings";
 
 export async function PATCH(req: Request, context: RouteContext<"/api/employees/[membershipId]">) {
   const session = await getSession();
@@ -31,17 +32,24 @@ export async function PATCH(req: Request, context: RouteContext<"/api/employees/
       return NextResponse.json({ error: "Pengaturan akses tidak valid." }, { status: 400 });
     }
     const permissions: Record<string, unknown> = body.permissions;
+    const salesChannels: unknown = body.salesChannels;
     const valid = EMPLOYEE_PAGE_PERMISSIONS.every(({ key }) => typeof permissions[key] === "boolean");
+    if (!Array.isArray(salesChannels) || salesChannels.some((channel) => !CHANNEL_IDS.includes(channel as ChannelId))) {
+      return NextResponse.json({ error: "Pilih channel penjualan yang valid." }, { status: 400 });
+    }
     if (!valid || !EMPLOYEE_PAGE_PERMISSIONS.some(({ key }) => permissions[key] === true)) {
       return NextResponse.json({ error: "Pilih minimal satu halaman yang boleh diakses." }, { status: 400 });
+    }
+    if (permissions.pos === true && salesChannels.length === 0) {
+      return NextResponse.json({ error: "Pilih minimal satu channel penjualan untuk akses Kasir POS." }, { status: 400 });
     }
     const roleName = employee.role.name.startsWith("Karyawan:")
       ? employee.role.name
       : `Karyawan:${employee.id}`;
     const role = await prisma.role.upsert({
       where: { companyId_name: { companyId: session.companyId, name: roleName } },
-      update: { permissions: JSON.stringify(permissions as PermissionMap) },
-      create: { companyId: session.companyId, name: roleName, permissions: JSON.stringify(permissions as PermissionMap) },
+      update: { permissions: JSON.stringify({ ...permissions, salesChannels }) },
+      create: { companyId: session.companyId, name: roleName, permissions: JSON.stringify({ ...permissions, salesChannels }) },
     });
     roleId = role.id;
   }

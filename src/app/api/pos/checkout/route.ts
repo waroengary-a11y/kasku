@@ -3,6 +3,8 @@ import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { createBalancedJournal, getNextDocNumber } from "@/lib/accounting";
 import { getChannelSettings, calculateCartNetRevenue, DEFAULT_CHANNEL_SETTINGS } from "@/lib/channel-settings-server";
+import { CHANNEL_IDS, type ChannelId } from "@/lib/channel-settings";
+import { hasPagePermission, parseEmployeeSalesChannels } from "@/lib/permissions";
 
 interface PosItemInput {
   productId: string;
@@ -18,6 +20,15 @@ export async function POST(req: Request) {
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   try {
+    const membership = await prisma.companyUser.findUnique({
+      where: { companyId_userId: { companyId: session.companyId, userId: session.userId } },
+      select: { isActive: true, role: { select: { name: true, permissions: true } } },
+    });
+    if (!membership?.isActive) return NextResponse.json({ error: "Akun karyawan tidak aktif." }, { status: 403 });
+    const isOwner = membership.role.name === "Owner";
+    if (!isOwner && !hasPagePermission(membership.role.permissions, "pos")) {
+      return NextResponse.json({ error: "Akun ini tidak memiliki akses Kasir POS." }, { status: 403 });
+    }
     const body = await req.json();
     const {
       contactId,
@@ -46,6 +57,13 @@ export async function POST(req: Request) {
       notes?: string;
       tenderedAmount?: number;
     };
+
+    if (!CHANNEL_IDS.includes(channelId as ChannelId)) {
+      return NextResponse.json({ error: "Channel penjualan tidak valid." }, { status: 400 });
+    }
+    if (!isOwner && !parseEmployeeSalesChannels(membership.role.permissions).includes(channelId as ChannelId)) {
+      return NextResponse.json({ error: "Anda tidak memiliki akses untuk mencatat channel penjualan ini." }, { status: 403 });
+    }
 
     if (!items || !Array.isArray(items) || items.length === 0) {
       return NextResponse.json({ error: "Pilih minimal 1 produk." }, { status: 400 });

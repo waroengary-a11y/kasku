@@ -68,16 +68,19 @@ export function PosClient({
   categories,
   cashAccounts,
   initialChannelSettings,
+  allowedSalesChannels,
 }: {
   company: { name: string; address: string | null; phone: string | null };
   products: ProductItem[];
   categories: { id: string; name: string }[];
   cashAccounts: CashAccount[];
   initialChannelSettings?: ChannelSettingsPayload;
+  allowedSalesChannels?: ChannelId[];
 }) {
   const channelSettings = initialChannelSettings ?? DEFAULT_CHANNEL_SETTINGS;
+  const visibleChannels = CHANNEL_IDS.filter((channelId) => !allowedSalesChannels || allowedSalesChannels.includes(channelId));
 
-  const [channel, setChannel] = useState<ChannelId>("offline");
+  const [channel, setChannel] = useState<ChannelId>(visibleChannels[0] ?? "offline");
   const [selectedCat, setSelectedCat] = useState("all");
   const [search, setSearch] = useState("");
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -433,7 +436,7 @@ export function PosClient({
           <div className="flex items-center bg-slate-100 p-1 rounded-2xl border border-slate-200 min-w-0">
             <Users className="w-4 h-4 text-slate-500 ml-2 mr-1 hidden md:block" />
             <div className="flex gap-1 overflow-x-auto no-scrollbar">
-              {CHANNEL_IDS.map((cid) => {
+              {visibleChannels.map((cid) => {
                 const meta = CHANNEL_META[cid];
                 const cfg = channelSettings.channels.find((c) => c.channelId === cid);
                 return (
@@ -471,7 +474,7 @@ export function PosClient({
       <section className="lg:hidden bg-white border-b border-slate-200 px-3 py-3 space-y-2">
         <h2 className="text-xs font-bold text-slate-500">Jenis pesanan</h2>
         <div className="grid grid-cols-2 gap-2">
-          {CHANNEL_IDS.map((cid) => {
+          {visibleChannels.map((cid) => {
             const meta = CHANNEL_META[cid];
             const cfg = channelSettings.channels.find((c) => c.channelId === cid);
             const selected = channel === cid;
