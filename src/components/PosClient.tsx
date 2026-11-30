@@ -155,7 +155,6 @@ export function PosClient({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [posHistory, setPosHistory] = useState<Array<{ id: string; transactionNo: string; invoiceNo: string | null; transDate: string; grandTotal: number; channelName: string; cashierName: string; contactName: string; paymentMethod: string; cashAccountName: string | null; items: { description: string; qty: number }[] }>>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
-  const selectedCashAccount = cashAccounts.find((account) => account.id === selectedCashId);
 
   async function openPosHistory() {
     setHistoryOpen(true);
@@ -538,14 +537,6 @@ export function PosClient({
 
         {/* Tipe Pelanggan / Channel Selector */}
         <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-          {channel === "offline" && (
-            <button type="button" onClick={() => setCashPickerOpen(true)} className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 sm:px-3">
-              <Wallet size={15} className="text-blue-600" /><span className="hidden sm:inline">Kas POS</span><span className="max-w-20 truncate">{selectedCashAccount?.name ?? "Pilih kas"}</span>
-            </button>
-          )}
-          <button type="button" onClick={() => void openPosHistory()} className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 sm:px-3">
-            <ReceiptText size={15} className="text-blue-600" /><span className="hidden sm:inline">Riwayat POS</span><span className="sm:hidden">Riwayat</span>
-          </button>
           <div className="hidden lg:flex items-center gap-2 min-w-0">
           <div className="flex items-center bg-slate-100 p-1 rounded-2xl border border-slate-200 min-w-0">
             <Users className="w-4 h-4 text-slate-500 ml-2 mr-1 hidden md:block" />
@@ -578,6 +569,30 @@ export function PosClient({
           </div>
         </div>
       </header>
+
+      {/* Cash account and POS history have their own toolbar, separate from channel navigation. */}
+      <section className="flex items-center justify-end border-b border-slate-200 bg-white px-3 py-2.5 sm:px-4">
+        <div className="flex w-full items-center gap-2 lg:w-auto">
+          {channel === "offline" && (
+            <button
+              type="button"
+              onClick={() => setCashPickerOpen(true)}
+              className="inline-flex min-h-10 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 sm:flex-none sm:px-3"
+            >
+              <Wallet size={15} className="shrink-0 text-blue-600" />
+              <span>Kas Tunai</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => void openPosHistory()}
+            className="inline-flex min-h-10 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 sm:flex-none sm:px-3"
+          >
+            <ReceiptText size={15} className="shrink-0 text-blue-600" />
+            <span>Riwayat POS</span>
+          </button>
+        </div>
+      </section>
 
       {/* Mobile employee navigation: only render destinations allowed for this account. */}
       <div className={`fixed inset-0 z-[70] lg:hidden ${mobileMenuOpen ? "pointer-events-auto" : "pointer-events-none"}`}>
