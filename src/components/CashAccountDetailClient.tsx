@@ -206,7 +206,7 @@ export function CashAccountDetailClient({
           </button>
           <Link
             href="/kas-bank"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-500 text-white text-xs font-semibold hover:bg-amber-600"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-500 text-white text-xs font-semibold hover:bg-amber-600 lg:hidden"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             Kembali

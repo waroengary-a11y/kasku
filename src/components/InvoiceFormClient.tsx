@@ -270,9 +270,9 @@ export function InvoiceFormClient({
           {mode === "edit" ? `Edit Tagihan ${initialNo}` : "Tambah Tagihan"}
         </h1>
         {onCancel ? (
-          <button type="button" onClick={onCancel} className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-700 hover:bg-slate-50">Kembali</button>
+          <button type="button" onClick={onCancel} className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-700 hover:bg-slate-50 lg:hidden">Kembali</button>
         ) : (
-          <Link href={mode === "edit" && invoiceId ? `/penjualan/${invoiceId}` : "/penjualan"} className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-700 hover:bg-slate-50">Kembali</Link>
+          <Link href={mode === "edit" && invoiceId ? `/penjualan/${invoiceId}` : "/penjualan"} className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-700 hover:bg-slate-50 lg:hidden">Kembali</Link>
         )}
       </div>
 

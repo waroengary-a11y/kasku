@@ -117,7 +117,7 @@ export function PromoSettingsClient({
           <div className="flex items-center gap-2">
             <Link
               href="/pengaturan"
-              className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition"
+              className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition lg:hidden"
               title="Kembali ke Pengaturan"
             >
               <ArrowLeft className="w-5 h-5" />

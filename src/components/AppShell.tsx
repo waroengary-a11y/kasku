@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useState, useEffect } from "react";
 import { hasPagePermission, type PagePermission } from "@/lib/permissions";
 import {
+  ArrowLeft,
   Menu,
   Search,
   ChevronDown,
@@ -111,9 +112,25 @@ function getBreadcrumbLabel(pathname: string) {
   return "KASKU";
 }
 
+function getDesktopBackHref(pathname: string) {
+  const segments = pathname.split("/").filter(Boolean);
+  const [section, id, action] = segments;
+  if (section && ["penjualan", "pembelian", "biaya"].includes(section)) {
+    if (id === "buat") return `/${section}`;
+    if (id && action === "edit") return `/${section}/${id}`;
+    if (id) return `/${section}`;
+  }
+  if (section === "kas-bank" && id) return "/kas-bank";
+  if (section === "laporan" && id) return "/laporan";
+  if (pathname === "/pengaturan/promo") return "/pengaturan";
+  if (pathname === "/perusahaan") return "/";
+  return null;
+}
+
 export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, children }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
+  const desktopBackHref = getDesktopBackHref(pathname);
   const [clearingDemo, setClearingDemo] = useState(false);
   const [salesOpen, setSalesOpen] = useState(pathname.startsWith("/penjualan"));
   const [purchaseOpen, setPurchaseOpen] = useState(pathname.startsWith("/pembelian"));
@@ -1004,16 +1021,29 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
         <main className={`kledo-content ${pathname === "/" ? "p-0! lg:p-6!" : ""}`}>
           {pathname !== "/" && (
             <div className="kledo-breadcrumb hidden lg:flex print:hidden">
-              <Link href="/">Beranda</Link>
-              <span>·</span>
-              {pathname.startsWith("/penjualan") ? (
-                <>
-                  <Link href="/penjualan">Penjualan</Link>
-                  <span>·</span>
-                  <strong>Tagihan</strong>
-                </>
-              ) : (
-                <strong>{getBreadcrumbLabel(pathname)}</strong>
+              <div className="flex min-w-0 items-center gap-2.5">
+                <Link href="/">Beranda</Link>
+                <span>·</span>
+                {pathname.startsWith("/penjualan") ? (
+                  <>
+                    <Link href="/penjualan">Penjualan</Link>
+                    <span>·</span>
+                    <strong>{pathname === "/penjualan" ? "Tagihan" : "Detail"}</strong>
+                  </>
+                ) : pathname.startsWith("/pembelian") ? (
+                  <>
+                    <Link href="/pembelian">Pembelian</Link>
+                    <span>·</span>
+                    <strong>{pathname === "/pembelian" ? "Tagihan Pembelian" : "Detail"}</strong>
+                  </>
+                ) : (
+                  <strong>{getBreadcrumbLabel(pathname)}</strong>
+                )}
+              </div>
+              {desktopBackHref && (
+                <Link href={desktopBackHref} className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-amber-600">
+                  <ArrowLeft size={16} /> Kembali
+                </Link>
               )}
             </div>
           )}

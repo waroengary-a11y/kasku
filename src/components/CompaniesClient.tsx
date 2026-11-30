@@ -129,7 +129,7 @@ export function CompaniesClient({
         </div>
         <Link
           href="/"
-          className="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold transition"
+          className="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold transition lg:hidden"
         >
           ← Kembali
         </Link>
