@@ -11,6 +11,8 @@ import {
   RotateCcw,
   Search,
   ShoppingCart,
+  ReceiptText,
+  Wallet,
   Tag,
   Trash2,
   Users,
@@ -92,6 +94,23 @@ export function PosClient({
       : defaultCashId
   );
   const [paymentMethod, setPaymentMethod] = useState("Tunai");
+  const [cashPickerOpen, setCashPickerOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [posHistory, setPosHistory] = useState<Array<{ id: string; invoiceNo: string; transDate: string; grandTotal: number; status: string; contactName: string }>>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const selectedCashAccount = cashAccounts.find((account) => account.id === selectedCashId);
+
+  async function openPosHistory() {
+    setHistoryOpen(true);
+    setHistoryLoading(true);
+    try {
+      const response = await fetch("/api/pos/history");
+      const data = await response.json();
+      if (response.ok) setPosHistory(data.invoices ?? []);
+    } finally {
+      setHistoryLoading(false);
+    }
+  }
   const [extraDiscountTotal, setExtraDiscountTotal] = useState<number>(0);
   const [deliverySubsidy, setDeliverySubsidy] = useState<number>(0);
   const [tendered, setTendered] = useState<number>(0);
@@ -432,7 +451,16 @@ export function PosClient({
         </div>
 
         {/* Tipe Pelanggan / Channel Selector */}
-        <div className="hidden lg:flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+          {channel === "offline" && (
+            <button type="button" onClick={() => setCashPickerOpen(true)} className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 sm:px-3">
+              <Wallet size={15} className="text-blue-600" /><span className="hidden sm:inline">Kas POS</span><span className="max-w-20 truncate">{selectedCashAccount?.name ?? "Pilih kas"}</span>
+            </button>
+          )}
+          <button type="button" onClick={() => void openPosHistory()} className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 sm:px-3">
+            <ReceiptText size={15} className="text-blue-600" /><span className="hidden sm:inline">Riwayat POS</span><span className="sm:hidden">Riwayat</span>
+          </button>
+          <div className="hidden lg:flex items-center gap-2 min-w-0">
           <div className="flex items-center bg-slate-100 p-1 rounded-2xl border border-slate-200 min-w-0">
             <Users className="w-4 h-4 text-slate-500 ml-2 mr-1 hidden md:block" />
             <div className="flex gap-1 overflow-x-auto no-scrollbar">
@@ -467,6 +495,7 @@ export function PosClient({
           >
             Riwayat Penjualan
           </Link>
+          </div>
         </div>
       </header>
 
@@ -500,6 +529,44 @@ export function PosClient({
           })}
         </div>
       </section>
+
+      {cashPickerOpen && (
+        <div className="fixed inset-0 z-[70] flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setCashPickerOpen(false); }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="pos-cash-title" className="max-h-[85vh] w-full overflow-y-auto rounded-t-3xl bg-white p-5 shadow-2xl sm:max-w-lg sm:rounded-2xl">
+            <div className="mb-4 flex items-start justify-between gap-3">
+              <div><h2 id="pos-cash-title" className="text-lg font-bold text-slate-900">Kas / Bank POS</h2><p className="mt-1 text-sm text-slate-500">Pilih akun penerimaan untuk transaksi Offline / Dine In.</p></div>
+              <button type="button" onClick={() => setCashPickerOpen(false)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="Tutup"><X size={19} /></button>
+            </div>
+            {cashAccounts.length === 0 ? <p className="rounded-xl bg-amber-50 p-4 text-sm text-amber-800">Belum ada akun kas/bank. Tambahkan akun melalui menu Kas &amp; Bank.</p> : <div className="space-y-2">
+              {cashAccounts.map((account) => <button key={account.id} type="button" onClick={() => { setSelectedCashId(account.id); setCashPickerOpen(false); }} className={`flex min-h-16 w-full items-center justify-between gap-3 rounded-xl border p-3 text-left ${selectedCashId === account.id ? "border-blue-500 bg-blue-50 ring-1 ring-blue-500" : "border-slate-200 hover:bg-slate-50"}`}>
+                <span className="min-w-0"><span className="block truncate text-sm font-semibold text-slate-800">{account.name}</span><span className="mt-1 block text-xs text-slate-500">Saldo akun</span></span>
+                <span className="shrink-0 text-sm font-bold text-slate-800">{fmtIDR(account.balance)}</span>
+              </button>)}
+            </div>}
+            <button type="button" onClick={() => setCashPickerOpen(false)} className="mt-4 min-h-11 w-full rounded-xl bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700">Selesai</button>
+          </section>
+        </div>
+      )}
+
+      {historyOpen && (
+        <div className="fixed inset-0 z-[70] flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setHistoryOpen(false); }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="pos-history-title" className="flex max-h-[88vh] w-full flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:max-w-3xl sm:rounded-2xl">
+            <header className="flex items-start justify-between gap-3 border-b border-slate-200 p-4 sm:p-5">
+              <div><h2 id="pos-history-title" className="text-lg font-bold text-slate-900">Riwayat Penjualan POS</h2><p className="mt-1 text-xs text-slate-500">Maksimal 100 transaksi POS terbaru.</p></div>
+              <button type="button" onClick={() => setHistoryOpen(false)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="Tutup"><X size={19} /></button>
+            </header>
+            <div className="overflow-y-auto p-3 sm:p-5">
+              {historyLoading ? <div className="space-y-3 p-2">{[1, 2, 3, 4].map((row) => <div key={row} className="h-14 animate-pulse rounded-xl bg-slate-100" />)}</div> : posHistory.length === 0 ? <div className="px-4 py-12 text-center"><ReceiptText className="mx-auto mb-3 text-slate-300" size={30} /><p className="font-semibold text-slate-700">Belum ada penjualan POS</p><p className="mt-1 text-sm text-slate-500">Transaksi dari Kasir POS akan muncul di sini.</p></div> : <div className="space-y-2">
+                {posHistory.map((invoice) => <article key={invoice.id} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 p-3">
+                  <div className="min-w-0"><p className="truncate text-sm font-semibold text-blue-700">{invoice.invoiceNo}</p><p className="mt-1 truncate text-xs text-slate-500">{invoice.contactName} · {new Date(invoice.transDate).toLocaleString("id-ID")}</p></div>
+                  <div className="shrink-0 text-right"><p className="text-sm font-bold text-slate-800">{fmtIDR(invoice.grandTotal)}</p><p className="mt-1 text-[11px] text-slate-500">{invoice.status === "PAID" ? "Lunas" : invoice.status}</p></div>
+                </article>)}
+              </div>}
+            </div>
+            <footer className="border-t border-slate-200 p-3 sm:px-5"><Link href="/penjualan" className="flex min-h-11 items-center justify-center rounded-xl border border-slate-300 text-sm font-semibold text-slate-700 hover:bg-slate-50">Buka daftar tagihan penjualan</Link></footer>
+          </section>
+        </div>
+      )}
 
       {/* Main Content: 2 Kolom (Katalog Menu + Keranjang Kasir) */}
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
