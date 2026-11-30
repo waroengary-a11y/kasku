@@ -3,12 +3,25 @@ import { Banknote, CalendarDays, Clock3, History, UserCheck, WalletCards } from 
 
 export type WorkforceModule = "attendance" | "payroll" | "shifts";
 
+interface CashierShiftRow {
+  id: string;
+  cashierName: string;
+  cashAccountName: string;
+  openingCash: number;
+  expectedCash: number | null;
+  closingCash: number | null;
+  cashDifference: number | null;
+  status: string;
+  openedAt: string;
+  closedAt: string | null;
+}
+
 const moduleContent = {
   attendance: {
     title: "Kehadiran",
     description: "Pantau kehadiran dan jam kerja karyawan.",
     Icon: UserCheck,
-    notice: "Kehadiran akan tercatat saat karyawan membuka dan menutup shift dari Kasir POS.",
+    notice: "Jam masuk tercatat saat karyawan membuka shift Kasir POS. Jam pulang tercatat saat shift ditutup.",
     columns: ["Karyawan", "Tanggal", "Jam Masuk", "Jam Pulang", "Status"],
     emptyTitle: "Belum ada catatan kehadiran",
     emptyDescription: "Catatan hadir akan muncul setelah karyawan mulai menggunakan fitur buka dan tutup shift.",
@@ -26,7 +39,7 @@ const moduleContent = {
     title: "Riwayat Shift",
     description: "Tinjau pergantian petugas dan ringkasan kas setiap shift.",
     Icon: History,
-    notice: "Buka dan tutup shift dilakukan dari Kasir POS. Riwayat akan tampil setelah pencatatan shift diaktifkan.",
+    notice: "Kas yang diharapkan dihitung dari modal awal dan mutasi akun kas selama shift.",
     columns: ["Karyawan", "Kas / Laci", "Mulai Shift", "Tutup Shift", "Selisih Kas"],
     emptyTitle: "Belum ada riwayat shift",
     emptyDescription: "Shift yang sudah ditutup akan muncul di sini bersama ringkasan kas dan selisihnya.",
@@ -47,7 +60,10 @@ const overviewCards = [
   { label: "Periode berjalan", value: "—", Icon: WalletCards },
 ];
 
-export function WorkforceModuleClient({ module }: { module: WorkforceModule }) {
+const fmtIDR = (value: number) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(value || 0);
+const fmtDateTime = (value: string | null) => value ? new Date(value).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" }) : "—";
+
+export function WorkforceModuleClient({ module, shifts = [] }: { module: WorkforceModule; shifts?: CashierShiftRow[] }) {
   const content = moduleContent[module];
   const Icon = content.Icon;
 
@@ -88,7 +104,7 @@ export function WorkforceModuleClient({ module }: { module: WorkforceModule }) {
         <div className="flex flex-col gap-3 border-b border-slate-200 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
           <div>
             <h2 className="font-semibold text-slate-900">{module === "payroll" ? "Rincian penggajian" : module === "attendance" ? "Daftar kehadiran" : "Daftar shift"}</h2>
-            <p className="mt-1 text-xs text-slate-500">Data ditampilkan setelah pencatatan tersedia.</p>
+            <p className="mt-1 text-xs text-slate-500">{module === "payroll" ? "Perhitungan gaji harian menunggu pengaturan tarif." : "Menampilkan hingga 100 shift terbaru."}</p>
           </div>
           <div className="flex min-h-10 items-center gap-2 self-start rounded-lg border border-slate-200 px-3 text-sm text-slate-600 sm:self-auto">
             <CalendarDays size={16} className="text-slate-400" /> Periode berjalan
@@ -100,13 +116,34 @@ export function WorkforceModuleClient({ module }: { module: WorkforceModule }) {
             <thead className="bg-slate-50 text-xs font-semibold text-slate-500">
               <tr>{content.columns.map((column) => <th key={column} className="whitespace-nowrap px-4 py-3.5 sm:px-5">{column}</th>)}</tr>
             </thead>
+            {module !== "payroll" && shifts.length > 0 && (
+              <tbody className="divide-y divide-slate-100">
+                {shifts.map((shift) => module === "attendance" ? (
+                  <tr key={shift.id}>
+                    <td className="whitespace-nowrap px-4 py-3.5 font-medium text-slate-800 sm:px-5">{shift.cashierName}</td>
+                    <td className="whitespace-nowrap px-4 py-3.5 text-slate-600 sm:px-5">{new Date(shift.openedAt).toLocaleDateString("id-ID", { timeZone: "Asia/Jakarta" })}</td>
+                    <td className="whitespace-nowrap px-4 py-3.5 text-slate-600 sm:px-5">{new Date(shift.openedAt).toLocaleTimeString("id-ID", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit" })}</td>
+                    <td className="whitespace-nowrap px-4 py-3.5 text-slate-600 sm:px-5">{shift.closedAt ? new Date(shift.closedAt).toLocaleTimeString("id-ID", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit" }) : "—"}</td>
+                    <td className="whitespace-nowrap px-4 py-3.5 sm:px-5"><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${shift.status === "CLOSED" ? "bg-emerald-50 text-emerald-700" : "bg-blue-50 text-blue-700"}`}>{shift.status === "CLOSED" ? "Selesai" : "Sedang Bertugas"}</span></td>
+                  </tr>
+                ) : (
+                  <tr key={shift.id}>
+                    <td className="whitespace-nowrap px-4 py-3.5 font-medium text-slate-800 sm:px-5">{shift.cashierName}</td>
+                    <td className="whitespace-nowrap px-4 py-3.5 text-slate-600 sm:px-5">{shift.cashAccountName}</td>
+                    <td className="whitespace-nowrap px-4 py-3.5 text-slate-600 sm:px-5">{fmtDateTime(shift.openedAt)}</td>
+                    <td className="whitespace-nowrap px-4 py-3.5 text-slate-600 sm:px-5">{fmtDateTime(shift.closedAt)}</td>
+                    <td className="whitespace-nowrap px-4 py-3.5 font-medium text-slate-700 sm:px-5">{shift.cashDifference === null ? "—" : `${shift.cashDifference > 0 ? "+" : shift.cashDifference < 0 ? "−" : ""}${fmtIDR(Math.abs(shift.cashDifference))}`}</td>
+                  </tr>
+                ))}
+              </tbody>
+            )}
           </table>
         </div>
-        <div className="flex min-h-52 flex-col items-center justify-center px-5 py-8 text-center sm:min-h-60">
+        {(module === "payroll" || shifts.length === 0) && <div className="flex min-h-52 flex-col items-center justify-center px-5 py-8 text-center sm:min-h-60">
           <span className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-400"><Icon size={22} /></span>
           <h3 className="text-sm font-semibold text-slate-800">{content.emptyTitle}</h3>
           <p className="mt-1.5 max-w-md text-xs leading-5 text-slate-500">{content.emptyDescription}</p>
-        </div>
+        </div>}
       </section>
     </div>
   );

@@ -19,6 +19,7 @@ export async function POST(req: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
+  let checkoutLease: { shiftId: string; leaseId: string } | null = null;
   try {
     const membership = await prisma.companyUser.findUnique({
       where: { companyId_userId: { companyId: session.companyId, userId: session.userId } },
@@ -85,6 +86,36 @@ export async function POST(req: Request) {
       }
       cashAccountName = cashAccount.name;
     }
+
+    const activeShift = await prisma.cashierShift.findUnique({ where: { registerLockKey: session.companyId } });
+    if (!activeShift || activeShift.status !== "OPEN") {
+      return NextResponse.json({ error: "Buka shift kasir terlebih dahulu sebelum menyimpan transaksi." }, { status: 409 });
+    }
+    if (activeShift.cashierId !== session.userId) {
+      return NextResponse.json({ error: `Kasir POS sedang digunakan oleh ${activeShift.cashierName}. Transaksi hanya dapat dibuat oleh kasir yang membuka shift.` }, { status: 409 });
+    }
+    if (!isOnlineChannelEarly && paymentMethod === "Tunai" && cashAccountId !== activeShift.cashAccountId) {
+      return NextResponse.json({ error: `Pembayaran tunai shift ini harus masuk ke ${activeShift.cashAccountName}.` }, { status: 400 });
+    }
+
+    const leaseId = crypto.randomUUID();
+    const leaseUntil = new Date(Date.now() + 5 * 60 * 1000);
+    const leaseResult = await prisma.cashierShift.updateMany({
+      where: {
+        id: activeShift.id,
+        status: "OPEN",
+        registerLockKey: session.companyId,
+        OR: [
+          { checkoutLeaseId: null },
+          { checkoutLeaseUntil: { lte: new Date() } },
+        ],
+      },
+      data: { checkoutLeaseId: leaseId, checkoutLeaseUntil: leaseUntil },
+    });
+    if (leaseResult.count !== 1) {
+      return NextResponse.json({ error: "Transaksi POS lain sedang diproses. Tunggu sampai selesai lalu coba lagi." }, { status: 409 });
+    }
+    checkoutLease = { shiftId: activeShift.id, leaseId };
 
     // 1. Kontak pelanggan: untuk channel online pakai nama platform (GoFood/GrabFood/ShopeeFood), offline pakai Pelanggan Umum
     const isOnlineChannel = channelId !== "offline";
@@ -535,6 +566,7 @@ export async function POST(req: Request) {
         companyId: session.companyId,
         transactionNo: posOrderNo,
         invoiceId: targetInvoiceId,
+        shiftId: activeShift.id,
         cashierId: session.userId,
         cashierName: session.name,
         channelId,
@@ -581,5 +613,12 @@ export async function POST(req: Request) {
       { error: err instanceof Error ? err.message : "Gagal memproses transaksi kasir." },
       { status: 500 }
     );
+  } finally {
+    if (checkoutLease) {
+      await prisma.cashierShift.updateMany({
+        where: { id: checkoutLease.shiftId, checkoutLeaseId: checkoutLease.leaseId },
+        data: { checkoutLeaseId: null, checkoutLeaseUntil: null },
+      }).catch((error: unknown) => console.error("POS checkout lease release failed:", error));
+    }
   }
 }

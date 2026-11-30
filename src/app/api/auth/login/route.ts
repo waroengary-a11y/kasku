@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { setSessionCookie } from "@/lib/auth";
 import { provisionCompanyDefaults } from "@/lib/seed-company";
+import { hasPagePermission } from "@/lib/permissions";
 
 export async function POST(req: Request) {
   try {
@@ -39,7 +40,10 @@ export async function POST(req: Request) {
       include: {
         companies: {
           where: { isActive: true },
-          include: { company: true },
+          include: {
+            company: true,
+            role: { select: { name: true, permissions: true } },
+          },
           take: 1,
         },
       },
@@ -54,6 +58,20 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Akun belum terhubung ke perusahaan." }, { status: 403 });
     }
 
+    const isOwner = companyUser.role.name === "Owner";
+    if (!isOwner && hasPagePermission(companyUser.role.permissions, "pos")) {
+      const activeShift = await prisma.cashierShift.findUnique({
+        where: { registerLockKey: companyUser.companyId },
+        select: { cashierId: true, cashierName: true, status: true },
+      });
+      if (activeShift && activeShift.status !== "CLOSED" && activeShift.cashierId !== user.id) {
+        return NextResponse.json(
+          { error: `Kasir POS sedang digunakan oleh ${activeShift.cashierName}. Coba login setelah shift ditutup.` },
+          { status: 409 },
+        );
+      }
+    }
+
     await setSessionCookie({
       userId: user.id,
       companyId: companyUser.companyId,
@@ -64,6 +82,7 @@ export async function POST(req: Request) {
     return NextResponse.json({
       user: { id: user.id, name: user.name, email: user.email },
       company: companyUser.company,
+      nextPath: !isOwner && hasPagePermission(companyUser.role.permissions, "pos") ? "/kasir" : "/",
     });
   } catch (err) {
     console.error("Login error:", err);

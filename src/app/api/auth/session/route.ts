@@ -3,6 +3,16 @@ import { clearSessionCookie, getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
 export async function POST() {
+  const session = await getSession();
+  if (session) {
+    const activeShift = await prisma.cashierShift.findUnique({
+      where: { registerLockKey: session.companyId },
+      select: { cashierId: true, status: true },
+    });
+    if (activeShift?.cashierId === session.userId && activeShift.status !== "CLOSED") {
+      return NextResponse.json({ error: "Tutup shift dan hitung kas sebelum keluar.", closeShiftFirst: true }, { status: 409 });
+    }
+  }
   await clearSessionCookie();
   return NextResponse.json({ ok: true });
 }

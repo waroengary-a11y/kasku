@@ -270,11 +270,38 @@ CREATE TABLE "SalesInvoiceItem" (
 );
 
 -- CreateTable
+CREATE TABLE "CashierShift" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "companyId" TEXT NOT NULL,
+    "cashierId" TEXT NOT NULL,
+    "cashierName" TEXT NOT NULL,
+    "cashAccountId" TEXT NOT NULL,
+    "cashAccountName" TEXT NOT NULL,
+    "registerLockKey" TEXT,
+    "openingCash" DECIMAL NOT NULL DEFAULT 0,
+    "expectedCash" DECIMAL,
+    "closingCash" DECIMAL,
+    "cashDifference" DECIMAL,
+    "status" TEXT NOT NULL DEFAULT 'OPEN',
+    "openedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "closedAt" DATETIME,
+    "closedById" TEXT,
+    "closedByName" TEXT,
+    "checkoutLeaseId" TEXT,
+    "checkoutLeaseUntil" DATETIME,
+    "closingToken" TEXT,
+    "closingLeaseUntil" DATETIME,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "CashierShift_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "Company" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+-- CreateTable
 CREATE TABLE "PosTransaction" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "companyId" TEXT NOT NULL,
     "transactionNo" TEXT NOT NULL,
     "invoiceId" TEXT,
+    "shiftId" TEXT,
     "cashierId" TEXT,
     "cashierName" TEXT NOT NULL,
     "channelId" TEXT NOT NULL,
@@ -294,7 +321,8 @@ CREATE TABLE "PosTransaction" (
     "notes" TEXT,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT "PosTransaction_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "Company" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
-    CONSTRAINT "PosTransaction_invoiceId_fkey" FOREIGN KEY ("invoiceId") REFERENCES "SalesInvoice" ("id") ON DELETE SET NULL ON UPDATE CASCADE
+    CONSTRAINT "PosTransaction_invoiceId_fkey" FOREIGN KEY ("invoiceId") REFERENCES "SalesInvoice" ("id") ON DELETE SET NULL ON UPDATE CASCADE,
+    CONSTRAINT "PosTransaction_shiftId_fkey" FOREIGN KEY ("shiftId") REFERENCES "CashierShift" ("id") ON DELETE SET NULL ON UPDATE CASCADE
 );
 
 -- CreateTable
@@ -549,9 +577,13 @@ CREATE INDEX IF NOT EXISTS "SalesInvoice_companyId_transDate_createdAt_idx" ON "
 CREATE INDEX IF NOT EXISTS "SalesInvoice_companyId_status_idx" ON "SalesInvoice"("companyId", "status");
 CREATE INDEX IF NOT EXISTS "SalesInvoiceItem_salesInvoiceId_idx" ON "SalesInvoiceItem"("salesInvoiceId");
 CREATE UNIQUE INDEX "PosTransaction_companyId_transactionNo_key" ON "PosTransaction"("companyId", "transactionNo");
+CREATE UNIQUE INDEX "CashierShift_registerLockKey_key" ON "CashierShift"("registerLockKey");
+CREATE INDEX "CashierShift_companyId_status_openedAt_idx" ON "CashierShift"("companyId", "status", "openedAt");
+CREATE INDEX "CashierShift_cashierId_openedAt_idx" ON "CashierShift"("cashierId", "openedAt");
 CREATE INDEX "PosTransaction_companyId_transDate_createdAt_idx" ON "PosTransaction"("companyId", "transDate", "createdAt");
 CREATE INDEX "PosTransaction_companyId_channelId_transDate_idx" ON "PosTransaction"("companyId", "channelId", "transDate");
 CREATE INDEX "PosTransaction_invoiceId_idx" ON "PosTransaction"("invoiceId");
+CREATE INDEX "PosTransaction_shiftId_channelId_paymentMethod_idx" ON "PosTransaction"("shiftId", "channelId", "paymentMethod");
 CREATE INDEX IF NOT EXISTS "PurchaseInvoice_companyId_transDate_createdAt_idx" ON "PurchaseInvoice"("companyId", "transDate", "createdAt");
 CREATE INDEX IF NOT EXISTS "PurchaseInvoice_companyId_status_idx" ON "PurchaseInvoice"("companyId", "status");
 CREATE INDEX IF NOT EXISTS "PurchaseInvoiceItem_purchaseInvoiceId_idx" ON "PurchaseInvoiceItem"("purchaseInvoiceId");

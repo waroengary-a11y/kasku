@@ -41,6 +41,7 @@ model Company {
   salesQuotes      SalesQuote[]
   salesInvoices    SalesInvoice[]
   posTransactions  PosTransaction[]
+  cashierShifts    CashierShift[]
   purchaseOrders   PurchaseOrder[]
   purchaseInvoices PurchaseInvoice[]
   payments         Payment[]
@@ -372,6 +373,7 @@ model PosTransaction {
   companyId        String
   transactionNo    String
   invoiceId        String?
+  shiftId          String?
   cashierId        String?
   cashierName      String
   channelId        String
@@ -393,11 +395,43 @@ model PosTransaction {
 
   company Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
   invoice SalesInvoice? @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  cashierShift CashierShift? @relation(fields: [shiftId], references: [id], onDelete: SetNull)
 
   @@unique([companyId, transactionNo])
   @@index([companyId, transDate, createdAt])
   @@index([companyId, channelId, transDate])
   @@index([invoiceId])
+  @@index([shiftId, channelId, paymentMethod])
+}
+
+model CashierShift {
+  id                String   @id @default(cuid())
+  companyId         String
+  cashierId         String
+  cashierName       String
+  cashAccountId     String
+  cashAccountName   String
+  registerLockKey   String?  @unique
+  openingCash       Decimal  @default(0)
+  expectedCash      Decimal?
+  closingCash       Decimal?
+  cashDifference    Decimal?
+  status            String   @default("OPEN") // OPEN, CLOSING, CLOSED
+  openedAt          DateTime @default(now())
+  closedAt          DateTime?
+  closedById        String?
+  closedByName      String?
+  checkoutLeaseId   String?
+  checkoutLeaseUntil DateTime?
+  closingToken      String?
+  closingLeaseUntil DateTime?
+  createdAt         DateTime @default(now())
+
+  company         Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  posTransactions PosTransaction[]
+
+  @@index([companyId, status, openedAt])
+  @@index([cashierId, openedAt])
 }
 
 model SalesInvoiceItem {

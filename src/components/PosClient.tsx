@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -104,6 +104,37 @@ interface CashAccount {
   balance: number;
 }
 
+interface ActiveCashierShift {
+  id: string;
+  cashierId: string;
+  cashierName: string;
+  cashAccountId?: string;
+  cashAccountName?: string;
+  openingCash?: number;
+  cashSales?: number;
+  cashMovement?: number;
+  otherCashMovement?: number;
+  expectedCash?: number;
+  openedAt: string;
+  status: string;
+}
+
+interface ClosedCashierShift {
+  id: string;
+  cashierId: string;
+  cashierName: string;
+  cashAccountName: string;
+  openingCash: number;
+  cashSales: number;
+  cashMovement: number;
+  otherCashMovement: number;
+  expectedCash: number;
+  closingCash: number;
+  cashDifference: number;
+  openedAt: string;
+  closedAt: string;
+}
+
 export type CustomerChannel = ChannelId;
 
 const fmtIDR = (n: number) =>
@@ -122,6 +153,7 @@ export function PosClient({
   allowedSalesChannels,
   isOwner,
   employeePermissions,
+  cashierId,
 }: {
   company: { name: string; address: string | null; phone: string | null };
   products: ProductItem[];
@@ -131,6 +163,7 @@ export function PosClient({
   allowedSalesChannels?: ChannelId[];
   isOwner: boolean;
   employeePermissions: string | null;
+  cashierId: string;
 }) {
   const router = useRouter();
   const channelSettings = initialChannelSettings ?? DEFAULT_CHANNEL_SETTINGS;
@@ -178,6 +211,17 @@ export function PosClient({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState("");
+  const [shiftReady, setShiftReady] = useState(false);
+  const [activeShift, setActiveShift] = useState<ActiveCashierShift | null>(null);
+  const [shiftBlocked, setShiftBlocked] = useState(false);
+  const [shiftMode, setShiftMode] = useState<"open" | "close" | null>(null);
+  const [shiftBusy, setShiftBusy] = useState(false);
+  const [shiftError, setShiftError] = useState("");
+  const [openingCash, setOpeningCash] = useState("");
+  const [openingCashAccountId, setOpeningCashAccountId] = useState(selectedCashId);
+  const [closingCash, setClosingCash] = useState("");
+  const [shiftSummary, setShiftSummary] = useState<ClosedCashierShift | null>(null);
+  const [logoutAfterClose, setLogoutAfterClose] = useState(false);
   const [checkoutSuccess, setCheckoutSuccess] = useState<{
     invoiceNo: string;
     transactionNo: string;
@@ -199,11 +243,26 @@ export function PosClient({
   } | null>(null);
 
   async function handleLogout() {
+    setMobileMenuOpen(false);
+    if (activeShift && activeShift.cashierId === cashierId && !shiftBlocked) {
+      await beginCloseShift(true);
+      return;
+    }
+    await finishLogout();
+  }
+
+  async function finishLogout() {
     if (loggingOut) return;
     setLoggingOut(true);
     setLogoutError("");
     try {
       const response = await fetch("/api/auth/session", { method: "POST" });
+      if (response.status === 409) {
+        setLoggingOut(false);
+        setLogoutAfterClose(true);
+        await beginCloseShift(true);
+        return;
+      }
       if (!response.ok) throw new Error("Logout gagal");
       router.replace("/login");
       router.refresh();
@@ -212,6 +271,190 @@ export function PosClient({
       setLoggingOut(false);
     }
   }
+
+  async function refreshShift() {
+    const response = await fetch("/api/pos/shift", { cache: "no-store" });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Status shift tidak dapat dimuat.");
+    const currentShift = (data.activeShift ?? null) as ActiveCashierShift | null;
+    setActiveShift(currentShift);
+    setShiftBlocked(Boolean(data.blocked));
+    if (currentShift?.cashAccountId && currentShift.cashierId === cashierId) {
+      setSelectedCashId(currentShift.cashAccountId);
+    }
+    return { currentShift, blocked: Boolean(data.blocked), canClose: Boolean(data.canClose) };
+  }
+
+  async function beginCloseShift(alsoLogout: boolean) {
+    setShiftBusy(true);
+    setShiftError("");
+    setLogoutAfterClose(alsoLogout);
+    try {
+      const latest = await refreshShift();
+      if (!latest.currentShift) {
+        setShiftMode(null);
+        if (alsoLogout) await finishLogout();
+        else setShiftMode("open");
+        return;
+      }
+      if (!latest.canClose) {
+        setShiftMode(null);
+        setShiftBlocked(true);
+        return;
+      }
+      setClosingCash("");
+      setShiftMode("close");
+    } catch (error) {
+      setShiftError(error instanceof Error ? error.message : "Shift tidak dapat dimuat.");
+    } finally {
+      setShiftBusy(false);
+    }
+  }
+
+  async function openShift() {
+    const amount = Number(openingCash);
+    if (!openingCashAccountId || openingCash === "" || !Number.isFinite(amount) || amount < 0) {
+      setShiftError("Pilih akun Kas Tunai dan masukkan modal awal yang valid.");
+      return;
+    }
+    setShiftBusy(true);
+    setShiftError("");
+    try {
+      const response = await fetch("/api/pos/shift", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "open", cashAccountId: openingCashAccountId, openingCash: amount }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Shift tidak dapat dibuka.");
+      setActiveShift(data.activeShift);
+      setShiftBlocked(false);
+      setSelectedCashId(data.activeShift.cashAccountId);
+      setShiftMode(null);
+      setOpeningCash("");
+    } catch (error) {
+      setShiftError(error instanceof Error ? error.message : "Shift tidak dapat dibuka.");
+      if ((error instanceof Error ? error.message : "").includes("sedang digunakan")) {
+        try { await refreshShift(); setShiftMode(null); } catch { /* keep the opening error visible */ }
+      }
+    } finally {
+      setShiftBusy(false);
+    }
+  }
+
+  async function closeShift() {
+    const amount = Number(closingCash);
+    if (!activeShift || !Number.isFinite(amount) || amount < 0) {
+      setShiftError("Masukkan jumlah uang tunai hasil hitung yang valid.");
+      return;
+    }
+    setShiftBusy(true);
+    setShiftError("");
+    try {
+      const response = await fetch("/api/pos/shift", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "close", shiftId: activeShift.id, closingCash: amount }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Shift tidak dapat ditutup.");
+      setShiftSummary(data.summary as ClosedCashierShift);
+      setActiveShift(null);
+      setShiftBlocked(false);
+      setShiftMode(null);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Shift tidak dapat ditutup.";
+      setShiftError(message);
+      if (message.includes("Transaksi kasir masih diproses")) {
+        try {
+          await refreshShift();
+          setClosingCash("");
+        } catch {
+          // Keep the close error visible; the retry action will load the latest status.
+        }
+      }
+    } finally {
+      setShiftBusy(false);
+    }
+  }
+
+  async function finishShiftSummary(shouldLogout: boolean) {
+    if (shouldLogout) {
+      await finishLogout();
+    } else {
+      setShiftSummary(null);
+      setLogoutAfterClose(false);
+      setShiftMode("open");
+      setShiftError("");
+    }
+  }
+
+  async function retryShiftAfterClosing() {
+    setShiftBusy(true);
+    setShiftError("");
+    try {
+      const latest = await refreshShift();
+      if (!latest.currentShift) {
+        setShiftBlocked(false);
+        setShiftMode(null);
+        if (logoutAfterClose) await finishLogout();
+        else setShiftMode("open");
+      } else if (latest.canClose) {
+        setShiftBlocked(false);
+        setClosingCash("");
+        setShiftMode("close");
+      } else {
+        setShiftBlocked(true);
+      }
+    } catch (error) {
+      setShiftError(error instanceof Error ? error.message : "Status shift tidak dapat dimuat.");
+    } finally {
+      setShiftBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadShift() {
+      try {
+        const response = await fetch("/api/pos/shift", { cache: "no-store" });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Status shift tidak dapat dimuat.");
+        if (cancelled) return;
+        const currentShift = (data.activeShift ?? null) as ActiveCashierShift | null;
+        setActiveShift(currentShift);
+        setShiftBlocked(Boolean(data.blocked));
+        if (currentShift?.cashAccountId && currentShift.cashierId === cashierId) setSelectedCashId(currentShift.cashAccountId);
+        setShiftReady(true);
+        if (!currentShift) setShiftMode("open");
+
+        let closeBeforeLogout = false;
+        try {
+          closeBeforeLogout = sessionStorage.getItem("kasku_close_shift_before_logout") === "1";
+          if (closeBeforeLogout) sessionStorage.removeItem("kasku_close_shift_before_logout");
+        } catch { /* ignore storage errors */ }
+        if (closeBeforeLogout) {
+          if (currentShift?.cashierId === cashierId && data.canClose) {
+            setLogoutAfterClose(true);
+            setShiftMode("close");
+            setShiftBlocked(false);
+          } else if (currentShift?.cashierId === cashierId) {
+            setLogoutAfterClose(true);
+            setShiftBlocked(true);
+          } else {
+            void finishLogout();
+          }
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setShiftError(error instanceof Error ? error.message : "Status shift tidak dapat dimuat.");
+          setShiftReady(true);
+        }
+      }
+    }
+    void loadShift();
+    return () => { cancelled = true; };
+  }, [cashierId]);
 
   const activeChannelCfg = useMemo(
     () => channelSettings.channels.find((c) => c.channelId === channel) ?? channelSettings.channels[0],
@@ -439,7 +682,9 @@ export function PosClient({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          cashAccountId: selectedCashId || cashAccounts[0]?.id,
+          cashAccountId: channel === "offline" && paymentMethod === "Tunai"
+            ? activeShift?.cashAccountId
+            : selectedCashId || cashAccounts[0]?.id,
           paymentMethod: effectivePaymentMethod,
           tenderedAmount: channel === "offline" && paymentMethod === "Tunai" ? (tendered || netTotalToReceive) : netTotalToReceive,
           channelId: channel,
@@ -567,12 +812,23 @@ export function PosClient({
           </div>
 
           </div>
+          <button
+            type="button"
+            onClick={() => void handleLogout()}
+            disabled={loggingOut}
+            title="Keluar dan tutup shift"
+            aria-label="Keluar dan tutup shift"
+            className="hidden lg:inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            <LogOut size={16} />
+            <span>{loggingOut ? "Keluar…" : "Keluar"}</span>
+          </button>
         </div>
       </header>
 
       {/* Cash account and POS history have their own toolbar, separate from channel navigation. */}
-      <section className="flex items-center justify-end border-b border-slate-200 bg-white px-3 py-2.5 sm:px-4">
-        <div className="flex w-full items-center gap-2 lg:w-auto">
+      <section className="border-b border-slate-200 bg-white px-3 py-2.5 sm:px-4">
+        <div className="grid w-full grid-cols-2 gap-2 lg:flex lg:justify-end">
           {channel === "offline" && (
             <button
               type="button"
@@ -591,6 +847,17 @@ export function PosClient({
             <ReceiptText size={15} className="shrink-0 text-blue-600" />
             <span>Riwayat POS</span>
           </button>
+          {activeShift?.status === "OPEN" && (activeShift.cashierId === cashierId || isOwner) && (
+            <button
+              type="button"
+              onClick={() => void beginCloseShift(false)}
+              disabled={shiftBusy}
+              className="col-span-2 inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 text-xs font-semibold text-amber-800 hover:bg-amber-100 lg:col-auto"
+            >
+              <Wallet size={15} className="shrink-0" />
+              Tutup Shift
+            </button>
+          )}
         </div>
       </section>
 
@@ -653,6 +920,122 @@ export function PosClient({
         </aside>
       </div>
 
+      {(!shiftReady || shiftMode || shiftBlocked || shiftSummary || (shiftError && !activeShift)) && (
+        <div className="fixed inset-0 z-[90] flex items-end justify-center bg-slate-950/55 p-0 backdrop-blur-[2px] sm:items-center sm:p-4">
+          <section role="dialog" aria-modal="true" aria-labelledby="pos-shift-title" className="max-h-[92vh] w-full overflow-y-auto rounded-t-3xl bg-white p-5 shadow-2xl sm:max-w-lg sm:rounded-2xl sm:p-6">
+            {!shiftReady ? (
+              <div className="py-12 text-center">
+                <div className="mx-auto mb-4 h-8 w-8 animate-spin rounded-full border-4 border-blue-100 border-t-blue-600" />
+                <h2 id="pos-shift-title" className="font-bold text-slate-900">Memeriksa shift kasir</h2>
+                <p className="mt-2 text-sm text-slate-500">Kasir POS disiapkan sebentar.</p>
+              </div>
+            ) : shiftMode === "open" ? (
+              <form onSubmit={(event) => { event.preventDefault(); void openShift(); }} className="space-y-4">
+                <div>
+                  <span className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-blue-50 text-blue-700"><Wallet size={22} /></span>
+                  <h2 id="pos-shift-title" className="text-xl font-bold text-slate-900">Buka Shift Kasir</h2>
+                  <p className="mt-1 text-sm leading-5 text-slate-500">Catat modal awal uang tunai. Waktu buka juga dipakai sebagai waktu masuk kerja.</p>
+                </div>
+                {cashAccounts.length === 0 ? (
+                  <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">Belum ada akun Kas/Bank. Tambahkan akun kas sebelum membuka shift.</p>
+                ) : (
+                  <>
+                    <label className="block text-sm font-medium text-slate-700">
+                      Akun pencatatan kas
+                      <select value={openingCashAccountId} onChange={(event) => setOpeningCashAccountId(event.target.value)} className="mt-1.5 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm">
+                        {cashAccounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+                      </select>
+                      <span className="mt-1 block text-xs font-normal text-slate-500">Pilih akun untuk uang fisik di laci, misalnya Kas Tunai.</span>
+                    </label>
+                    <label className="block text-sm font-medium text-slate-700">
+                      Modal awal (uang yang ada di laci)
+                      <div className="mt-1.5 flex min-h-11 items-center rounded-xl border border-slate-300 px-3 focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-100">
+                        <span className="mr-2 text-sm text-slate-500">Rp</span>
+                        <input autoFocus type="number" min="0" step="1000" inputMode="numeric" value={openingCash} onChange={(event) => setOpeningCash(event.target.value)} placeholder="0" className="w-full bg-transparent text-right text-base font-semibold outline-none" />
+                      </div>
+                    </label>
+                  </>
+                )}
+                {shiftError && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{shiftError}</p>}
+                <button type="submit" disabled={shiftBusy || cashAccounts.length === 0 || openingCash === ""} className="min-h-12 w-full rounded-xl bg-blue-600 px-4 text-sm font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">
+                  {shiftBusy ? "Membuka shift…" : "Mulai Shift dan Masuk Kasir"}
+                </button>
+                <button type="button" onClick={() => void finishLogout()} disabled={shiftBusy} className="min-h-11 w-full rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50">Keluar</button>
+              </form>
+            ) : shiftMode === "close" && activeShift ? (
+              <form onSubmit={(event) => { event.preventDefault(); void closeShift(); }} className="space-y-4">
+                <div>
+                  <span className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-amber-50 text-amber-700"><Wallet size={22} /></span>
+                  <h2 id="pos-shift-title" className="text-xl font-bold text-slate-900">Tutup Shift dan Hitung Kas</h2>
+                  <p className="mt-1 text-sm text-slate-500">Shift {activeShift.cashierName} · {activeShift.cashAccountName}</p>
+                </div>
+                <div className="space-y-2 rounded-xl bg-slate-50 p-4 text-sm">
+                  <div className="flex justify-between gap-3"><span className="text-slate-500">Modal awal</span><strong>{fmtIDR(activeShift.openingCash ?? 0)}</strong></div>
+                  <div className="flex justify-between gap-3"><span className="text-slate-500">Penjualan tunai</span><strong>{fmtIDR(activeShift.cashSales ?? 0)}</strong></div>
+                  <div className="flex justify-between gap-3"><span className="text-slate-500">Mutasi kas lain (masuk/keluar)</span><strong className={(activeShift.otherCashMovement ?? 0) < 0 ? "text-rose-600" : "text-slate-700"}>{(activeShift.otherCashMovement ?? 0) > 0 ? "+" : (activeShift.otherCashMovement ?? 0) < 0 ? "−" : ""}{fmtIDR(Math.abs(activeShift.otherCashMovement ?? 0))}</strong></div>
+                  <div className="flex justify-between gap-3 border-t border-slate-200 pt-2 text-base"><span className="font-semibold text-slate-700">Kas seharusnya ada</span><strong className="text-blue-700">{fmtIDR(activeShift.expectedCash ?? activeShift.openingCash ?? 0)}</strong></div>
+                </div>
+                <label className="block text-sm font-medium text-slate-700">
+                  Uang tunai yang benar-benar dihitung
+                  <div className="mt-1.5 flex min-h-12 items-center rounded-xl border border-slate-300 px-3 focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-100">
+                    <span className="mr-2 text-sm text-slate-500">Rp</span>
+                    <input autoFocus type="number" min="0" step="1000" inputMode="numeric" value={closingCash} onChange={(event) => setClosingCash(event.target.value)} placeholder="Hitung uang di laci" className="w-full bg-transparent text-right text-base font-semibold outline-none" />
+                  </div>
+                </label>
+                {closingCash !== "" && Number.isFinite(Number(closingCash)) && (
+                  <p className="flex justify-between rounded-xl bg-blue-50 px-3 py-2.5 text-sm"><span className="text-slate-600">Perkiraan selisih</span><strong className={Number(closingCash) - (activeShift.expectedCash ?? 0) < 0 ? "text-rose-600" : "text-blue-700"}>{Number(closingCash) - (activeShift.expectedCash ?? 0) < 0 ? "−" : "+"}{fmtIDR(Math.abs(Number(closingCash) - (activeShift.expectedCash ?? 0)))}</strong></p>
+                )}
+                {shiftError && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{shiftError}</p>}
+                <button type="submit" disabled={shiftBusy || closingCash === ""} className="min-h-12 w-full rounded-xl bg-blue-600 px-4 text-sm font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">{shiftBusy ? "Menutup shift…" : "Simpan Hitung Kas dan Tutup Shift"}</button>
+                {!logoutAfterClose && !shiftBlocked && <button type="button" onClick={() => setShiftMode(null)} disabled={shiftBusy} className="min-h-11 w-full rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-600 hover:bg-slate-50">Kembali ke Kasir</button>}
+              </form>
+            ) : shiftSummary ? (
+              <div className="space-y-4">
+                <div>
+                  <span className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700"><CheckCircle2 size={22} /></span>
+                  <h2 id="pos-shift-title" className="text-xl font-bold text-slate-900">Shift Ditutup</h2>
+                  <p className="mt-1 text-sm text-slate-500">Kasir {shiftSummary.cashierName} · {shiftSummary.cashAccountName}</p>
+                </div>
+                <div className="space-y-2 rounded-xl bg-slate-50 p-4 text-sm">
+                  <div className="flex justify-between gap-3"><span className="text-slate-500">Modal awal</span><strong>{fmtIDR(shiftSummary.openingCash)}</strong></div>
+                  <div className="flex justify-between gap-3"><span className="text-slate-500">Penjualan tunai</span><strong>{fmtIDR(shiftSummary.cashSales)}</strong></div>
+                  <div className="flex justify-between gap-3"><span className="text-slate-500">Mutasi kas lain (masuk/keluar)</span><strong className={shiftSummary.otherCashMovement < 0 ? "text-rose-600" : "text-slate-700"}>{shiftSummary.otherCashMovement > 0 ? "+" : shiftSummary.otherCashMovement < 0 ? "−" : ""}{fmtIDR(Math.abs(shiftSummary.otherCashMovement))}</strong></div>
+                  <div className="flex justify-between gap-3 border-t border-slate-200 pt-2"><span className="font-semibold text-slate-700">Kas seharusnya</span><strong>{fmtIDR(shiftSummary.expectedCash)}</strong></div>
+                  <div className="flex justify-between gap-3"><span className="font-semibold text-slate-700">Kas dihitung</span><strong>{fmtIDR(shiftSummary.closingCash)}</strong></div>
+                  <div className="flex justify-between gap-3 border-t border-slate-200 pt-2 text-base"><span className="font-semibold text-slate-700">Selisih</span><strong className={shiftSummary.cashDifference < 0 ? "text-rose-600" : shiftSummary.cashDifference > 0 ? "text-amber-600" : "text-emerald-700"}>{shiftSummary.cashDifference < 0 ? "−" : shiftSummary.cashDifference > 0 ? "+" : ""}{fmtIDR(Math.abs(shiftSummary.cashDifference))}</strong></div>
+                </div>
+                {logoutError && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{logoutError}</p>}
+                {isOwner && shiftSummary.cashierId !== cashierId ? (
+                  <button type="button" onClick={() => { setShiftSummary(null); setLogoutAfterClose(false); router.replace("/"); }} className="min-h-12 w-full rounded-xl bg-blue-600 px-4 text-sm font-bold text-white hover:bg-blue-700">Kembali ke Beranda</button>
+                ) : (
+                  <button type="button" onClick={() => void finishShiftSummary(logoutAfterClose)} className="min-h-12 w-full rounded-xl bg-blue-600 px-4 text-sm font-bold text-white hover:bg-blue-700">{logoutAfterClose ? "Selesai dan Keluar" : "Buka Shift Berikutnya"}</button>
+                )}
+                {!logoutAfterClose && !(isOwner && shiftSummary.cashierId !== cashierId) && <button type="button" onClick={() => void finishShiftSummary(true)} className="min-h-11 w-full rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-600 hover:bg-slate-50">Selesai dan Keluar</button>}
+              </div>
+            ) : shiftBlocked && activeShift ? (
+              <div className="space-y-4 text-center">
+                <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-50 text-amber-700"><Users size={22} /></span>
+                <div>
+                  <h2 id="pos-shift-title" className="text-xl font-bold text-slate-900">{activeShift.status === "CLOSING" ? "Shift sedang ditutup" : "Kasir sedang digunakan"}</h2>
+                  <p className="mt-2 text-sm leading-5 text-slate-600">{activeShift.status === "CLOSING" ? "Penutupan kas sedang diproses. Tunggu sebentar lalu muat ulang status shift." : `${activeShift.cashierName} membuka shift pada ${new Date(activeShift.openedAt).toLocaleString("id-ID")}. Minta kasir aktif atau owner menutup shift sebelum kasir lain memakai POS.`}</p>
+                </div>
+                {shiftError && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{shiftError}</p>}
+                {activeShift.status === "OPEN" && (activeShift.cashierId === cashierId || isOwner) && <button type="button" onClick={() => void beginCloseShift(false)} disabled={shiftBusy} className="min-h-12 w-full rounded-xl bg-amber-500 px-4 text-sm font-bold text-white hover:bg-amber-600 disabled:opacity-50">Tutup Shift dan Hitung Kas</button>}
+                {activeShift.status === "CLOSING" && <button type="button" onClick={() => void retryShiftAfterClosing()} disabled={shiftBusy} className="min-h-11 w-full rounded-xl bg-blue-600 px-4 text-sm font-semibold text-white disabled:opacity-50">{shiftBusy ? "Memeriksa…" : "Muat Ulang Status Shift"}</button>}
+                <button type="button" onClick={() => void finishLogout()} className="min-h-11 w-full rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-600 hover:bg-slate-50">Keluar dari akun</button>
+              </div>
+            ) : (
+              <div className="space-y-4 text-center">
+                <h2 id="pos-shift-title" className="text-lg font-bold text-slate-900">Status shift belum tersedia</h2>
+                <p role="alert" className="text-sm text-rose-700">{shiftError || "Periksa koneksi database sebelum membuka kasir."}</p>
+                <button type="button" onClick={() => { setShiftReady(false); setShiftError(""); void refreshShift().then((state) => { if (!state.currentShift) setShiftMode("open"); }).catch((error) => setShiftError(error instanceof Error ? error.message : "Gagal memuat shift.")).finally(() => setShiftReady(true)); }} className="min-h-11 w-full rounded-xl bg-blue-600 px-4 text-sm font-bold text-white">Coba lagi</button>
+                <button type="button" onClick={() => void finishLogout()} className="min-h-11 w-full rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-600">Keluar</button>
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
       {/* Full-width order-type picker on mobile so every option stays readable and easy to tap. */}
       <section className="lg:hidden bg-white border-b border-slate-200 px-3 py-3 space-y-2">
         <h2 className="text-xs font-bold text-slate-500">Jenis pesanan</h2>
@@ -688,11 +1071,11 @@ export function PosClient({
         <div className="fixed inset-0 z-[70] flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setCashPickerOpen(false); }}>
           <section role="dialog" aria-modal="true" aria-labelledby="pos-cash-title" className="max-h-[85vh] w-full overflow-y-auto rounded-t-3xl bg-white p-5 shadow-2xl sm:max-w-lg sm:rounded-2xl">
             <div className="mb-4 flex items-start justify-between gap-3">
-              <div><h2 id="pos-cash-title" className="text-lg font-bold text-slate-900">Kas / Bank POS</h2><p className="mt-1 text-sm text-slate-500">Pilih akun penerimaan untuk transaksi Offline / Dine In.</p></div>
+              <div><h2 id="pos-cash-title" className="text-lg font-bold text-slate-900">Kas Tunai Shift</h2><p className="mt-1 text-sm text-slate-500">Akun kas tunai dikunci sampai shift ini ditutup.</p></div>
               <button type="button" onClick={() => setCashPickerOpen(false)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="Tutup"><X size={19} /></button>
             </div>
             {cashAccounts.length === 0 ? <p className="rounded-xl bg-amber-50 p-4 text-sm text-amber-800">Belum ada akun kas/bank. Tambahkan akun melalui menu Kas &amp; Bank.</p> : <div className="space-y-2">
-              {cashAccounts.map((account) => <button key={account.id} type="button" onClick={() => { setSelectedCashId(account.id); setCashPickerOpen(false); }} className={`flex min-h-16 w-full items-center justify-between gap-3 rounded-xl border p-3 text-left ${selectedCashId === account.id ? "border-blue-500 bg-blue-50 ring-1 ring-blue-500" : "border-slate-200 hover:bg-slate-50"}`}>
+              {cashAccounts.filter((account) => !activeShift?.cashAccountId || account.id === activeShift.cashAccountId).map((account) => <button key={account.id} type="button" onClick={() => { setSelectedCashId(account.id); setCashPickerOpen(false); }} className={`flex min-h-16 w-full items-center justify-between gap-3 rounded-xl border p-3 text-left ${selectedCashId === account.id ? "border-blue-500 bg-blue-50 ring-1 ring-blue-500" : "border-slate-200 hover:bg-slate-50"}`}>
                 <span className="min-w-0"><span className="block truncate text-sm font-semibold text-slate-800">{account.name}</span><span className="mt-1 block text-xs text-slate-500">Saldo akun</span></span>
                 <span className="shrink-0 text-sm font-bold text-slate-800">{fmtIDR(account.balance)}</span>
               </button>)}
@@ -1037,7 +1420,9 @@ export function PosClient({
                       setPaymentMethod(method);
                       const mappedAccountId = paymentAccountMappings[method];
                       setSelectedCashId(
-                        mappedAccountId && cashAccounts.some((account) => account.id === mappedAccountId)
+                        method === "Tunai" && activeShift?.cashAccountId
+                          ? activeShift.cashAccountId
+                          : mappedAccountId && cashAccounts.some((account) => account.id === mappedAccountId)
                           ? mappedAccountId
                           : defaultCashId
                       );
@@ -1058,6 +1443,7 @@ export function PosClient({
                   <select
                     value={selectedCashId}
                     onChange={(e) => setSelectedCashId(e.target.value)}
+                    disabled={paymentMethod === "Tunai" && Boolean(activeShift?.cashAccountId)}
                     className="w-full px-2.5 py-2 bg-white border border-slate-300 rounded-xl font-medium"
                   >
                     {cashAccounts.map((a) => (

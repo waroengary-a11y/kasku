@@ -7,7 +7,7 @@ import { parseEmployeeSalesChannels } from "@/lib/permissions";
 import { CHANNEL_IDS } from "@/lib/channel-settings";
 
 export default async function KasirPage() {
-  const { company, isOwner, permissions } = await requirePageSession("pos");
+  const { session, company, isOwner, permissions } = await requirePageSession("pos");
   const allowedSalesChannels = isOwner ? [...CHANNEL_IDS] : parseEmployeeSalesChannels(permissions);
 
   const [products, categories, channelSettings, cashAccounts] = await Promise.all([
@@ -44,6 +44,7 @@ export default async function KasirPage() {
       allowedSalesChannels={allowedSalesChannels}
       isOwner={isOwner}
       employeePermissions={permissions}
+      cashierId={session.userId}
     />
   );
 }

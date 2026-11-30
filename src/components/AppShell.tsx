@@ -256,8 +256,14 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
   }
 
   async function handleLogout() {
-    await fetch("/api/auth/session", { method: "POST" });
-    router.push("/login");
+    const response = await fetch("/api/auth/session", { method: "POST" });
+    if (response.status === 409) {
+      try { sessionStorage.setItem("kasku_close_shift_before_logout", "1"); } catch { /* ignore storage errors */ }
+      router.push("/kasir");
+      return;
+    }
+    if (!response.ok) return;
+    router.replace("/login");
     router.refresh();
   }
 
