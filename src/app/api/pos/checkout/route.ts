@@ -71,17 +71,19 @@ export async function POST(req: Request) {
 
     // Untuk channel online, cashAccountId tidak wajib (akan dicatat sebagai Piutang Platform)
     const isOnlineChannelEarly = channelId !== "offline";
+    let cashAccountName: string | null = null;
     if (!cashAccountId && !isOnlineChannelEarly) {
       return NextResponse.json({ error: "Pilih akun penerimaan kas/bank." }, { status: 400 });
     }
     if (!isOnlineChannelEarly) {
       const cashAccount = await prisma.account.findFirst({
         where: { id: cashAccountId, companyId: session.companyId, isCashBank: true },
-        select: { id: true },
+        select: { id: true, name: true },
       });
       if (!cashAccount) {
         return NextResponse.json({ error: "Akun Kas/Bank tidak valid untuk perusahaan ini." }, { status: 400 });
       }
+      cashAccountName = cashAccount.name;
     }
 
     // 1. Kontak pelanggan: untuk channel online pakai nama platform (GoFood/GrabFood/ShopeeFood), offline pakai Pelanggan Umum
@@ -369,16 +371,17 @@ export async function POST(req: Request) {
       }
     } else {
       // Offline: 1 transaksi = 1 SalesInvoice PAID + Payment langsung
-      const [invoiceNo, paymentNo] = await Promise.all([
+      const [invoiceNo, paymentNo, cashierOrderNo] = await Promise.all([
         getNextDocNumber(session.companyId, "INV"),
         getNextDocNumber(session.companyId, "PAY"),
+        getNextDocNumber(session.companyId, "KSR"),
       ]);
-      posOrderNo = invoiceNo;
+      posOrderNo = cashierOrderNo;
 
       const journal = await createBalancedJournal({
         companyId: session.companyId,
         transDate: now,
-        memo: `Kasir [${channel}] ${invoiceNo} (${paymentMethod})`,
+          memo: `Kasir [${channel}] ${posOrderNo} (${paymentMethod})`,
         sourceType: "SALE",
         lines: [
           {
@@ -386,14 +389,14 @@ export async function POST(req: Request) {
             contactId: targetContactId,
             debit: receivedAmount,
             credit: 0,
-            description: `Penerimaan Kasir ${invoiceNo}`,
+            description: `Penerimaan Kasir ${posOrderNo}`,
           },
           {
             accountId: salesAccountId,
             contactId: targetContactId,
             debit: 0,
             credit: receivedAmount,
-            description: `Penjualan Kasir ${invoiceNo}`,
+            description: `Penjualan Kasir ${posOrderNo}`,
           },
         ],
       });
@@ -413,7 +416,7 @@ export async function POST(req: Request) {
           paidAmount: finalGrandTotal,
           balanceDue: 0,
           journalEntryId: journal.id,
-          notes: [`[Kasir ${channel} - ${paymentMethod}]`, notes || ""].filter(Boolean).join(" | "),
+          notes: [`[Kasir ${channel} - ${paymentMethod} - ${posOrderNo}]`, notes || ""].filter(Boolean).join(" | "),
           items: {
             create: processedItems.map((p) => ({
               productId: p.productId,
@@ -523,13 +526,43 @@ export async function POST(req: Request) {
       }
     }
 
+    const transactionContact = await prisma.contact.findFirst({
+      where: { id: targetContactId, companyId: session.companyId },
+      select: { name: true },
+    });
+    await prisma.posTransaction.create({
+      data: {
+        companyId: session.companyId,
+        transactionNo: posOrderNo,
+        invoiceId: targetInvoiceId,
+        cashierId: session.userId,
+        cashierName: session.name,
+        channelId,
+        channelName: channel,
+        contactName: transactionContact?.name ?? channel,
+        transDate: now,
+        subtotal: grossSubtotal,
+        discountTotal: totalMerchantDiscount,
+        commissionAmount,
+        fixedFeeAmount,
+        deliverySubsidy: deliverySubsidyAmount,
+        grandTotal: finalGrandTotal,
+        paymentMethod: isOnlineChannel ? channel : paymentMethod,
+        cashAccountId: isOnlineChannel ? null : cashAccountId,
+        cashAccountName: isOnlineChannel ? null : cashAccountName,
+        itemsJson: JSON.stringify(processedItems.map(({ productId, description, qty, unitPrice, lineTotal }) => ({ productId, description, qty, unitPrice, lineTotal }))),
+        notes: typeof notes === "string" && notes.trim() ? notes.trim() : null,
+      },
+    });
+
     const changeAmount = Math.max(0, (Number(tenderedAmount) || 0) - finalGrandTotal);
 
     return NextResponse.json({
       success: true,
       invoice: {
         id: targetInvoiceId,
-        invoiceNo: posOrderNo,
+        invoiceNo: targetInvoiceNo,
+        transactionNo: posOrderNo,
         recapInvoiceNo: isOnlineChannel ? targetInvoiceNo : undefined,
         isOnlineRecap: isOnlineChannel,
         grandTotal: finalGrandTotal,

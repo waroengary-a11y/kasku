@@ -17,31 +17,44 @@ export async function GET() {
     return NextResponse.json({ error: "Tidak memiliki akses Kasir POS." }, { status: 403 });
   }
   const allowed = isOwner ? [...CHANNEL_IDS] : parseEmployeeSalesChannels(membership.role.permissions);
-  const invoices = await prisma.salesInvoice.findMany({
-    where: {
-      companyId: session.companyId,
-      OR: [{ notes: { contains: "Kasir" } }, { notes: { contains: "[REKAP:" } }],
-    },
+  const transactions = await prisma.posTransaction.findMany({
+    where: { companyId: session.companyId, channelId: { in: allowed } },
     select: {
       id: true,
-      invoiceNo: true,
+      transactionNo: true,
       transDate: true,
       grandTotal: true,
-      status: true,
-      notes: true,
-      contact: { select: { name: true } },
+      channelName: true,
+      cashierName: true,
+      contactName: true,
+      paymentMethod: true,
+      cashAccountName: true,
+      invoice: { select: { invoiceNo: true } },
+      itemsJson: true,
     },
     orderBy: [{ transDate: "desc" }, { createdAt: "desc" }],
     take: 100,
   });
-  const filtered = invoices.filter((invoice) => isOwner || allowed.some((channelId) => {
-    if (channelId === "offline") return invoice.notes?.includes("Kasir Offline") || invoice.notes?.includes("Kasir Dine In");
-    return invoice.notes?.includes(`[REKAP:${channelId}:`) || invoice.notes?.toLowerCase().includes(channelId);
-  }));
-  return NextResponse.json({ invoices: filtered.map(({ notes: _notes, contact, ...invoice }) => ({
-    ...invoice,
-    transDate: invoice.transDate.toISOString(),
-    grandTotal: Number(invoice.grandTotal),
-    contactName: contact.name,
-  })) });
+  return NextResponse.json({ transactions: transactions.map((transaction) => {
+    let items: unknown[] = [];
+    try {
+      const parsed: unknown = JSON.parse(transaction.itemsJson);
+      if (Array.isArray(parsed)) items = parsed;
+    } catch {
+      items = [];
+    }
+    return {
+      id: transaction.id,
+      transactionNo: transaction.transactionNo,
+      transDate: transaction.transDate.toISOString(),
+      grandTotal: Number(transaction.grandTotal),
+      channelName: transaction.channelName,
+      cashierName: transaction.cashierName,
+      contactName: transaction.contactName,
+      paymentMethod: transaction.paymentMethod,
+      cashAccountName: transaction.cashAccountName,
+      invoiceNo: transaction.invoice?.invoiceNo ?? null,
+      items,
+    };
+  }) });
 }

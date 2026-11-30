@@ -96,7 +96,7 @@ export function PosClient({
   const [paymentMethod, setPaymentMethod] = useState("Tunai");
   const [cashPickerOpen, setCashPickerOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [posHistory, setPosHistory] = useState<Array<{ id: string; invoiceNo: string; transDate: string; grandTotal: number; status: string; contactName: string }>>([]);
+  const [posHistory, setPosHistory] = useState<Array<{ id: string; transactionNo: string; invoiceNo: string | null; transDate: string; grandTotal: number; channelName: string; cashierName: string; contactName: string; paymentMethod: string; cashAccountName: string | null; items: { description: string; qty: number }[] }>>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const selectedCashAccount = cashAccounts.find((account) => account.id === selectedCashId);
 
@@ -106,7 +106,7 @@ export function PosClient({
     try {
       const response = await fetch("/api/pos/history");
       const data = await response.json();
-      if (response.ok) setPosHistory(data.invoices ?? []);
+      if (response.ok) setPosHistory(data.transactions ?? []);
     } finally {
       setHistoryLoading(false);
     }
@@ -121,6 +121,7 @@ export function PosClient({
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const [checkoutSuccess, setCheckoutSuccess] = useState<{
     invoiceNo: string;
+    transactionNo: string;
     recapInvoiceNo?: string;
     isOnlineRecap?: boolean;
     channelName: string;
@@ -391,6 +392,7 @@ export function PosClient({
 
       setCheckoutSuccess({
         invoiceNo: data.invoice.invoiceNo,
+        transactionNo: data.invoice.transactionNo,
         recapInvoiceNo: data.invoice.recapInvoiceNo,
         isOnlineRecap: Boolean(data.invoice.isOnlineRecap),
         channelName: CHANNEL_META[channel].name,
@@ -551,9 +553,13 @@ export function PosClient({
             </header>
             <div className="overflow-y-auto p-3 sm:p-5">
               {historyLoading ? <div className="space-y-3 p-2">{[1, 2, 3, 4].map((row) => <div key={row} className="h-14 animate-pulse rounded-xl bg-slate-100" />)}</div> : posHistory.length === 0 ? <div className="px-4 py-12 text-center"><ReceiptText className="mx-auto mb-3 text-slate-300" size={30} /><p className="font-semibold text-slate-700">Belum ada penjualan POS</p><p className="mt-1 text-sm text-slate-500">Transaksi dari Kasir POS akan muncul di sini.</p></div> : <div className="space-y-2">
-                {posHistory.map((invoice) => <article key={invoice.id} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 p-3">
-                  <div className="min-w-0"><p className="truncate text-sm font-semibold text-blue-700">{invoice.invoiceNo}</p><p className="mt-1 truncate text-xs text-slate-500">{invoice.contactName} · {new Date(invoice.transDate).toLocaleString("id-ID")}</p></div>
-                  <div className="shrink-0 text-right"><p className="text-sm font-bold text-slate-800">{fmtIDR(invoice.grandTotal)}</p><p className="mt-1 text-[11px] text-slate-500">{invoice.status === "PAID" ? "Lunas" : invoice.status}</p></div>
+                {posHistory.map((transaction) => <article key={transaction.id} className="rounded-xl border border-slate-200 p-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0"><p className="truncate text-sm font-semibold text-blue-700">{transaction.transactionNo}</p><p className="mt-1 truncate text-xs text-slate-500">{transaction.channelName} · {transaction.contactName}</p><p className="mt-1 text-[11px] text-slate-400">{new Date(transaction.transDate).toLocaleString("id-ID")} · Kasir {transaction.cashierName}</p></div>
+                    <div className="shrink-0 text-right"><p className="text-sm font-bold text-slate-800">{fmtIDR(transaction.grandTotal)}</p><p className="mt-1 text-[11px] text-slate-500">{transaction.paymentMethod}{transaction.cashAccountName ? ` · ${transaction.cashAccountName}` : ""}</p></div>
+                  </div>
+                  <p className="mt-2 border-t border-slate-100 pt-2 text-xs text-slate-600">{transaction.items.map((item) => `${item.qty}× ${item.description}`).join(", ")}</p>
+                  {transaction.invoiceNo && <p className="mt-1 text-[11px] text-slate-400">Terkait invoice {transaction.invoiceNo}</p>}
                 </article>)}
               </div>}
             </div>
@@ -1159,7 +1165,8 @@ export function PosClient({
                 <CheckCircle2 className="w-8 h-8" />
               </div>
               <h3 className="text-lg font-bold text-slate-900">Transaksi Berhasil!</h3>
-              <p className="text-xs text-slate-500 font-mono">{checkoutSuccess.invoiceNo}</p>
+              <p className="text-xs text-slate-500 font-mono">{checkoutSuccess.transactionNo}</p>
+              <p className="text-[11px] text-slate-400">Invoice: {checkoutSuccess.invoiceNo}</p>
             </div>
 
             {/* Tampilan Struk Kasir */}
