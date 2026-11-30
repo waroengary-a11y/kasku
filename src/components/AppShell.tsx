@@ -29,6 +29,9 @@ import {
   BookOpen,
   Building2,
   Users,
+  UserCheck,
+  Banknote,
+  History,
   Settings,
   Tag,
   ChefHat,
@@ -66,6 +69,9 @@ interface AppShellProps {
 
 const navItems = [
   { href: "/kasir", label: "Kasir POS", Icon: IconKasir, permission: "pos" },
+  { href: "/kehadiran", label: "Kehadiran", Icon: UserCheck, permission: "attendance" },
+  { href: "/penggajian", label: "Penggajian", Icon: Banknote, permission: "payroll" },
+  { href: "/riwayat-shift", label: "Riwayat Shift", Icon: History, permission: "shifts" },
   { href: "/biaya", label: "Biaya", Icon: IconBiaya, permission: "expenses" },
   { href: "/produk", label: "Produk", Icon: IconProduk, permission: "products" },
   { href: "/inventori", label: "Inventori", Icon: IconInventori, permission: "inventory" },
@@ -97,6 +103,9 @@ function getBreadcrumbLabel(pathname: string) {
   if (pathname === "/") return "Ringkasan";
   if (pathname.startsWith("/pembelian")) return "Pembelian";
   if (pathname.startsWith("/biaya")) return "Biaya";
+  if (pathname.startsWith("/kehadiran")) return "Kehadiran";
+  if (pathname.startsWith("/penggajian")) return "Penggajian";
+  if (pathname.startsWith("/riwayat-shift")) return "Riwayat Shift";
   if (pathname.startsWith("/produk")) return "Produk";
   if (pathname.startsWith("/inventori")) return "Inventori";
   if (pathname.startsWith("/resep")) return "Resep Menu";
@@ -453,6 +462,32 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
                   </div>
                 )}
               </div>
+
+              {/* Biaya */}
+              <Link
+                href="/kehadiran"
+                onClick={() => setMobileOpen(false)}
+                className={`${canAccess("attendance") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${pathname.startsWith("/kehadiran") ? "text-yellow-300 font-bold" : "text-white/90 hover:text-white hover:bg-white/10"}`}
+              >
+                <UserCheck size={19} className={pathname.startsWith("/kehadiran") ? "text-yellow-300" : "text-white"} />
+                <span>Kehadiran</span>
+              </Link>
+              <Link
+                href="/penggajian"
+                onClick={() => setMobileOpen(false)}
+                className={`${canAccess("payroll") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${pathname.startsWith("/penggajian") ? "text-yellow-300 font-bold" : "text-white/90 hover:text-white hover:bg-white/10"}`}
+              >
+                <Banknote size={19} className={pathname.startsWith("/penggajian") ? "text-yellow-300" : "text-white"} />
+                <span>Penggajian</span>
+              </Link>
+              <Link
+                href="/riwayat-shift"
+                onClick={() => setMobileOpen(false)}
+                className={`${canAccess("shifts") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${pathname.startsWith("/riwayat-shift") ? "text-yellow-300 font-bold" : "text-white/90 hover:text-white hover:bg-white/10"}`}
+              >
+                <History size={19} className={pathname.startsWith("/riwayat-shift") ? "text-yellow-300" : "text-white"} />
+                <span>Riwayat Shift</span>
+              </Link>
 
               {/* Biaya */}
               <Link

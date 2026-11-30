@@ -3,6 +3,9 @@ export const EMPLOYEE_PAGE_PERMISSIONS = [
   { key: "sales", label: "Penjualan" },
   { key: "purchases", label: "Pembelian" },
   { key: "pos", label: "Kasir POS" },
+  { key: "attendance", label: "Kehadiran" },
+  { key: "payroll", label: "Penggajian" },
+  { key: "shifts", label: "Riwayat Shift" },
   { key: "expenses", label: "Biaya" },
   { key: "products", label: "Produk" },
   { key: "inventory", label: "Inventori" },
@@ -62,6 +65,9 @@ export function getFirstAllowedPage(value: string | null | undefined) {
   if (Object.keys(parsed).length === 0 || parsed.dashboard) return "/";
   const paths: Partial<Record<PagePermission, string>> = {
     pos: "/kasir",
+    attendance: "/kehadiran",
+    payroll: "/penggajian",
+    shifts: "/riwayat-shift",
     sales: "/penjualan",
     purchases: "/pembelian",
     expenses: "/biaya",
