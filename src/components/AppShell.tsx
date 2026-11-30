@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, useEffect } from "react";
+import { hasPagePermission, type PagePermission } from "@/lib/permissions";
 import {
   Menu,
   Search,
@@ -63,17 +64,17 @@ interface AppShellProps {
 }
 
 const navItems = [
-  { href: "/kasir", label: "Kasir POS", Icon: IconKasir },
-  { href: "/biaya", label: "Biaya", Icon: IconBiaya },
-  { href: "/produk", label: "Produk", Icon: IconProduk },
-  { href: "/inventori", label: "Inventori", Icon: IconInventori },
-  { href: "/resep", label: "Resep Menu", Icon: IconProduk },
-  { href: "/konversi", label: "Konversi Satuan", Icon: IconInventori },
-  { href: "/pengaturan/promo", label: "Pengaturan Promo", Icon: IconPromo },
-  { href: "/laporan", label: "Laporan", Icon: IconLaporan },
-  { href: "/kas-bank", label: "Kas & Bank", Icon: IconKasBank },
-  { href: "/akun", label: "Akun", Icon: IconAkun },
-  { href: "/jurnal", label: "Jurnal Umum", Icon: IconJurnal },
+  { href: "/kasir", label: "Kasir POS", Icon: IconKasir, permission: "pos" },
+  { href: "/biaya", label: "Biaya", Icon: IconBiaya, permission: "expenses" },
+  { href: "/produk", label: "Produk", Icon: IconProduk, permission: "products" },
+  { href: "/inventori", label: "Inventori", Icon: IconInventori, permission: "inventory" },
+  { href: "/resep", label: "Resep Menu", Icon: IconProduk, permission: "recipes" },
+  { href: "/konversi", label: "Konversi Satuan", Icon: IconInventori, permission: "conversions" },
+  { href: "/pengaturan/promo", label: "Pengaturan Promo", Icon: IconPromo, permission: "channelSettings" },
+  { href: "/laporan", label: "Laporan", Icon: IconLaporan, permission: "reports" },
+  { href: "/kas-bank", label: "Kas & Bank", Icon: IconKasBank, permission: "cashBank" },
+  { href: "/akun", label: "Akun", Icon: IconAkun, permission: "accounts" },
+  { href: "/jurnal", label: "Jurnal Umum", Icon: IconJurnal, permission: "journals" },
 ];
 
 const salesItems = [
@@ -148,17 +149,22 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
   const [newCompanyName, setNewCompanyName] = useState("");
   const [newCompanyDemo, setNewCompanyDemo] = useState(false);
   const [isOwner, setIsOwner] = useState(isOwnerProp ?? false);
+  const [pagePermissions, setPagePermissions] = useState<string | null>(null);
+
+  function canAccess(permission: PagePermission) {
+    return isOwner || pagePermissions === null || hasPagePermission(pagePermissions, permission);
+  }
 
   useEffect(() => {
-    if (typeof isOwnerProp === "boolean") {
-      setIsOwner(isOwnerProp);
-      return;
-    }
+    if (typeof isOwnerProp === "boolean") setIsOwner(isOwnerProp);
     let active = true;
     fetch("/api/auth/session")
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (active) setIsOwner(data?.roleName === "Owner");
+        if (active) {
+          setIsOwner(typeof isOwnerProp === "boolean" ? isOwnerProp : data?.roleName === "Owner");
+          setPagePermissions(typeof data?.permissions === "string" ? data.permissions : "{}");
+        }
       })
       .catch(() => {
         if (active) setIsOwner(false);
@@ -230,9 +236,9 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
   }
 
   const q = menuQuery.trim().toLowerCase();
-  const filteredNav = navItems.filter((item) => !q || item.label.toLowerCase().includes(q));
-  const showSales = !q || "penjualan".includes(q) || salesItems.some((s) => s.label.toLowerCase().includes(q));
-  const showPurchases = !q || "pembelian".includes(q) || purchaseItems.some((s) => s.label.toLowerCase().includes(q));
+  const filteredNav = navItems.filter((item) => canAccess(item.permission as PagePermission) && (!q || item.label.toLowerCase().includes(q)));
+  const showSales = canAccess("sales") && (!q || "penjualan".includes(q) || salesItems.some((s) => s.label.toLowerCase().includes(q)));
+  const showPurchases = canAccess("purchases") && (!q || "pembelian".includes(q) || purchaseItems.some((s) => s.label.toLowerCase().includes(q)));
 
   return (
     <div className="kledo-app-shell">
@@ -317,7 +323,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
                     </button>
                   ))}
                   <div className="border-t border-slate-100 mt-1 pt-1 px-2">
-                    <Link
+                    {canAccess("companies") && <Link
                       href="/perusahaan"
                       onClick={() => {
                         setCompanyDropdownOpen(false);
@@ -326,8 +332,8 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
                       className="block px-3 py-1.5 text-slate-600 hover:bg-slate-50 rounded-lg"
                     >
                       Daftar Perusahaan
-                    </Link>
-                    <button
+                    </Link>}
+                    {canAccess("companies") && <button
                       type="button"
                       onClick={() => {
                         setCompanyDropdownOpen(false);
@@ -337,7 +343,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
                       className="w-full text-left px-3 py-1.5 text-blue-600 font-semibold hover:bg-slate-50 rounded-lg"
                     >
                       + Tambah Perusahaan
-                    </button>
+                    </button>}
                   </div>
                 </div>
               )}
@@ -349,7 +355,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
               <Link
                 href="/"
                 onClick={() => setMobileOpen(false)}
-                className={`flex items-center gap-3.5 px-3 py-2.5 rounded-xl font-semibold text-sm transition ${
+                className={`${canAccess("dashboard") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl font-semibold text-sm transition ${
                   pathname === "/"
                     ? "text-yellow-300 font-bold"
                     : "text-white/90 hover:text-white hover:bg-white/10"
@@ -360,7 +366,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
               </Link>
 
               {/* Penjualan (Expandable) */}
-              <div>
+              <div className={canAccess("sales") ? "" : "hidden"}>
                 <button
                   type="button"
                   onClick={() => setSalesOpen((v) => !v)}
@@ -396,7 +402,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
               </div>
 
               {/* Pembelian (Expandable) */}
-              <div>
+              <div className={canAccess("purchases") ? "" : "hidden"}>
                 <button
                   type="button"
                   onClick={() => setPurchaseOpen((v) => !v)}
@@ -435,7 +441,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
               <Link
                 href="/biaya"
                 onClick={() => setMobileOpen(false)}
-                className={`flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
+                className={`${canAccess("expenses") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
                   pathname.startsWith("/biaya")
                     ? "text-yellow-300 font-bold"
                     : "text-white/90 hover:text-white hover:bg-white/10"
@@ -449,7 +455,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
               <Link
                 href="/produk"
                 onClick={() => setMobileOpen(false)}
-                className={`flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
+                className={`${canAccess("products") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
                   pathname.startsWith("/produk")
                     ? "text-yellow-300 font-bold"
                     : "text-white/90 hover:text-white hover:bg-white/10"
@@ -463,7 +469,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
               <Link
                 href="/inventori"
                 onClick={() => setMobileOpen(false)}
-                className={`flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
+                className={`${canAccess("inventory") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
                   pathname.startsWith("/inventori")
                     ? "text-yellow-300 font-bold"
                     : "text-white/90 hover:text-white hover:bg-white/10"
@@ -477,7 +483,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
               <Link
                 href="/resep"
                 onClick={() => setMobileOpen(false)}
-                className={`flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
+                className={`${canAccess("recipes") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
                   pathname.startsWith("/resep")
                     ? "text-yellow-300 font-bold"
                     : "text-white/90 hover:text-white hover:bg-white/10"
@@ -491,7 +497,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
               <Link
                 href="/konversi"
                 onClick={() => setMobileOpen(false)}
-                className={`flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
+                className={`${canAccess("conversions") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
                   pathname.startsWith("/konversi")
                     ? "text-yellow-300 font-bold"
                     : "text-white/90 hover:text-white hover:bg-white/10"
@@ -505,7 +511,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
               <Link
                 href="/laporan"
                 onClick={() => setMobileOpen(false)}
-                className={`flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
+                className={`${canAccess("reports") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
                   pathname.startsWith("/laporan")
                     ? "text-yellow-300 font-bold"
                     : "text-white/90 hover:text-white hover:bg-white/10"
@@ -519,7 +525,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
               <Link
                 href="/kas-bank"
                 onClick={() => setMobileOpen(false)}
-                className={`flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
+                className={`${canAccess("cashBank") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
                   pathname.startsWith("/kas-bank")
                     ? "text-yellow-300 font-bold"
                     : "text-white/90 hover:text-white hover:bg-white/10"
@@ -533,7 +539,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
               <Link
                 href="/akun"
                 onClick={() => setMobileOpen(false)}
-                className={`flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
+                className={`${canAccess("accounts") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
                   pathname.startsWith("/akun")
                     ? "text-yellow-300 font-bold"
                     : "text-white/90 hover:text-white hover:bg-white/10"
@@ -547,7 +553,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
               <Link
                 href="/akun"
                 onClick={() => setMobileOpen(false)}
-                className={`flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
+                className={`${canAccess("accounts") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
                   pathname === "/aset-tetap"
                     ? "text-yellow-300 font-bold"
                     : "text-white/90 hover:text-white hover:bg-white/10"
@@ -561,7 +567,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
               <Link
                 href="/kontak"
                 onClick={() => setMobileOpen(false)}
-                className={`flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
+                className={`${canAccess("contacts") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
                   pathname.startsWith("/kontak")
                     ? "text-yellow-300 font-bold"
                     : "text-white/90 hover:text-white hover:bg-white/10"
@@ -575,7 +581,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
               <Link
                 href="/pengaturan/promo"
                 onClick={() => setMobileOpen(false)}
-                className={`flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
+                className={`${canAccess("channelSettings") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
                   pathname.startsWith("/pengaturan/promo")
                     ? "text-yellow-300 font-bold"
                     : "text-white/90 hover:text-white hover:bg-white/10"
@@ -588,7 +594,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
               <Link
                 href="/pengaturan/pemetaan-pembayaran"
                 onClick={() => setMobileOpen(false)}
-                className={`flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
+                className={`${canAccess("paymentMapping") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
                   pathname.startsWith("/pengaturan/pemetaan-pembayaran")
                     ? "text-yellow-300 font-bold"
                     : "text-white/90 hover:text-white hover:bg-white/10"
@@ -616,7 +622,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
               <Link
                 href="/pengaturan"
                 onClick={() => setMobileOpen(false)}
-                className={`flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
+                className={`${canAccess("settings") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
                   pathname.startsWith("/pengaturan")
                     ? "text-yellow-300 font-bold"
                     : "text-white/90 hover:text-white hover:bg-white/10"
@@ -810,7 +816,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
           <Link
             href="/kontak"
             title={collapsed ? "Kontak" : undefined}
-            className={`kledo-nav-item ${pathname.startsWith("/kontak") ? "kledo-nav-item-active" : ""}`}
+            className={`${canAccess("contacts") ? "kledo-nav-item" : "hidden"} ${pathname.startsWith("/kontak") ? "kledo-nav-item-active" : ""}`}
           >
             <IconKontak />
             {!collapsed && <span>Kontak</span>}
@@ -818,7 +824,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
           <Link
             href="/pengaturan"
             title={collapsed ? "Pengaturan" : undefined}
-            className={`kledo-nav-item ${pathname.startsWith("/pengaturan") ? "kledo-nav-item-active" : ""}`}
+            className={`${canAccess("settings") ? "kledo-nav-item" : "hidden"} ${pathname.startsWith("/pengaturan") ? "kledo-nav-item-active" : ""}`}
           >
             <IconPengaturan />
             {!collapsed && <span>Pengaturan</span>}
@@ -826,7 +832,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
           <Link
             href="/pengaturan/pemetaan-pembayaran"
             title={collapsed ? "Pemetaan Pembayaran" : undefined}
-            className={`kledo-nav-item ${pathname.startsWith("/pengaturan/pemetaan-pembayaran") ? "kledo-nav-item-active" : ""}`}
+            className={`${canAccess("paymentMapping") ? "kledo-nav-item" : "hidden"} ${pathname.startsWith("/pengaturan/pemetaan-pembayaran") ? "kledo-nav-item-active" : ""}`}
           >
             <CreditCard size={18} />
             {!collapsed && <span>Pemetaan Pembayaran</span>}
@@ -899,22 +905,22 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
           </button>
 
           <div className="kledo-quick-actions">
-            <Link href="/penjualan" className="kledo-quick-action">
+            {canAccess("sales") && <Link href="/penjualan" className="kledo-quick-action">
               <IconPenjualan />
               <span>Jual</span>
-            </Link>
-            <Link href="/pembelian" className="kledo-quick-action">
+            </Link>}
+            {canAccess("purchases") && <Link href="/pembelian" className="kledo-quick-action">
               <IconPembelian />
               <span>Beli</span>
-            </Link>
-            <Link href="/biaya" className="kledo-quick-action">
+            </Link>}
+            {canAccess("expenses") && <Link href="/biaya" className="kledo-quick-action">
               <IconBiaya />
               <span>Biaya</span>
-            </Link>
-            <Link href="/kasir" className="kledo-quick-action">
+            </Link>}
+            {canAccess("pos") && <Link href="/kasir" className="kledo-quick-action">
               <IconKasBank />
               <span>Kasir</span>
-            </Link>
+            </Link>}
           </div>
 
           <div className="kledo-topbar-spacer" />
@@ -945,14 +951,14 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
                   </button>
                 ))}
                 <div className="border-t border-slate-100 mt-1 pt-1">
-                  <Link
+                  {canAccess("companies") && <Link
                     href="/perusahaan"
                     onClick={() => setCompanyDropdownOpen(false)}
                     className="block w-full text-left px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
                   >
                     Daftar Perusahaan
-                  </Link>
-                  <button
+                  </Link>}
+                  {canAccess("companies") && <button
                     type="button"
                     onClick={() => {
                       setCompanyDropdownOpen(false);
@@ -961,7 +967,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
                     className="w-full text-left px-4 py-2 text-xs font-semibold text-blue-600 hover:bg-slate-50"
                   >
                     + Tambah Perusahaan
-                  </button>
+                  </button>}
                 </div>
               </div>
             )}

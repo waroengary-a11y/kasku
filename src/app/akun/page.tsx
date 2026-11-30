@@ -5,7 +5,7 @@ import { AccountsClient } from "@/components/AccountsClient";
 
 
 export default async function AccountsPage() {
-  const { session, company } = await requirePageSession();
+  const { session, company } = await requirePageSession("accounts");
   const { rows } = await getTrialBalance(company.id);
 
   return (

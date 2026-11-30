@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { getChannelSettings } from "@/lib/channel-settings-server";
 
 export default async function ResepPage() {
-  const { session, company } = await requirePageSession();
+  const { session, company } = await requirePageSession("recipes");
 
   const [products, channelSettings, stocks, latestPurchases] = await Promise.all([
     prisma.product.findMany({

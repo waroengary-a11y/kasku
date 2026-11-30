@@ -5,7 +5,7 @@ import { getChannelSettings } from "@/lib/channel-settings-server";
 import { PosClient } from "@/components/PosClient";
 
 export default async function KasirPage() {
-  const { company } = await requirePageSession();
+  const { company } = await requirePageSession("pos");
 
   const [products, categories, channelSettings, cashAccounts] = await Promise.all([
     prisma.product.findMany({

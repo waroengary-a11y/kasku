@@ -6,7 +6,7 @@ import { ReportsClient } from "@/components/ReportsClient";
 
 
 export default async function ReportsPage() {
-  const { session, company } = await requirePageSession();
+  const { session, company } = await requirePageSession("reports");
   const { rows, sumTrialDebit, sumTrialCredit } = await getTrialBalance(company.id);
 
   const accounts = await prisma.account.findMany({

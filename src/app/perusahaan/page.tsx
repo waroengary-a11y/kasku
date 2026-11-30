@@ -4,7 +4,7 @@ import { requirePageSession } from "@/lib/require-page-session";
 import { prisma } from "@/lib/prisma";
 
 export default async function CompaniesPage() {
-  const { session, company } = await requirePageSession();
+  const { session, company } = await requirePageSession("companies");
 
   const memberships = await prisma.companyUser.findMany({
     where: { userId: session.userId, isActive: true },

@@ -4,7 +4,7 @@ import { PenjualanPerPelangganClient } from "@/components/PenjualanPerPelangganC
 
 
 export default async function PenjualanPerPelangganPage() {
-  const { session, company } = await requirePageSession();
+  const { session, company } = await requirePageSession("reports");
 
   return (
     <AppShell companyName={company.name} userName={session.name} isDemo={company.isDemo}>

@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { getChannelSettings } from "@/lib/channel-settings-server";
 
 export default async function NewPurchaseBillPage() {
-  const { session, company, isOwner } = await requirePageSession();
+  const { session, company, isOwner } = await requirePageSession("purchases");
   const today = new Date();
   const due = new Date(today);
   due.setDate(due.getDate() + 30);

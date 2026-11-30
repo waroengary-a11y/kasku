@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { getChannelSettings } from "@/lib/channel-settings-server";
 
 export default async function InventoryPage() {
-  const { session, company } = await requirePageSession();
+  const { session, company } = await requirePageSession("inventory");
   const today = new Date().toISOString().slice(0, 10);
 
   const [stocks, movements, warehouses, products, channelSettings] = await Promise.all([

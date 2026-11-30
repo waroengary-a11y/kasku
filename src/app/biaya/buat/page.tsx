@@ -6,7 +6,7 @@ import { prisma } from "@/lib/prisma";
 
 
 export default async function NewExpensePage() {
-  const { session, company, isOwner } = await requirePageSession();
+  const { session, company, isOwner } = await requirePageSession("expenses");
   const today = new Date();
   const due = new Date(today);
   due.setDate(due.getDate() + 30);

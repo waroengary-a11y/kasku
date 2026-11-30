@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 
 
 export default async function ExpensesPage() {
-  const { session, company, isOwner } = await requirePageSession();
+  const { session, company, isOwner } = await requirePageSession("expenses");
 
   const expenses = await prisma.expense.findMany({
     where: { companyId: company.id },

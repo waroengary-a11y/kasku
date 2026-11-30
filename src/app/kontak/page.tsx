@@ -5,7 +5,7 @@ import { ContactsClient } from "@/components/ContactsClient";
 
 
 export default async function ContactsPage() {
-  const { session, company } = await requirePageSession();
+  const { session, company } = await requirePageSession("contacts");
   const contacts = await prisma.contact.findMany({
     where: { companyId: company.id },
     orderBy: { name: "asc" },

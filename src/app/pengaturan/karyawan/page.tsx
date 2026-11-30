@@ -3,6 +3,7 @@ import { AppShell } from "@/components/AppShell";
 import { EmployeesClient } from "@/components/EmployeesClient";
 import { prisma } from "@/lib/prisma";
 import { requirePageSession } from "@/lib/require-page-session";
+import { DEFAULT_EMPLOYEE_PERMISSIONS, parsePermissionMap } from "@/lib/permissions";
 
 export default async function EmployeesPage() {
   const { session, company } = await requirePageSession();
@@ -13,8 +14,11 @@ export default async function EmployeesPage() {
   if (!membership?.isActive || membership.role.name !== "Owner") redirect("/");
 
   const employees = await prisma.companyUser.findMany({
-    where: { companyId: company.id, role: { name: "Karyawan" } },
-    include: { user: { select: { id: true, name: true, email: true, createdAt: true } } },
+    where: { companyId: company.id, role: { name: { startsWith: "Karyawan" } } },
+    include: {
+      user: { select: { id: true, name: true, email: true, createdAt: true } },
+      role: { select: { name: true, permissions: true } },
+    },
     orderBy: { createdAt: "desc" },
   });
 
@@ -24,6 +28,8 @@ export default async function EmployeesPage() {
         membershipId: entry.id,
         isActive: entry.isActive,
         createdAt: entry.createdAt.toISOString(),
+        roleName: entry.role.name,
+        permissions: { ...DEFAULT_EMPLOYEE_PERMISSIONS, ...parsePermissionMap(entry.role.permissions) },
         user: { id: entry.user.id, name: entry.user.name, email: entry.user.email },
       }))} />
     </AppShell>

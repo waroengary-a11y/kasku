@@ -7,7 +7,7 @@ import { prisma } from "@/lib/prisma";
 const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agt", "Sep", "Okt", "Nov", "Des"];
 
 export default async function CashBankPage() {
-  const { session, company } = await requirePageSession();
+  const { session, company } = await requirePageSession("cashBank");
   const now = new Date();
   const today = now.toISOString().slice(0, 10);
 

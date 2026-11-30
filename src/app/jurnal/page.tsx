@@ -5,7 +5,7 @@ import { JournalsClient } from "@/components/JournalsClient";
 
 
 export default async function JournalsPage() {
-  const { session, company } = await requirePageSession();
+  const { session, company } = await requirePageSession("journals");
 
   const [journals, accounts, contacts] = await Promise.all([
     prisma.journalEntry.findMany({

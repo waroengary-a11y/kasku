@@ -44,7 +44,7 @@ function buildAgingBuckets(
 }
 
 export default async function HomePage() {
-  const { session, company } = await requirePageSession();
+  const { session, company } = await requirePageSession("dashboard");
   const requestHeaders = await headers();
   const deviceType = userAgent({ headers: requestHeaders }).device.type;
   const isMobileView = deviceType === "mobile" || deviceType === "tablet";

@@ -4,7 +4,7 @@ import { getChannelSettings } from "@/lib/channel-settings-server";
 import { ChannelSettingsClient } from "@/components/ChannelSettingsClient";
 
 export default async function PengaturanPromoPage() {
-  const { company } = await requirePageSession();
+  const { company } = await requirePageSession("channelSettings");
 
   const [products, settings] = await Promise.all([
     prisma.product.findMany({

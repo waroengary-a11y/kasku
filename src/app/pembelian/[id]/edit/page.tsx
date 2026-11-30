@@ -6,7 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { getChannelSettings } from "@/lib/channel-settings-server";
 
 export default async function EditPurchaseBillPage({ params }: { params: Promise<{ id: string }> }) {
-  const { session, company } = await requirePageSession();
+  const { session, company } = await requirePageSession("purchases");
   const { id } = await params;
 
   const [bill, contacts, products, terms, taxes, channelSettings] = await Promise.all([

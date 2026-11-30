@@ -1,12 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { LockKeyhole, Plus, UserRound, Users } from "lucide-react";
+import { LockKeyhole, Plus, UserRound, Users, ShieldCheck } from "lucide-react";
+import { DEFAULT_EMPLOYEE_PERMISSIONS, EMPLOYEE_PAGE_PERMISSIONS, type PermissionMap } from "@/lib/permissions";
 
 interface Employee {
   membershipId: string;
   isActive: boolean;
   createdAt: string;
+  roleName: string;
+  permissions: PermissionMap;
   user: { id: string; name: string; email: string };
 }
 
@@ -18,6 +21,42 @@ export function EmployeesClient({ initialEmployees }: { initialEmployees: Employ
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState<string | null>(null);
+  const [selectedPermissions, setSelectedPermissions] = useState<PermissionMap>(DEFAULT_EMPLOYEE_PERMISSIONS);
+
+  function editPermissions(employee: Employee) {
+    setError("");
+    setNotice("");
+    setSelectedEmployeeId(employee.membershipId);
+    setSelectedPermissions({ ...DEFAULT_EMPLOYEE_PERMISSIONS, ...employee.permissions, dashboard: true });
+  }
+
+  async function savePermissions() {
+    if (!selectedEmployeeId) return;
+    setError("");
+    setNotice("");
+    setBusy(true);
+    try {
+      const response = await fetch(`/api/employees/${selectedEmployeeId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ permissions: selectedPermissions }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        setError(data.error || "Pengaturan akses gagal disimpan.");
+        return;
+      }
+      setEmployees((current) => current.map((employee) => employee.membershipId === selectedEmployeeId
+        ? { ...employee, permissions: selectedPermissions, roleName: `Karyawan:${employee.membershipId}` }
+        : employee));
+      setNotice("Pengaturan akses karyawan berhasil disimpan.");
+    } catch {
+      setError("Tidak dapat terhubung ke server.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function createEmployee(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -35,7 +74,7 @@ export function EmployeesClient({ initialEmployees }: { initialEmployees: Employ
         setError(data.error || "Akun karyawan gagal dibuat.");
         return;
       }
-      setEmployees((current) => [data.employee, ...current]);
+      setEmployees((current) => [{ ...data.employee, permissions: data.employee.permissions || DEFAULT_EMPLOYEE_PERMISSIONS }, ...current]);
       setNotice(`Akun untuk ${data.employee.user.name} berhasil dibuat.`);
       setName("");
       setEmail("");
@@ -107,7 +146,7 @@ export function EmployeesClient({ initialEmployees }: { initialEmployees: Employ
           <LockKeyhole size={18} className="mt-0.5 shrink-0" />
           <p>Kata sandi disimpan dalam bentuk hash, tidak dapat dilihat kembali setelah akun dibuat. Berikan kata sandi awal kepada karyawan secara pribadi.</p>
         </div>
-        <p className="mt-3 text-xs text-slate-500">Akun karyawan saat ini memiliki akses aplikasi yang sama dengan akun owner. Pembatasan akses per menu belum tersedia.</p>
+        <p className="mt-3 text-xs text-slate-500">Akses karyawan dapat diatur satu per satu dari daftar akun. Beranda selalu tersedia agar karyawan memiliki halaman awal.</p>
       </section>
 
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -126,7 +165,7 @@ export function EmployeesClient({ initialEmployees }: { initialEmployees: Employ
                     <td className="px-6 py-4 font-medium text-slate-900">{employee.user.name}</td>
                     <td className="px-6 py-4 text-slate-600">{employee.user.email}</td>
                     <td className="px-6 py-4"><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${employee.isActive ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>{employee.isActive ? "Aktif" : "Nonaktif"}</span></td>
-                    <td className="px-6 py-4 text-right"><button onClick={() => void toggleEmployee(employee)} className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${employee.isActive ? "border-red-200 text-red-700 hover:bg-red-50" : "border-blue-200 text-blue-700 hover:bg-blue-50"}`}>{employee.isActive ? "Nonaktifkan" : "Aktifkan"}</button></td>
+                    <td className="px-6 py-4 text-right"><div className="flex justify-end gap-2"><button onClick={() => editPermissions(employee)} className="inline-flex items-center gap-1 rounded-lg border border-blue-200 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50"><ShieldCheck size={14} />Atur akses</button><button onClick={() => void toggleEmployee(employee)} className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${employee.isActive ? "border-red-200 text-red-700 hover:bg-red-50" : "border-blue-200 text-blue-700 hover:bg-blue-50"}`}>{employee.isActive ? "Nonaktifkan" : "Aktifkan"}</button></div></td>
                   </tr>
                 ))}
               </tbody>
@@ -134,6 +173,24 @@ export function EmployeesClient({ initialEmployees }: { initialEmployees: Employ
           </div>
         )}
       </section>
+
+      {selectedEmployeeId && (() => {
+        const selectedEmployee = employees.find((employee) => employee.membershipId === selectedEmployeeId);
+        if (!selectedEmployee) return null;
+        return <section className="rounded-2xl border border-blue-200 bg-white p-5 shadow-sm sm:p-6">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div><h2 className="font-semibold text-slate-900">Hak akses halaman</h2><p className="text-sm text-slate-500">{selectedEmployee.user.name} · pilih menu yang boleh dibuka</p></div>
+            <button type="button" onClick={() => setSelectedEmployeeId(null)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700">Tutup</button>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {EMPLOYEE_PAGE_PERMISSIONS.map(({ key, label }) => <label key={key} className="flex items-center gap-3 rounded-xl border border-slate-200 px-3 py-2.5 text-sm text-slate-700">
+              <input type="checkbox" checked={key === "dashboard" || selectedPermissions[key]} disabled={key === "dashboard"} onChange={(event) => setSelectedPermissions((current) => ({ ...current, [key]: event.target.checked }))} className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+              {label}{key === "dashboard" && <span className="ml-auto text-xs text-slate-400">Wajib</span>}
+            </label>)}
+          </div>
+          <div className="mt-5 flex justify-end"><button type="button" onClick={() => void savePermissions()} disabled={busy} className="rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60">{busy ? "Menyimpan…" : "Simpan akses"}</button></div>
+        </section>;
+      })()}
     </div>
   );
 }

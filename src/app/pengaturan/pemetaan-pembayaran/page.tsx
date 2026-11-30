@@ -4,7 +4,7 @@ import { getChannelSettings } from "@/lib/channel-settings-server";
 import { PaymentMappingClient } from "@/components/PaymentMappingClient";
 
 export default async function PemetaanPembayaranPage() {
-  const { company } = await requirePageSession();
+  const { company } = await requirePageSession("paymentMapping");
   const [accounts, settings] = await Promise.all([
     prisma.account.findMany({
       where: { companyId: company.id, isCashBank: true },

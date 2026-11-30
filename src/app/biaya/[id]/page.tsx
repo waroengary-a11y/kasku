@@ -7,7 +7,7 @@ import { prisma } from "@/lib/prisma";
 
 
 export default async function ExpenseDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  const { session, company, isOwner } = await requirePageSession();
+  const { session, company, isOwner } = await requirePageSession("expenses");
   const { id } = await params;
 
   const [expense, allocations, cashAccounts, accounts] = await Promise.all([

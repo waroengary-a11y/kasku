@@ -5,7 +5,7 @@ import { SettingsClient } from "@/components/SettingsClient";
 
 
 export default async function SettingsPage() {
-  const { session, company } = await requirePageSession();
+  const { session, company } = await requirePageSession("settings");
 
   const [fullCompany, currentUser] = await Promise.all([
     prisma.company.findUniqueOrThrow({
