@@ -42,6 +42,8 @@ export default async function KasirPage() {
       cashAccounts={cashAccounts}
       initialChannelSettings={channelSettings}
       allowedSalesChannels={allowedSalesChannels}
+      isOwner={isOwner}
+      employeePermissions={permissions}
     />
   );
 }

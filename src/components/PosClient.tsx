@@ -2,21 +2,40 @@
 
 import { useState, useMemo } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
+  ArrowRightLeft,
+  Banknote,
+  BarChart3,
+  BookOpen,
+  Boxes,
+  Building2,
   CheckCircle2,
+  ChefHat,
+  CreditCard,
+  History,
+  Home,
+  LogOut,
+  Menu,
   Minus,
+  NotebookText,
+  Package,
   Plus,
   Printer,
   RotateCcw,
   Search,
+  Settings,
+  ShoppingBag,
   ShoppingCart,
-  ReceiptText,
-  Wallet,
   Tag,
-  Trash2,
+  ReceiptText,
+  UserCheck,
   Users,
+  Wallet,
+  Trash2,
   X,
+  type LucideIcon,
 } from "lucide-react";
 
 import {
@@ -26,6 +45,36 @@ import {
   getProductVariantGroups,
 } from "@/lib/channel-settings";
 import { ChannelLogo } from "@/components/ChannelLogo";
+import { hasPagePermission, type PagePermission } from "@/lib/permissions";
+
+const mobileEmployeeMenus: {
+  label: string;
+  href: string;
+  permission: PagePermission;
+  Icon: LucideIcon;
+}[] = [
+  { label: "Beranda", href: "/", permission: "dashboard", Icon: Home },
+  { label: "Penjualan", href: "/penjualan", permission: "sales", Icon: ShoppingBag },
+  { label: "Pembelian", href: "/pembelian", permission: "purchases", Icon: ShoppingCart },
+  { label: "Kasir POS", href: "/kasir", permission: "pos", Icon: ReceiptText },
+  { label: "Kehadiran", href: "/kehadiran", permission: "attendance", Icon: UserCheck },
+  { label: "Penggajian", href: "/penggajian", permission: "payroll", Icon: Banknote },
+  { label: "Riwayat Shift", href: "/riwayat-shift", permission: "shifts", Icon: History },
+  { label: "Biaya", href: "/biaya", permission: "expenses", Icon: Wallet },
+  { label: "Produk", href: "/produk", permission: "products", Icon: Package },
+  { label: "Inventori", href: "/inventori", permission: "inventory", Icon: Boxes },
+  { label: "Resep Menu", href: "/resep", permission: "recipes", Icon: ChefHat },
+  { label: "Konversi Satuan", href: "/konversi", permission: "conversions", Icon: ArrowRightLeft },
+  { label: "Kontak", href: "/kontak", permission: "contacts", Icon: Users },
+  { label: "Kas & Bank", href: "/kas-bank", permission: "cashBank", Icon: CreditCard },
+  { label: "Akun", href: "/akun", permission: "accounts", Icon: BookOpen },
+  { label: "Jurnal Umum", href: "/jurnal", permission: "journals", Icon: NotebookText },
+  { label: "Laporan", href: "/laporan", permission: "reports", Icon: BarChart3 },
+  { label: "Pengaturan", href: "/pengaturan", permission: "settings", Icon: Settings },
+  { label: "Pemetaan Pembayaran", href: "/pengaturan/pemetaan-pembayaran", permission: "paymentMapping", Icon: CreditCard },
+  { label: "Pengaturan Promo", href: "/pengaturan/promo", permission: "channelSettings", Icon: Tag },
+  { label: "Daftar Perusahaan", href: "/perusahaan", permission: "companies", Icon: Building2 },
+];
 
 interface ProductItem {
   id: string;
@@ -71,6 +120,8 @@ export function PosClient({
   cashAccounts,
   initialChannelSettings,
   allowedSalesChannels,
+  isOwner,
+  employeePermissions,
 }: {
   company: { name: string; address: string | null; phone: string | null };
   products: ProductItem[];
@@ -78,9 +129,15 @@ export function PosClient({
   cashAccounts: CashAccount[];
   initialChannelSettings?: ChannelSettingsPayload;
   allowedSalesChannels?: ChannelId[];
+  isOwner: boolean;
+  employeePermissions: string | null;
 }) {
+  const router = useRouter();
   const channelSettings = initialChannelSettings ?? DEFAULT_CHANNEL_SETTINGS;
   const visibleChannels = CHANNEL_IDS.filter((channelId) => !allowedSalesChannels || allowedSalesChannels.includes(channelId));
+  const permittedMobileMenus = mobileEmployeeMenus.filter(
+    (item) => isOwner || hasPagePermission(employeePermissions, item.permission),
+  );
 
   const [channel, setChannel] = useState<ChannelId>(visibleChannels[0] ?? "offline");
   const [selectedCat, setSelectedCat] = useState("all");
@@ -119,6 +176,9 @@ export function PosClient({
   const [variantModalProduct, setVariantModalProduct] = useState<ProductItem | null>(null);
   const [variantSelections, setVariantSelections] = useState<Record<string, string[]>>({});
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState("");
   const [checkoutSuccess, setCheckoutSuccess] = useState<{
     invoiceNo: string;
     transactionNo: string;
@@ -138,6 +198,21 @@ export function PosClient({
     items: { name: string; qty: number; unitPrice: number; discountRp: number; total: number }[];
     date: string;
   } | null>(null);
+
+  async function handleLogout() {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    setLogoutError("");
+    try {
+      const response = await fetch("/api/auth/session", { method: "POST" });
+      if (!response.ok) throw new Error("Logout gagal");
+      router.replace("/login");
+      router.refresh();
+    } catch {
+      setLogoutError("Tidak dapat keluar. Periksa koneksi lalu coba lagi.");
+      setLoggingOut(false);
+    }
+  }
 
   const activeChannelCfg = useMemo(
     () => channelSettings.channels.find((c) => c.channelId === channel) ?? channelSettings.channels[0],
@@ -434,9 +509,18 @@ export function PosClient({
       {/* Top Bar Kasir */}
       <header className="bg-white border-b border-slate-200 px-3 py-2.5 sm:px-4 sm:py-3 flex items-center justify-between sticky top-0 z-30">
         <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(true)}
+            className="lg:hidden p-2 rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition shrink-0"
+            aria-label="Buka menu karyawan"
+            aria-expanded={mobileMenuOpen}
+          >
+            <Menu className="w-5 h-5" />
+          </button>
           <Link
             href="/"
-            className="p-2 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition shrink-0"
+            className="hidden lg:inline-flex p-2 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition shrink-0"
             title="Kembali ke Dashboard KASKU"
           >
             <ArrowLeft className="w-5 h-5" />
@@ -494,6 +578,65 @@ export function PosClient({
           </div>
         </div>
       </header>
+
+      {/* Mobile employee navigation: only render destinations allowed for this account. */}
+      <div className={`fixed inset-0 z-[70] lg:hidden ${mobileMenuOpen ? "pointer-events-auto" : "pointer-events-none"}`}>
+        <button
+          type="button"
+          aria-label="Tutup menu"
+          tabIndex={mobileMenuOpen ? 0 : -1}
+          onClick={() => setMobileMenuOpen(false)}
+          className={`absolute inset-0 bg-slate-950/55 transition-opacity ${mobileMenuOpen ? "opacity-100" : "opacity-0"}`}
+        />
+        <aside
+          role="dialog"
+          aria-modal="true"
+          aria-label="Menu karyawan"
+          aria-hidden={!mobileMenuOpen}
+          inert={!mobileMenuOpen}
+          className={`absolute inset-y-0 left-0 flex w-[min(320px,88vw)] flex-col bg-white shadow-2xl transition-transform duration-200 ${mobileMenuOpen ? "translate-x-0" : "-translate-x-full"}`}
+        >
+          <div className="flex items-center justify-between border-b border-slate-200 px-4 py-4">
+            <div className="min-w-0">
+              <p className="font-bold text-slate-900">Menu</p>
+              <p className="truncate text-xs text-slate-500">{company.name}</p>
+            </div>
+            <button type="button" onClick={() => setMobileMenuOpen(false)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="Tutup menu">
+              <X size={20} />
+            </button>
+          </div>
+          <nav className="flex-1 overflow-y-auto p-3" aria-label="Menu yang diizinkan">
+            <ul className="space-y-1">
+              {permittedMobileMenus.map(({ label, href, Icon }) => (
+                <li key={href}>
+                  <Link
+                    href={href}
+                    prefetch={false}
+                    onClick={() => setMobileMenuOpen(false)}
+                    aria-current={href === "/kasir" ? "page" : undefined}
+                    className={`flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium transition ${href === "/kasir" ? "bg-blue-50 text-blue-700" : "text-slate-700 hover:bg-slate-100"}`}
+                  >
+                    <Icon size={18} aria-hidden="true" />
+                    <span>{label}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </nav>
+          <div className="border-t border-slate-200 p-3">
+            {logoutError && <p role="alert" className="mb-2 px-3 text-xs text-rose-600">{logoutError}</p>}
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              disabled={loggingOut}
+              className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-60"
+            >
+              <LogOut size={18} aria-hidden="true" />
+              <span>{loggingOut ? "Keluar…" : "Keluar"}</span>
+            </button>
+          </div>
+        </aside>
+      </div>
 
       {/* Full-width order-type picker on mobile so every option stays readable and easy to tap. */}
       <section className="lg:hidden bg-white border-b border-slate-200 px-3 py-3 space-y-2">
