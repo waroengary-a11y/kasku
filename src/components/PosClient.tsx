@@ -628,8 +628,8 @@ export function PosClient({
             </div>
           </div>
 
-          {/* Grid Menu Kartu */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 sm:gap-3">
+          {/* Mobile uses compact list rows; desktop keeps product cards. */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 md:grid-cols-4 gap-2 sm:gap-3">
             {filteredProducts.map((p) => {
               const inCartQty = cart.filter((it) => it.product.id === p.id).reduce((s, it) => s + it.qty, 0);
               const inCart = inCartQty > 0;
@@ -638,11 +638,11 @@ export function PosClient({
                 <div
                   key={p.id}
                   onClick={() => addToCart(p)}
-                  className={`bg-white rounded-2xl border p-3.5 shadow-xs flex flex-col justify-between cursor-pointer transition active:scale-[0.98] select-none hover:border-blue-300 relative ${
+                  className={`bg-white rounded-xl sm:rounded-2xl border p-2.5 sm:p-3.5 shadow-xs flex flex-row sm:flex-col sm:justify-between items-center sm:items-stretch gap-3 sm:gap-0 cursor-pointer transition active:scale-[0.98] select-none hover:border-blue-300 relative ${
                     inCart ? "border-blue-500 ring-2 ring-blue-500/20" : "border-slate-200"
                   }`}
                 >
-                  <div className="mb-3 aspect-[4/3] overflow-hidden rounded-xl bg-slate-100">
+                  <div className="h-16 w-16 sm:h-auto sm:w-auto sm:mb-3 sm:aspect-[4/3] shrink-0 overflow-hidden rounded-lg sm:rounded-xl bg-slate-100">
                     {p.imageKey ? (
                       // The private R2 object is streamed through an authenticated same-origin route.
                       // eslint-disable-next-line @next/next/no-img-element
@@ -652,16 +652,31 @@ export function PosClient({
                     )}
                   </div>
                   {inCart && (
-                    <span className="absolute -top-2 -right-2 bg-blue-600 text-white text-xs font-bold w-6 h-6 rounded-full flex items-center justify-center shadow-md">
+                    <span className="absolute -top-1 left-1 sm:-top-2 sm:right-1 sm:left-auto bg-blue-600 text-white text-xs font-bold w-6 h-6 rounded-full flex items-center justify-center shadow-md">
                       {inCartQty}
                     </span>
                   )}
                   {priceInfo.hasPromoStrike && (
-                    <span className="absolute top-2 right-2 bg-rose-50 text-rose-700 text-[10px] font-extrabold px-1.5 py-0.5 rounded-md border border-rose-200">
+                    <span className="absolute top-1 right-1 sm:top-2 sm:right-2 bg-rose-50 text-rose-700 text-[10px] font-extrabold px-1.5 py-0.5 rounded-md border border-rose-200">
                       PROMO
                     </span>
                   )}
-                  <div>
+                  <div className="flex min-w-0 flex-1 items-center justify-between gap-2 sm:hidden">
+                    <div className="min-w-0">
+                      <span className="block truncate text-[10px] font-semibold text-slate-400">{p.categoryName}</span>
+                      <h3 className="mt-0.5 line-clamp-2 text-sm font-bold leading-tight text-slate-900">{p.name}</h3>
+                      <span className="mt-1 block text-sm font-extrabold text-blue-600">{fmtIDR(priceInfo.price)}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(event) => { event.stopPropagation(); addToCart(p); }}
+                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 active:bg-blue-100"
+                      aria-label={`Tambah ${p.name}`}
+                    >
+                      <Plus className="h-5 w-5" />
+                    </button>
+                  </div>
+                  <div className="hidden sm:block">
                     <span className="text-[10px] font-semibold text-slate-400 block truncate">
                       {p.categoryName}
                     </span>
@@ -669,7 +684,7 @@ export function PosClient({
                       {p.name}
                     </h3>
                   </div>
-                  <div className="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between">
+                  <div className="hidden sm:flex mt-3 pt-2 border-t border-slate-100 items-center justify-between">
                     <div>
                       <span className="font-extrabold text-blue-600 text-sm block">
                         {fmtIDR(priceInfo.price)}
