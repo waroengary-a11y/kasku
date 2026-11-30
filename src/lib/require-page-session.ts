@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { readSessionCookie } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { hasPagePermission, type PagePermission } from "@/lib/permissions";
+import { getFirstAllowedPage, hasPagePermission, type PagePermission } from "@/lib/permissions";
 
 export async function requirePageSession(permission?: PagePermission) {
   const session = await readSessionCookie();
@@ -21,7 +21,7 @@ export async function requirePageSession(permission?: PagePermission) {
 
   const isOwner = membership.role?.name === "Owner";
   if (permission && !isOwner && !hasPagePermission(membership.role?.permissions, permission)) {
-    redirect("/");
+    redirect(getFirstAllowedPage(membership.role?.permissions));
   }
   return { session, company, isOwner, permissions: membership.role?.permissions || "{}" };
 }

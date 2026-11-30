@@ -54,5 +54,33 @@ export function hasPagePermission(value: string | null | undefined, permission: 
   const parsed = parsePermissionMap(value);
   // Existing employee roles with an empty permissions object retain their prior access.
   if (Object.keys(parsed).length === 0) return true;
-  return parsed[permission] === true || permission === "dashboard";
+  return parsed[permission] === true;
+}
+
+export function getFirstAllowedPage(value: string | null | undefined) {
+  const parsed = parsePermissionMap(value);
+  if (Object.keys(parsed).length === 0 || parsed.dashboard) return "/";
+  const paths: Partial<Record<PagePermission, string>> = {
+    pos: "/kasir",
+    sales: "/penjualan",
+    purchases: "/pembelian",
+    expenses: "/biaya",
+    products: "/produk",
+    inventory: "/inventori",
+    recipes: "/resep",
+    conversions: "/konversi",
+    contacts: "/kontak",
+    cashBank: "/kas-bank",
+    accounts: "/akun",
+    journals: "/jurnal",
+    reports: "/laporan",
+    settings: "/pengaturan",
+    paymentMapping: "/pengaturan/pemetaan-pembayaran",
+    channelSettings: "/pengaturan/promo",
+    companies: "/perusahaan",
+  };
+  for (const { key } of EMPLOYEE_PAGE_PERMISSIONS) {
+    if (parsed[key] && paths[key]) return paths[key]!;
+  }
+  return "/login";
 }

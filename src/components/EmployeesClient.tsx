@@ -28,7 +28,7 @@ export function EmployeesClient({ initialEmployees }: { initialEmployees: Employ
     setError("");
     setNotice("");
     setSelectedEmployeeId(employee.membershipId);
-    setSelectedPermissions({ ...DEFAULT_EMPLOYEE_PERMISSIONS, ...employee.permissions, dashboard: true });
+    setSelectedPermissions({ ...DEFAULT_EMPLOYEE_PERMISSIONS, ...employee.permissions });
   }
 
   async function savePermissions() {
@@ -146,7 +146,7 @@ export function EmployeesClient({ initialEmployees }: { initialEmployees: Employ
           <LockKeyhole size={18} className="mt-0.5 shrink-0" />
           <p>Kata sandi disimpan dalam bentuk hash, tidak dapat dilihat kembali setelah akun dibuat. Berikan kata sandi awal kepada karyawan secara pribadi.</p>
         </div>
-        <p className="mt-3 text-xs text-slate-500">Akses karyawan dapat diatur satu per satu dari daftar akun. Beranda selalu tersedia agar karyawan memiliki halaman awal.</p>
+        <p className="mt-3 text-xs text-slate-500">Akses setiap karyawan dapat diatur dari daftar akun. Beranda boleh dimatikan, tetapi minimal satu halaman harus diizinkan. Jika Beranda dimatikan, karyawan diarahkan ke halaman pertama yang diizinkan saat login.</p>
       </section>
 
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -184,8 +184,8 @@ export function EmployeesClient({ initialEmployees }: { initialEmployees: Employ
           </div>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {EMPLOYEE_PAGE_PERMISSIONS.map(({ key, label }) => <label key={key} className="flex items-center gap-3 rounded-xl border border-slate-200 px-3 py-2.5 text-sm text-slate-700">
-              <input type="checkbox" checked={key === "dashboard" || selectedPermissions[key]} disabled={key === "dashboard"} onChange={(event) => setSelectedPermissions((current) => ({ ...current, [key]: event.target.checked }))} className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
-              {label}{key === "dashboard" && <span className="ml-auto text-xs text-slate-400">Wajib</span>}
+              <input type="checkbox" checked={selectedPermissions[key]} onChange={(event) => setSelectedPermissions((current) => ({ ...current, [key]: event.target.checked }))} className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+              {label}
             </label>)}
           </div>
           <div className="mt-5 flex justify-end"><button type="button" onClick={() => void savePermissions()} disabled={busy} className="rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60">{busy ? "Menyimpan…" : "Simpan akses"}</button></div>

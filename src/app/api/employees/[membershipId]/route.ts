@@ -32,8 +32,8 @@ export async function PATCH(req: Request, context: RouteContext<"/api/employees/
     }
     const permissions: Record<string, unknown> = body.permissions;
     const valid = EMPLOYEE_PAGE_PERMISSIONS.every(({ key }) => typeof permissions[key] === "boolean");
-    if (!valid || permissions.dashboard !== true) {
-      return NextResponse.json({ error: "Setiap akses harus dipilih dan akses Beranda wajib aktif." }, { status: 400 });
+    if (!valid || !EMPLOYEE_PAGE_PERMISSIONS.some(({ key }) => permissions[key] === true)) {
+      return NextResponse.json({ error: "Pilih minimal satu halaman yang boleh diakses." }, { status: 400 });
     }
     const roleName = employee.role.name.startsWith("Karyawan:")
       ? employee.role.name
