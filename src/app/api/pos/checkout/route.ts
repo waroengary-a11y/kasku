@@ -15,6 +15,8 @@ interface PosItemInput {
   variantsLabel?: string;
 }
 
+const POS_PAYMENT_METHODS = ["Tunai", "QRIS", "Transfer Bank", "Kartu Debit"] as const;
+
 export async function POST(req: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -34,7 +36,7 @@ export async function POST(req: Request) {
     const {
       contactId,
       items,
-      cashAccountId,
+      cashAccountId: requestedCashAccountId,
       paymentMethod = "Tunai",
       channelId = "offline",
       channel = "Offline / Dine In",
@@ -47,7 +49,7 @@ export async function POST(req: Request) {
     } = body as {
       contactId?: string;
       items: PosItemInput[];
-      cashAccountId: string;
+      cashAccountId?: string;
       paymentMethod?: string;
       channelId?: string;
       channel?: string;
@@ -70,23 +72,10 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Pilih minimal 1 produk." }, { status: 400 });
     }
 
-    // Untuk channel online, cashAccountId tidak wajib (akan dicatat sebagai Piutang Platform)
+    // Untuk channel online, akun penerimaan berasal dari pemetaan Piutang Platform.
     const isOnlineChannelEarly = channelId !== "offline";
+    let cashAccountId = requestedCashAccountId || "";
     let cashAccountName: string | null = null;
-    if (!cashAccountId && !isOnlineChannelEarly) {
-      return NextResponse.json({ error: "Pilih akun penerimaan kas/bank." }, { status: 400 });
-    }
-    if (!isOnlineChannelEarly) {
-      const cashAccount = await prisma.account.findFirst({
-        where: { id: cashAccountId, companyId: session.companyId, isCashBank: true },
-        select: { id: true, name: true },
-      });
-      if (!cashAccount) {
-        return NextResponse.json({ error: "Akun Kas/Bank tidak valid untuk perusahaan ini." }, { status: 400 });
-      }
-      cashAccountName = cashAccount.name;
-    }
-
     const activeShift = await prisma.cashierShift.findUnique({ where: { registerLockKey: session.companyId } });
     if (!activeShift || activeShift.status !== "OPEN") {
       return NextResponse.json({ error: "Buka shift kasir terlebih dahulu sebelum menyimpan transaksi." }, { status: 409 });
@@ -94,8 +83,26 @@ export async function POST(req: Request) {
     if (activeShift.cashierId !== session.userId) {
       return NextResponse.json({ error: `Kasir POS sedang digunakan oleh ${activeShift.cashierName}. Transaksi hanya dapat dibuat oleh kasir yang membuka shift.` }, { status: 409 });
     }
-    if (!isOnlineChannelEarly && paymentMethod === "Tunai" && cashAccountId !== activeShift.cashAccountId) {
-      return NextResponse.json({ error: `Pembayaran tunai shift ini harus masuk ke ${activeShift.cashAccountName}.` }, { status: 400 });
+
+    const channelSettings = await getChannelSettings(session.companyId);
+    if (!isOnlineChannelEarly) {
+      if (!POS_PAYMENT_METHODS.includes(paymentMethod as (typeof POS_PAYMENT_METHODS)[number])) {
+        return NextResponse.json({ error: "Metode pembayaran POS tidak valid." }, { status: 400 });
+      }
+      cashAccountId = paymentMethod === "Tunai"
+        ? activeShift.cashAccountId
+        : channelSettings.paymentAccountMappings?.[paymentMethod] || "";
+      if (!cashAccountId) {
+        return NextResponse.json({ error: `Akun untuk ${paymentMethod} belum dipetakan. Minta owner mengaturnya di Pemetaan Pembayaran POS.` }, { status: 400 });
+      }
+      const cashAccount = await prisma.account.findFirst({
+        where: { id: cashAccountId, companyId: session.companyId, isCashBank: true },
+        select: { id: true, name: true },
+      });
+      if (!cashAccount) {
+        return NextResponse.json({ error: "Akun penerimaan pembayaran tidak valid. Periksa pemetaan pembayaran POS." }, { status: 400 });
+      }
+      cashAccountName = cashAccount.name;
     }
 
     const leaseId = crypto.randomUUID();
@@ -159,15 +166,12 @@ export async function POST(req: Request) {
     }
 
     // 2. Ambil semua mapping akun yang dibutuhkan sekaligus
-    const [channelSettings, mappings] = await Promise.all([
-      getChannelSettings(session.companyId),
-      prisma.accountMapping.findMany({
-        where: {
-          companyId: session.companyId,
-          mappingKey: { in: ["default_sales", "default_cogs", "default_ar", "platform_receivable"] },
-        },
-      }),
-    ]);
+    const mappings = await prisma.accountMapping.findMany({
+      where: {
+        companyId: session.companyId,
+        mappingKey: { in: ["default_sales", "default_cogs", "default_ar", "platform_receivable"] },
+      },
+    });
 
     const getMapping = (key: string) => mappings.find((m: { mappingKey: string; accountId: string }) => m.mappingKey === key)?.accountId;
     const salesAccountId = getMapping("default_sales");

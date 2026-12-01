@@ -48,8 +48,8 @@ export function PaymentMappingClient({
       </div>
 
       <section className="rounded-2xl border border-slate-200 bg-white p-4 md:p-6">
-        <div className="mb-5 rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800">
-          Saat metode dipilih di POS, akun yang dipetakan akan terpilih otomatis. Kasir masih dapat menggantinya untuk transaksi tertentu.
+        <div className="mb-5 rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm leading-6 text-blue-900">
+          POS menentukan akun penerimaan secara otomatis. Tunai memakai akun laci saat shift dibuka; QRIS, transfer bank, dan kartu debit mengikuti pemetaan di bawah. Kasir tidak perlu memilih akun pada setiap transaksi.
         </div>
 
         {accounts.length === 0 ? (
@@ -58,7 +58,7 @@ export function PaymentMappingClient({
           <div className="space-y-4">
             {METHODS.map((method) => (
               <label key={method} className="grid gap-2 border-b border-slate-100 pb-4 sm:grid-cols-[minmax(150px,1fr)_2fr] sm:items-center">
-                <span className="font-semibold text-slate-700">{method}</span>
+                <span className="font-semibold text-slate-700">{method === "Tunai" ? "Akun awal shift · Tunai" : method}</span>
                 <select
                   value={mappings[method] ?? ""}
                   onChange={(event) => setMappings((current) => ({ ...current, [method]: event.target.value }))}

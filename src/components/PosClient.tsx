@@ -654,6 +654,10 @@ export function PosClient({
   }, [cart, autoBillDiscount, extraDiscountTotal, activeChannelCfg]);
 
   const change = Math.max(0, (tendered || 0) - grandTotal);
+  const selectedPaymentAccountId = paymentMethod === "Tunai"
+    ? activeShift?.cashAccountId
+    : paymentAccountMappings[paymentMethod];
+  const selectedPaymentAccount = cashAccounts.find((account) => account.id === selectedPaymentAccountId);
 
   // Preset Uang Pas & Uang Pecahan Cepat
   const quickCashOptions = useMemo(() => {
@@ -674,13 +678,22 @@ export function PosClient({
 
     try {
       const effectivePaymentMethod = channel !== "offline" ? CHANNEL_META[channel].name : paymentMethod;
+      const checkoutAccountId = channel === "offline"
+        ? selectedPaymentAccountId
+        : selectedCashId || cashAccounts[0]?.id;
+      if (channel === "offline" && !selectedPaymentAccount) {
+        const message = paymentMethod === "Tunai"
+          ? "Akun kas shift belum tersedia. Buka shift dengan akun kas yang sesuai."
+          : `Metode ${paymentMethod} belum dipetakan. Minta owner mengaturnya di Pemetaan Pembayaran POS.`;
+        setError(message);
+        setLoading(false);
+        return;
+      }
       const res = await fetch("/api/pos/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          cashAccountId: channel === "offline" && paymentMethod === "Tunai"
-            ? activeShift?.cashAccountId
-            : selectedCashId || cashAccounts[0]?.id,
+          cashAccountId: checkoutAccountId,
           paymentMethod: effectivePaymentMethod,
           tenderedAmount: channel === "offline" && paymentMethod === "Tunai" ? (tendered || netTotalToReceive) : netTotalToReceive,
           channelId: channel,
@@ -1192,37 +1205,46 @@ export function PosClient({
         </div>
 
         {/* Kolom Kanan: Panel Keranjang & Pembayaran Kasir */}
-        <div className={`${mobileCartOpen ? "translate-y-0" : "translate-y-full lg:translate-y-0"} fixed lg:static inset-x-0 bottom-0 lg:inset-auto w-full lg:w-[420px] h-[min(88vh,760px)] lg:h-full lg:min-h-0 bg-white border-t lg:border-t-0 lg:border-l border-slate-200 rounded-t-[2rem] lg:rounded-none flex flex-col shadow-2xl lg:shadow-lg z-[60] lg:z-40 transition-transform duration-300`}>
-          <div className="p-3.5 border-b border-slate-100 flex items-center justify-between shrink-0">
-            <div className="flex items-center gap-2">
-              <ShoppingCart className="w-5 h-5 text-blue-600" />
-              <h2 className="font-bold text-slate-900 text-base">Pesanan ({CHANNEL_META[channel].badge})</h2>
-              <span className="bg-slate-100 text-slate-700 text-xs px-2 py-0.5 rounded-full font-semibold">
-                {cart.reduce((s, it) => s + it.qty, 0)} item
-              </span>
+        <div className={`${mobileCartOpen ? "translate-y-0" : "translate-y-full lg:translate-y-0"} fixed lg:static inset-x-0 bottom-0 lg:inset-auto w-full lg:w-[420px] h-[min(92vh,860px)] lg:h-full lg:min-h-0 bg-white border-t lg:border-t-0 lg:border-l border-slate-200 rounded-t-[1.75rem] lg:rounded-none flex flex-col shadow-2xl lg:shadow-lg z-[60] lg:z-40 transition-transform duration-300`}>
+          <div className="shrink-0 border-b border-slate-200 bg-white lg:p-3.5">
+            <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-slate-200 lg:hidden" />
+            <div className="flex items-center justify-between gap-3 px-4 py-3 lg:p-0">
+              <div className="flex min-w-0 items-center gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
+                  <ShoppingCart className="h-5 w-5" />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="truncate text-base font-bold text-slate-900">Pesanan</h2>
+                  <p className="truncate text-xs text-slate-500">
+                    {CHANNEL_META[channel].badge} · {cart.reduce((sum, item) => sum + item.qty, 0)} item
+                  </p>
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                {cart.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={resetOrder}
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold text-rose-600 hover:bg-rose-50"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Reset
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setMobileCartOpen(false)}
+                  className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-800 lg:hidden"
+                  aria-label="Tutup keranjang"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
             </div>
-            {cart.length > 0 && (
-              <button
-                type="button"
-                onClick={resetOrder}
-                className="text-xs text-rose-500 hover:underline font-semibold flex items-center gap-1"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                Reset
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setMobileCartOpen(false)}
-              className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-              aria-label="Tutup keranjang"
-            >
-              <X className="w-5 h-5" />
-            </button>
           </div>
 
           {/* List Item Keranjang */}
-          <div className="flex-1 min-h-[120px] p-3.5 overflow-y-auto space-y-2.5 max-h-[31vh] lg:max-h-none">
+          <div className="min-h-[120px] flex-1 space-y-3 overflow-y-auto overscroll-contain p-4">
             {cart.map((it) => {
               const currentPrice = it.customPrice ?? getProductPrice(it.product);
               const lineRaw = currentPrice * it.qty;
@@ -1232,11 +1254,11 @@ export function PosClient({
               return (
                 <div
                   key={it.cartKey}
-                  className="p-3 rounded-2xl bg-slate-50 border border-slate-100 space-y-2"
+                  className="space-y-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0 flex-1">
-                      <div className="font-bold text-slate-900 text-sm truncate">
+                  <div className="truncate text-sm font-semibold text-slate-900">
                         {it.product.name}
                       </div>
                       {it.variantsLabel && (
@@ -1256,39 +1278,42 @@ export function PosClient({
                     <button
                       type="button"
                       onClick={() => removeItem(it.cartKey)}
-                      className="p-1 text-slate-300 hover:text-rose-500"
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
                       title="Hapus"
+                      aria-label={`Hapus ${it.product.name}`}
                     >
-                      <Trash2 className="w-4 h-4" />
+                      <Trash2 className="h-4 w-4" />
                     </button>
                   </div>
 
                   {/* Kontrol Qty, Diskon Item (%), dan Total Line */}
-                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100">
-                    <div className="flex items-center border border-slate-200 bg-white rounded-lg">
+                  <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                    <div className="inline-flex shrink-0 items-center rounded-xl border border-slate-200 bg-white">
                       <button
                         type="button"
                         onClick={() => updateQty(it.cartKey, -1)}
-                        className="p-1.5 text-slate-500 hover:text-slate-800"
+                        className="flex h-9 w-9 items-center justify-center rounded-l-xl text-slate-500 hover:bg-slate-50 hover:text-slate-800"
+                        aria-label={`Kurangi ${it.product.name}`}
                       >
-                        <Minus className="w-3 h-3" />
+                        <Minus className="h-3.5 w-3.5" />
                       </button>
-                      <span className="w-7 text-center font-bold text-xs text-slate-800">
+                      <span className="w-8 text-center text-sm font-semibold text-slate-800">
                         {it.qty}
                       </span>
                       <button
                         type="button"
                         onClick={() => updateQty(it.cartKey, 1)}
-                        className="p-1.5 text-slate-500 hover:text-slate-800"
+                        className="flex h-9 w-9 items-center justify-center rounded-r-xl text-slate-500 hover:bg-slate-50 hover:text-slate-800"
+                        aria-label={`Tambah ${it.product.name}`}
                       >
-                        <Plus className="w-3 h-3" />
+                        <Plus className="h-3.5 w-3.5" />
                       </button>
                     </div>
 
                     {/* Diskon Item (Rp / pcs) */}
                     <div className="flex items-center gap-1">
                       <div className="relative">
-                        <span className="text-[10px] font-bold text-slate-400 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none">
+                        <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-slate-400">
                           Rp
                         </span>
                         <input
@@ -1299,12 +1324,13 @@ export function PosClient({
                           onChange={(e) => updateItemDiscount(it.cartKey, Number(e.target.value))}
                           placeholder="0"
                           title="Diskon nominal per pcs (Rp)"
-                          className="w-24 pl-7 pr-2 py-1 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-right"
+                          aria-label={`Diskon per ${it.product.unit} untuk ${it.product.name}`}
+                          className="min-h-9 w-24 rounded-xl border border-slate-200 bg-white py-1 pl-7 pr-2 text-right text-xs font-semibold text-slate-700 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                         />
                       </div>
                     </div>
 
-                    <div className="text-right">
+                    <div className="min-w-0 text-right">
                       {it.discountRp > 0 && (
                         <span className="text-[10px] text-slate-400 line-through block">
                           {fmtIDR(lineRaw)}
@@ -1327,68 +1353,50 @@ export function PosClient({
           </div>
 
           {/* Form Pembayaran & Checkout */}
-          <div className="shrink-0 p-3.5 border-t border-slate-100 bg-slate-50/50 space-y-2.5">
+          <div className="shrink-0 space-y-3 border-t border-slate-200 bg-white px-4 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))]">
             {error && (
-              <div className="p-2.5 rounded-xl bg-rose-50 text-rose-700 text-xs font-semibold">
+              <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm font-medium text-rose-700">
                 {error}
               </div>
             )}
 
-            {/* Metode Pembayaran & Akun Kas (hanya untuk Offline / Dine In) */}
+            {/* Pilih metode saja; akun penerimaan ditentukan otomatis dari shift/pemetaan. */}
             {channel === "offline" ? (
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                    Metode Bayar
-                  </label>
-                  <select
-                    value={paymentMethod}
-                    onChange={(e) => {
-                      const method = e.target.value;
-                      setPaymentMethod(method);
-                      const mappedAccountId = paymentAccountMappings[method];
-                      setSelectedCashId(
-                        method === "Tunai" && activeShift?.cashAccountId
-                          ? activeShift.cashAccountId
-                          : mappedAccountId && cashAccounts.some((account) => account.id === mappedAccountId)
-                          ? mappedAccountId
-                          : defaultCashId
-                      );
-                    }}
-                    className="w-full px-2.5 py-2 bg-white border border-slate-300 rounded-xl font-medium"
-                  >
-                    <option value="Tunai">Tunai / Cash</option>
-                    <option value="QRIS">QRIS</option>
-                    <option value="Transfer Bank">Transfer Bank</option>
-                    <option value="Kartu Debit">Kartu Debit</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                    Masuk ke Kas/Bank
-                  </label>
-                  <select
-                    value={selectedCashId}
-                    onChange={(e) => setSelectedCashId(e.target.value)}
-                    disabled={paymentMethod === "Tunai" && Boolean(activeShift?.cashAccountId)}
-                    className="w-full px-2.5 py-2 bg-white border border-slate-300 rounded-xl font-medium"
-                  >
-                    {cashAccounts.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              <div className="space-y-1.5">
+                <label htmlFor="pos-payment-method" className="block text-xs font-semibold text-slate-700">
+                  Metode pembayaran
+                </label>
+                <select
+                  id="pos-payment-method"
+                  value={paymentMethod}
+                  onChange={(event) => setPaymentMethod(event.target.value)}
+                  className="min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-semibold text-slate-800 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                >
+                  <option value="Tunai">Tunai / Cash</option>
+                  <option value="QRIS">QRIS</option>
+                  <option value="Transfer Bank">Transfer Bank</option>
+                  <option value="Kartu Debit">Kartu Debit</option>
+                </select>
+                <p className="text-[11px] leading-4 text-slate-500">
+                  {paymentMethod === "Tunai"
+                    ? "Pembayaran tunai mengikuti shift kasir yang aktif."
+                    : "Akun penerimaan ditentukan otomatis dari pemetaan pembayaran."}
+                </p>
+                {cart.length > 0 && !selectedPaymentAccount && (
+                  <p role="alert" className="rounded-lg bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
+                    {paymentMethod === "Tunai"
+                      ? "Akun kas shift belum tersedia. Buka shift dengan akun kas yang sesuai."
+                      : `Metode ${paymentMethod} belum dipetakan. Minta owner mengaturnya di Pemetaan Pembayaran POS.`}
+                  </p>
+                )}
               </div>
             ) : (
-              <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-blue-50/70 border border-blue-200 text-xs text-blue-800">
-                <span className="font-semibold flex items-center gap-2">
-                  <ChannelLogo channelId={channel} size={16} />
-                  Pembayaran via {CHANNEL_META[channel].name}
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-blue-100 bg-blue-50 px-3.5 py-3 text-sm text-blue-900">
+                <span className="flex min-w-0 items-center gap-2 font-semibold">
+                  <ChannelLogo channelId={channel} size={18} />
+                  <span className="truncate">Pembayaran {CHANNEL_META[channel].name}</span>
                 </span>
-                <span className="text-[11px] font-bold">Otomatis</span>
+                <span className="shrink-0 rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-blue-700">Otomatis</span>
               </div>
             )}
 
@@ -1403,10 +1411,10 @@ export function PosClient({
             {/* Diskon Tambahan / Voucher Kasir & Diskon Ongkir */}
             {cart.length > 0 && (
               <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2 p-2 bg-white rounded-xl border border-slate-200 text-xs">
-                  <div className="flex items-center gap-1.5 text-slate-600 font-semibold">
-                    <Tag className="w-3.5 h-3.5 text-blue-600" />
-                    <span>Potongan / Diskon (Rp)</span>
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5">
+                  <div className="flex min-w-0 items-center gap-2 text-sm font-medium text-slate-700">
+                    <Tag className="h-4 w-4 shrink-0 text-blue-600" />
+                    <span>Diskon tambahan</span>
                   </div>
                   <input
                     type="number"
@@ -1414,15 +1422,16 @@ export function PosClient({
                     value={extraDiscountTotal || ""}
                     onChange={(e) => setExtraDiscountTotal(Number(e.target.value))}
                     placeholder="0"
-                    className="w-28 px-2 py-1 border border-slate-300 rounded-lg font-bold text-right text-xs"
+                    aria-label="Diskon tambahan dalam rupiah"
+                    className="min-h-10 w-32 rounded-lg border border-slate-300 bg-white px-3 text-right text-sm font-semibold outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                   />
                 </div>
 
                 {channel !== "offline" && (
-                  <div className="flex items-center justify-between gap-2 p-2 bg-white rounded-xl border border-slate-200 text-xs">
-                    <div className="flex items-center gap-1.5 text-slate-600 font-semibold">
-                      <Tag className="w-3.5 h-3.5 text-amber-600" />
-                      <span>Diskon / Subsidi Ongkir (Rp)</span>
+                  <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5">
+                    <div className="flex min-w-0 items-center gap-2 text-sm font-medium text-slate-700">
+                      <Tag className="h-4 w-4 shrink-0 text-amber-600" />
+                      <span>Subsidi ongkir</span>
                     </div>
                     <input
                       type="number"
@@ -1430,7 +1439,8 @@ export function PosClient({
                       value={deliverySubsidy || ""}
                       onChange={(e) => setDeliverySubsidy(Number(e.target.value))}
                       placeholder="0"
-                      className="w-28 px-2 py-1 border border-slate-300 rounded-lg font-bold text-right text-xs"
+                      aria-label="Subsidi ongkir dalam rupiah"
+                      className="min-h-10 w-32 rounded-lg border border-slate-300 bg-white px-3 text-right text-sm font-semibold outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                     />
                   </div>
                 )}
@@ -1439,20 +1449,20 @@ export function PosClient({
 
             {/* Input Uang Diterima (Hanya Jika Offline & Tunai) */}
             {channel === "offline" && paymentMethod === "Tunai" && cart.length > 0 && (
-              <div className="space-y-1.5">
-                <label className="block text-[11px] font-semibold text-slate-600">
+              <div className="space-y-2">
+                <label htmlFor="pos-tendered" className="block text-xs font-semibold text-slate-700">
                   Uang Diterima
                 </label>
-                <div className="flex gap-1.5 flex-wrap">
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   {quickCashOptions.map((amt) => (
                     <button
                       key={amt}
                       type="button"
                       onClick={() => setTendered(amt)}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition ${
+                      className={`min-h-10 rounded-xl border px-2 text-xs font-semibold transition ${
                         tendered === amt
-                          ? "bg-blue-600 text-white border-blue-600"
-                          : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                          ? "border-blue-600 bg-blue-600 text-white"
+                          : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
                       }`}
                     >
                       {amt === grandTotal ? "Uang Pas" : fmtIDR(amt)}
@@ -1460,19 +1470,23 @@ export function PosClient({
                   ))}
                 </div>
                 <input
+                  id="pos-tendered"
                   type="number"
+                  min={grandTotal}
+                  step="1000"
+                  inputMode="numeric"
                   value={tendered || ""}
                   onChange={(e) => setTendered(Number(e.target.value))}
-                  placeholder={`Min. ${grandTotal}`}
-                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-bold text-right"
+                  placeholder={`Minimal ${fmtIDR(grandTotal)}`}
+                  className="min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-right text-base font-semibold text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                 />
               </div>
             )}
 
             {/* Total Ringkasan */}
-            <div className="space-y-1 pt-2 border-t border-slate-200">
+            <div className="space-y-2 rounded-2xl bg-slate-50 px-4 py-3">
               {totalDiscountAmount > 0 && (
-                <div className="flex justify-between items-center text-xs font-semibold text-rose-600">
+                <div className="flex items-center justify-between text-xs font-medium text-rose-600">
                   <span>Total Potongan</span>
                   <span>- {fmtIDR(totalDiscountAmount)}</span>
                 </div>
@@ -1509,12 +1523,12 @@ export function PosClient({
                   )}
                 </div>
               )}
-              <div className="flex justify-between items-center text-sm font-bold text-slate-900">
-                <span>{channel !== "offline" ? "Penerimaan Bersih (Net)" : "Total Tagihan"}</span>
-                <span className="text-xl text-blue-600 font-extrabold">{fmtIDR(netTotalToReceive)}</span>
+              <div className="flex items-end justify-between gap-3">
+                <span className="text-sm font-semibold text-slate-700">{channel !== "offline" ? "Penerimaan bersih" : "Total pembayaran"}</span>
+                <span className="text-2xl font-extrabold tracking-tight text-blue-700">{fmtIDR(netTotalToReceive)}</span>
               </div>
               {channel === "offline" && paymentMethod === "Tunai" && tendered > netTotalToReceive && (
-                <div className="flex justify-between items-center text-xs font-semibold text-emerald-600">
+                <div className="flex items-center justify-between border-t border-slate-200 pt-2 text-sm font-semibold text-emerald-700">
                   <span>Kembalian</span>
                   <span>{fmtIDR(Math.max(0, (tendered || 0) - netTotalToReceive))}</span>
                 </div>
@@ -1524,11 +1538,11 @@ export function PosClient({
             {/* Tombol Selesaikan Transaksi */}
             <button
               type="button"
-              disabled={loading || cart.length === 0 || (channel === "offline" && paymentMethod === "Tunai" && tendered > 0 && tendered < netTotalToReceive)}
+              disabled={loading || cart.length === 0 || (channel === "offline" && !selectedPaymentAccount) || (channel === "offline" && paymentMethod === "Tunai" && tendered > 0 && tendered < netTotalToReceive)}
               onClick={handleCheckout}
-              className="w-full py-3.5 px-4 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow-md active:scale-[0.99] transition disabled:opacity-50 flex items-center justify-center gap-2"
+              className="flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-blue-600 px-4 py-3.5 text-sm font-bold text-white shadow-lg shadow-blue-600/20 transition hover:bg-blue-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none"
             >
-              {loading ? "Memproses..." : `Simpan Transaksi (${fmtIDR(netTotalToReceive)})`}
+              {loading ? "Memproses pembayaran…" : `Bayar & Simpan · ${fmtIDR(netTotalToReceive)}`}
             </button>
           </div>
         </div>
