@@ -36,8 +36,8 @@ interface MenuItem {
 }
 
 const menuItems: MenuItem[] = [
-  { label: "Kasir POS", shortLabel: "Kasir", href: "/kasir", permission: "pos", Icon: Wallet },
   { label: "Beranda", shortLabel: "Beranda", href: "/", permission: "dashboard", Icon: Home },
+  { label: "Kasir POS", shortLabel: "Kasir", href: "/kasir", permission: "pos", Icon: Wallet },
   { label: "Penjualan", shortLabel: "Jual", href: "/penjualan", permission: "sales", Icon: ShoppingBag },
   { label: "Pembelian", shortLabel: "Beli", href: "/pembelian", permission: "purchases", Icon: ShoppingCart },
   { label: "Kehadiran", shortLabel: "Hadir", href: "/kehadiran", permission: "attendance", Icon: UserCheck },
