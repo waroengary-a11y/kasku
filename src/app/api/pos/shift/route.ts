@@ -4,6 +4,17 @@ import { prisma } from "@/lib/prisma";
 import { hasPagePermission } from "@/lib/permissions";
 import { getShiftCashSummary, serializeShiftAmounts } from "@/lib/pos-shift";
 
+const MAX_SHIFT_CASH = 1_000_000_000_000;
+
+function parseShiftCash(value: unknown): number | null {
+  if (typeof value !== "number" && typeof value !== "string") return null;
+  if (typeof value === "string" && value.trim() === "") return null;
+
+  const amount = Number(value);
+  if (!Number.isFinite(amount) || amount < 0 || amount > MAX_SHIFT_CASH) return null;
+  return amount;
+}
+
 async function getCashierAccess() {
   const session = await getSession();
   if (!session) return { response: NextResponse.json({ error: "Sesi tidak valid." }, { status: 401 }) };
@@ -65,10 +76,16 @@ export async function POST(req: Request) {
   const { session, isOwner } = access;
 
   try {
-    const body = await req.json() as { action?: string; cashAccountId?: string; openingCash?: number; shiftId?: string; closingCash?: number };
+    const payload: unknown = await req.json();
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+      return NextResponse.json({ error: "Data shift tidak valid." }, { status: 400 });
+    }
+    const body = payload as Record<string, unknown>;
+
     if (body.action === "open") {
-      const openingCash = Number(body.openingCash);
-      if (!body.cashAccountId || body.openingCash === null || body.openingCash === undefined || body.openingCash === "" || !Number.isFinite(openingCash) || openingCash < 0 || openingCash > 1_000_000_000_000) {
+      const cashAccountId = body.cashAccountId;
+      const openingCash = parseShiftCash(body.openingCash);
+      if (typeof cashAccountId !== "string" || !cashAccountId || openingCash === null) {
         return NextResponse.json({ error: "Pilih akun kas dan masukkan modal awal yang valid." }, { status: 400 });
       }
 
@@ -82,7 +99,7 @@ export async function POST(req: Request) {
       }
 
       const cashAccount = await prisma.account.findFirst({
-        where: { id: body.cashAccountId, companyId: session.companyId, isCashBank: true },
+        where: { id: cashAccountId, companyId: session.companyId, isCashBank: true },
         select: { id: true, name: true },
       });
       if (!cashAccount) return NextResponse.json({ error: "Akun kas tunai tidak valid." }, { status: 400 });
@@ -110,13 +127,14 @@ export async function POST(req: Request) {
     }
 
     if (body.action === "close") {
-      const closingCash = Number(body.closingCash);
-      if (!body.shiftId || body.closingCash === null || body.closingCash === undefined || body.closingCash === "" || !Number.isFinite(closingCash) || closingCash < 0 || closingCash > 1_000_000_000_000) {
+      const shiftId = body.shiftId;
+      const closingCash = parseShiftCash(body.closingCash);
+      if (typeof shiftId !== "string" || !shiftId || closingCash === null) {
         return NextResponse.json({ error: "Masukkan jumlah uang tunai hasil hitung yang valid." }, { status: 400 });
       }
 
       const shift = await prisma.cashierShift.findFirst({
-        where: { id: body.shiftId, companyId: session.companyId, registerLockKey: session.companyId },
+        where: { id: shiftId, companyId: session.companyId, registerLockKey: session.companyId },
       });
       if (!shift) return NextResponse.json({ error: "Shift sudah ditutup atau tidak ditemukan." }, { status: 409 });
       if (shift.cashierId !== session.userId && !isOwner) {
