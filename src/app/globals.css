@@ -588,6 +588,12 @@ body {
   }
 }
 
+@media (max-width: 1023px) {
+  .kledo-content.employee-bottom-nav-content {
+    padding-bottom: calc(96px + env(safe-area-inset-bottom)) !important;
+  }
+}
+
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }

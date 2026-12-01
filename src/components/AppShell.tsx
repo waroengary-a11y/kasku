@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, useEffect } from "react";
 import { hasPagePermission, type PagePermission } from "@/lib/permissions";
+import { EmployeeBottomNav } from "@/components/EmployeeBottomNav";
 import {
   ArrowLeft,
   Menu,
@@ -275,6 +276,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
   return (
     <div className="kledo-app-shell">
       {/* Mobile Drawer (Matches Kledo Mobile App) */}
+      {isOwner && (
       <div
         className={`fixed inset-0 z-50 lg:hidden transition-all duration-300 ${
           mobileOpen ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"
@@ -705,6 +707,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
           </div>
         </aside>
       </div>
+      )}
 
       {/* Desktop Sidebar */}
       <aside className={`kledo-sidebar print:hidden hidden lg:flex ${collapsed ? "is-collapsed" : ""}`}>
@@ -926,14 +929,16 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
       <div className="kledo-main-column">
         {/* Mobile Header (Royal Blue Kledo Style - Matches Screenshot 1) */}
         <header className="lg:hidden bg-gradient-to-r from-blue-700 via-blue-700 to-blue-800 text-white px-4 py-3.5 flex items-center justify-between sticky top-0 z-30 shadow-xs print:hidden">
-          <button
-            type="button"
-            onClick={() => setMobileOpen(true)}
-            className="p-1 -ml-1 rounded-lg text-white hover:bg-white/10 active:scale-95 transition"
-            aria-label="Buka menu"
-          >
-            <Menu size={22} />
-          </button>
+          {isOwner ? (
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              className="p-1 -ml-1 rounded-lg text-white hover:bg-white/10 active:scale-95 transition"
+              aria-label="Buka menu"
+            >
+              <Menu size={22} />
+            </button>
+          ) : <span className="w-6" aria-hidden="true" />}
           <div className="font-bold text-white text-base tracking-tight truncate max-w-[210px] text-center">
             {pathname === "/" ? companyName : getBreadcrumbLabel(pathname)}
           </div>
@@ -1059,7 +1064,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
           </div>
         )}
 
-        <main className={`kledo-content ${pathname === "/" ? "p-0! lg:p-6!" : ""}`}>
+        <main className={`kledo-content ${!isOwner ? "employee-bottom-nav-content" : ""} ${pathname === "/" ? "p-0! lg:p-6!" : ""}`}>
           {pathname !== "/" && (
             <div className="kledo-breadcrumb hidden lg:flex print:hidden">
               <div className="flex min-w-0 items-center gap-2.5">
@@ -1091,6 +1096,13 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
           {children}
         </main>
       </div>
+
+      {!isOwner && (
+        <EmployeeBottomNav
+          permissions={pagePermissions}
+          onLogout={() => void handleLogout()}
+        />
+      )}
 
       {showNewCompany && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
