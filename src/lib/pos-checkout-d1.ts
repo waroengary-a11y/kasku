@@ -1,6 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { getNextDocNumber } from "@/lib/accounting";
-import { executeD1Batch, prepareD1Statement, type D1BatchDatabase, type D1PreparedStatement } from "@/lib/d1-batch";
+import { executeD1Batch, getNextD1DocNumber, prepareD1Statement, type D1BatchDatabase, type D1PreparedStatement } from "@/lib/d1-batch";
 import type { ChannelSettingsPayload } from "@/lib/channel-settings";
 
 interface CheckoutItem {
@@ -178,12 +177,12 @@ export async function createPosCheckoutWithD1Batch(
 
     // Reserve numbers before the atomic D1 batch. A failed batch may leave gaps,
     // but it cannot leave a partially written invoice, journal, payment, or stock move.
-    const orderNo = await getNextDocNumber(companyId, "KSR");
+    const orderNo = await getNextD1DocNumber(db, companyId, "KSR");
     const invoiceNo = input.isOnlineChannel
-      ? existingRecap ? null : await getNextDocNumber(companyId, "INV")
-      : await getNextDocNumber(companyId, "INV");
-    const paymentNo = input.isOnlineChannel ? null : await getNextDocNumber(companyId, "PAY");
-    const saleJournalNo = await getNextDocNumber(companyId, "JRN");
+      ? existingRecap ? null : await getNextD1DocNumber(db, companyId, "INV")
+      : await getNextD1DocNumber(db, companyId, "INV");
+    const paymentNo = input.isOnlineChannel ? null : await getNextD1DocNumber(db, companyId, "PAY");
+    const saleJournalNo = await getNextD1DocNumber(db, companyId, "JRN");
 
     const onlineAccountId = input.platformReceivableId || input.cashAccountId;
     const saleLines: JournalLineInput[] = input.isOnlineChannel
@@ -217,7 +216,7 @@ export async function createPosCheckoutWithD1Batch(
 
     const roundedCogs = Math.round(totalCogsAmount * 100) / 100;
     if (roundedCogs > 0 && input.cogsAccountId && input.inventoryAccountId) {
-      const cogsJournalNo = await getNextDocNumber(companyId, "JRN");
+      const cogsJournalNo = await getNextD1DocNumber(db, companyId, "JRN");
       const cogsLines: JournalLineInput[] = [
         { accountId: input.cogsAccountId, debit: roundedCogs, credit: 0, description: `HPP Penjualan Kasir ${orderNo}` },
         { accountId: input.inventoryAccountId, debit: 0, credit: roundedCogs, description: `Persediaan Keluar Kasir ${orderNo}` },

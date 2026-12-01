@@ -5,7 +5,7 @@ import { createBalancedJournal, getNextDocNumber } from "@/lib/accounting";
 import { getChannelSettings, calculateCartNetRevenue, DEFAULT_CHANNEL_SETTINGS } from "@/lib/channel-settings-server";
 import { CHANNEL_IDS, type ChannelId } from "@/lib/channel-settings";
 import { hasPagePermission, parseEmployeeSalesChannels } from "@/lib/permissions";
-import { getD1Database } from "@/lib/d1-batch";
+import { executeD1Statement, getD1Database, type D1BatchDatabase } from "@/lib/d1-batch";
 import { createPosCheckoutWithD1Batch } from "@/lib/pos-checkout-d1";
 
 interface PosItemInput {
@@ -19,12 +19,34 @@ interface PosItemInput {
 
 const POS_PAYMENT_METHODS = ["Tunai", "QRIS", "Transfer Bank", "Kartu Debit"] as const;
 
+async function createPosContact(companyId: string, name: string, d1: D1BatchDatabase | null) {
+  if (!d1) {
+    const contact = await prisma.contact.create({
+      data: { companyId, name, type: "customer" },
+      select: { id: true },
+    });
+    return contact.id;
+  }
+
+  const id = crypto.randomUUID();
+  const now = new Date().toISOString();
+  await executeD1Statement(
+    d1,
+    `INSERT INTO "Contact" ("id","companyId","type","name","isDemoData","createdAt","updatedAt") VALUES (?,?, 'customer', ?,0,?,?)`,
+    [id, companyId, name, now, now],
+    "Gagal menyiapkan kontak transaksi POS.",
+  );
+  return id;
+}
+
 export async function POST(req: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
+  let d1: D1BatchDatabase | null = null;
   let checkoutLease: { shiftId: string; leaseId: string } | null = null;
   try {
+    d1 = getD1Database();
     const membership = await prisma.companyUser.findUnique({
       where: { companyId_userId: { companyId: session.companyId, userId: session.userId } },
       select: { isActive: true, role: { select: { name: true, permissions: true } } },
@@ -109,19 +131,27 @@ export async function POST(req: Request) {
 
     const leaseId = crypto.randomUUID();
     const leaseUntil = new Date(Date.now() + 5 * 60 * 1000);
-    const leaseResult = await prisma.cashierShift.updateMany({
-      where: {
-        id: activeShift.id,
-        status: "OPEN",
-        registerLockKey: session.companyId,
-        OR: [
-          { checkoutLeaseId: null },
-          { checkoutLeaseUntil: { lte: new Date() } },
-        ],
-      },
-      data: { checkoutLeaseId: leaseId, checkoutLeaseUntil: leaseUntil },
-    });
-    if (leaseResult.count !== 1) {
+    const leaseNow = new Date();
+    const leaseAcquired = d1
+      ? (await executeD1Statement(
+          d1,
+          `UPDATE "CashierShift" SET "checkoutLeaseId"=?,"checkoutLeaseUntil"=? WHERE "id"=? AND "status"='OPEN' AND "registerLockKey"=? AND ("checkoutLeaseId" IS NULL OR "checkoutLeaseUntil"<=?)`,
+          [leaseId, leaseUntil.toISOString(), activeShift.id, session.companyId, leaseNow.toISOString()],
+          "Gagal mengunci transaksi kasir yang sedang diproses.",
+        )).meta?.changes === 1
+      : (await prisma.cashierShift.updateMany({
+          where: {
+            id: activeShift.id,
+            status: "OPEN",
+            registerLockKey: session.companyId,
+            OR: [
+              { checkoutLeaseId: null },
+              { checkoutLeaseUntil: { lte: leaseNow } },
+            ],
+          },
+          data: { checkoutLeaseId: leaseId, checkoutLeaseUntil: leaseUntil },
+        })).count === 1;
+    if (!leaseAcquired) {
       return NextResponse.json({ error: "Transaksi POS lain sedang diproses. Tunggu sampai selesai lalu coba lagi." }, { status: 409 });
     }
     checkoutLease = { shiftId: activeShift.id, leaseId };
@@ -140,11 +170,10 @@ export async function POST(req: Request) {
           },
         });
         if (!platformContact) {
-          platformContact = await prisma.contact.create({
-            data: { companyId: session.companyId, name: platformName, type: "customer" },
-          });
+          targetContactId = await createPosContact(session.companyId, platformName, d1);
+        } else {
+          targetContactId = platformContact.id;
         }
-        targetContactId = platformContact.id;
       } else {
         let defaultContact = await prisma.contact.findFirst({
           where: {
@@ -159,11 +188,10 @@ export async function POST(req: Request) {
           });
         }
         if (!defaultContact) {
-          defaultContact = await prisma.contact.create({
-            data: { companyId: session.companyId, name: "Pelanggan Umum", type: "customer" },
-          });
+          targetContactId = await createPosContact(session.companyId, "Pelanggan Umum", d1);
+        } else {
+          targetContactId = defaultContact.id;
         }
-        targetContactId = defaultContact.id;
       }
     }
 
@@ -269,7 +297,6 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Akun Piutang Usaha / Kas belum dikonfigurasi." }, { status: 400 });
     }
 
-    const d1 = getD1Database();
     const transactionResult = d1
       ? await createPosCheckoutWithD1Batch(d1, {
           companyId: session.companyId,
@@ -696,10 +723,19 @@ export async function POST(req: Request) {
     );
   } finally {
     if (checkoutLease) {
-      await prisma.cashierShift.updateMany({
-        where: { id: checkoutLease.shiftId, checkoutLeaseId: checkoutLease.leaseId },
-        data: { checkoutLeaseId: null, checkoutLeaseUntil: null },
-      }).catch((error: unknown) => console.error("POS checkout lease release failed:", error));
+      if (d1) {
+        await executeD1Statement(
+          d1,
+          `UPDATE "CashierShift" SET "checkoutLeaseId"=NULL,"checkoutLeaseUntil"=NULL WHERE "id"=? AND "checkoutLeaseId"=?`,
+          [checkoutLease.shiftId, checkoutLease.leaseId],
+          "Gagal melepas kunci checkout POS.",
+        ).catch((error: unknown) => console.error("POS checkout lease release failed:", error));
+      } else {
+        await prisma.cashierShift.updateMany({
+          where: { id: checkoutLease.shiftId, checkoutLeaseId: checkoutLease.leaseId },
+          data: { checkoutLeaseId: null, checkoutLeaseUntil: null },
+        }).catch((error: unknown) => console.error("POS checkout lease release failed:", error));
+      }
     }
   }
 }
