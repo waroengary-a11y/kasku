@@ -18,6 +18,12 @@ export interface NavigationSession {
 
 const EmployeeNavigationContext = createContext<EmployeeNavigationContextValue | null>(null);
 
+// Cache session navigasi di sessionStorage supaya bottom nav langsung muncul
+// dari cache saat pindah halaman / reload, tanpa menunggu fetch ke server.
+// Cache hanya berisi isOwner + permissions (bukan token), dan tetap divalidasi
+// ulang di background kalau sudah lebih dari 60 detik.
+const NAV_SESSION_CACHE_KEY = "kasku:nav-session";
+
 export function useEmployeeNavigation() {
   const context = useContext(EmployeeNavigationContext);
   if (!context) throw new Error("EmployeeNavigationProvider belum dipasang di layout.");
@@ -33,15 +39,28 @@ export function EmployeeNavigationProvider({ children }: { children: React.React
   const [loggingOut, setLoggingOut] = useState(false);
   const logoutHandlerRef = useRef<(() => void | Promise<void>) | null>(null);
   const sessionRequestRef = useRef(0);
+  const isFetchingRef = useRef(false);
+  const lastFetchedAtRef = useRef(0);
 
-  const refreshNavigationSession = useCallback(async () => {
+  const refreshNavigationSession = useCallback(async (force = false) => {
+    if (isFetchingRef.current) return;
+    // Jangan fetch ulang kalau session sudah ada dan baru saja di-fetch (<30 detik).
+    // Pindah halaman tidak boleh memicu fetch baru selama session masih segar.
+    if (!force && navigationSessionRef.current && Date.now() - lastFetchedAtRef.current < 30000) return;
+    isFetchingRef.current = true;
     const requestId = ++sessionRequestRef.current;
     try {
       const response = await fetch("/api/auth/session", { cache: "no-store" });
       if (requestId !== sessionRequestRef.current) return;
       if (response.status === 401) {
         navigationSessionRef.current = null;
+        lastFetchedAtRef.current = 0;
         setNavigationSession(null);
+        try {
+          sessionStorage.removeItem(NAV_SESSION_CACHE_KEY);
+        } catch {
+          // Abaikan kalau sessionStorage tidak tersedia.
+        }
         return;
       }
       if (!response.ok) return;
@@ -53,9 +72,20 @@ export function EmployeeNavigationProvider({ children }: { children: React.React
         permissions: typeof data.permissions === "string" ? data.permissions : "{}",
       };
       navigationSessionRef.current = nextSession;
+      lastFetchedAtRef.current = Date.now();
       setNavigationSession(nextSession);
+      try {
+        sessionStorage.setItem(
+          NAV_SESSION_CACHE_KEY,
+          JSON.stringify({ ...nextSession, fetchedAt: lastFetchedAtRef.current }),
+        );
+      } catch {
+        // Abaikan kalau sessionStorage tidak tersedia.
+      }
     } catch {
       // Keep the last known navigation while a route's session refresh is unavailable.
+    } finally {
+      isFetchingRef.current = false;
     }
   }, []);
 
@@ -69,14 +99,39 @@ export function EmployeeNavigationProvider({ children }: { children: React.React
   useEffect(() => {
     if (pathname === "/login" || pathname === "/daftar") {
       navigationSessionRef.current = null;
+      lastFetchedAtRef.current = 0;
+      try {
+        sessionStorage.removeItem(NAV_SESSION_CACHE_KEY);
+      } catch {
+        // Abaikan kalau sessionStorage tidak tersedia.
+      }
       return;
     }
+    // Fetch hanya kalau session belum diketahui sama sekali. Pindah halaman
+    // tidak memicu fetch ulang: session terakhir yang diketahui tetap dipakai
+    // supaya bottom nav tidak berkedip / kembali ke skeleton.
     if (!navigationSessionRef.current) {
+      // Seed dari cache supaya bottom nav langsung muncul, lalu validasi
+      // di background kalau cache sudah lebih dari 60 detik.
+      try {
+        const raw = sessionStorage.getItem(NAV_SESSION_CACHE_KEY);
+        if (raw) {
+          const cached = JSON.parse(raw) as NavigationSession & { fetchedAt?: number };
+          if (cached && typeof cached.isOwner === "boolean" && typeof cached.permissions === "string") {
+            navigationSessionRef.current = { isOwner: cached.isOwner, permissions: cached.permissions };
+            lastFetchedAtRef.current = typeof cached.fetchedAt === "number" ? cached.fetchedAt : 0;
+            setNavigationSession(navigationSessionRef.current);
+            if (Date.now() - lastFetchedAtRef.current < 60000) return;
+          }
+        }
+      } catch {
+        // Cache rusak / tidak tersedia: lanjut fetch seperti biasa.
+      }
       void refreshNavigationSession();
     }
   }, [pathname, refreshNavigationSession]);
   useEffect(() => {
-    const refresh = () => { void refreshNavigationSession(); };
+    const refresh = () => { void refreshNavigationSession(true); };
     window.addEventListener("kasku:refresh-navigation-session", refresh);
     return () => window.removeEventListener("kasku:refresh-navigation-session", refresh);
   }, [refreshNavigationSession]);

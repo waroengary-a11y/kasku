@@ -93,9 +93,15 @@ export function EmployeeBottomNav({
   );
   const primaryItems = allowedItems.slice(0, 3);
   const firstPrimarySlot = Math.floor((3 - primaryItems.length) / 2);
-  const activeItem = [...allowedItems]
-    .filter((item) => matchesPath(pathname, item.href))
-    .sort((a, b) => b.href.length - a.href.length)[0];
+  // Di-memo supaya tidak filter + sort ulang di setiap render saat sheet
+  // Menu dibuka/ditutup atau saat state lain berubah.
+  const activeItem = useMemo(
+    () =>
+      [...allowedItems]
+        .filter((item) => matchesPath(pathname, item.href))
+        .sort((a, b) => b.href.length - a.href.length)[0],
+    [allowedItems, pathname],
+  );
   const moreIsActive = Boolean(activeItem && !primaryItems.includes(activeItem));
 
   useEffect(() => setMenuOpen(false), [pathname, permissions, isOwner]);
@@ -109,8 +115,8 @@ export function EmployeeBottomNav({
       >
         {Array.from({ length: 4 }, (_, index) => (
           <span key={index} aria-hidden="true" className="flex min-w-0 flex-col items-center justify-center gap-1 px-1 py-2">
-            <span className="h-5 w-5 animate-pulse rounded-md bg-slate-200" />
-            <span className="h-2 w-10 animate-pulse rounded bg-slate-200" />
+            <span className="h-5 w-5 rounded-md bg-slate-200" />
+            <span className="h-2 w-10 rounded bg-slate-200" />
           </span>
         ))}
       </nav>

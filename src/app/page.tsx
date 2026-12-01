@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { getFirstAllowedPage, hasPagePermission } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { AppShell } from "@/components/AppShell";
+import { CashierShell } from "@/components/CashierShell";
 import { DashboardClient, type DashboardPayload } from "@/components/DashboardClient";
 import { CashierDashboardClient, type CashierDashboardPayload } from "@/components/CashierDashboardClient";
 import { getCashBankAccountsWithBalance } from "@/lib/accounting";
@@ -164,9 +165,9 @@ export default async function HomePage() {
     };
 
     return (
-      <AppShell companyName={company.name} userName={session.name} isDemo={company.isDemo} isOwner={isOwner}>
+      <CashierShell companyName={company.name} userName={session.name}>
         <CashierDashboardClient data={cashierPayload} userName={session.name} />
-      </AppShell>
+      </CashierShell>
     );
   }
 
