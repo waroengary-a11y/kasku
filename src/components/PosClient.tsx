@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -28,7 +28,7 @@ import {
   getProductVariantGroups,
 } from "@/lib/channel-settings";
 import { ChannelLogo } from "@/components/ChannelLogo";
-import { EmployeeBottomNav } from "@/components/EmployeeBottomNav";
+import { useEmployeeNavigation } from "@/components/EmployeeNavigationProvider";
 
 interface ProductItem {
   id: string;
@@ -114,7 +114,6 @@ export function PosClient({
   initialChannelSettings,
   allowedSalesChannels,
   isOwner,
-  employeePermissions,
   cashierId,
 }: {
   company: { id: string; name: string; address: string | null; phone: string | null };
@@ -124,10 +123,14 @@ export function PosClient({
   initialChannelSettings?: ChannelSettingsPayload;
   allowedSalesChannels?: ChannelId[];
   isOwner: boolean;
-  employeePermissions: string | null;
   cashierId: string;
 }) {
   const router = useRouter();
+  const {
+    registerLogoutHandler,
+    setBottomNavHidden,
+    setBottomNavLogoutError,
+  } = useEmployeeNavigation();
   const channelSettings = initialChannelSettings ?? DEFAULT_CHANNEL_SETTINGS;
   const visibleChannels = CHANNEL_IDS.filter((channelId) => !allowedSalesChannels || allowedSalesChannels.includes(channelId));
   const shiftCacheKey = `${company.id}:${cashierId}`;
@@ -209,6 +212,31 @@ export function PosClient({
       return;
     }
     await finishLogout();
+  }
+
+  const logoutHandlerRef = useRef(handleLogout);
+  logoutHandlerRef.current = handleLogout;
+  useEffect(
+    () => registerLogoutHandler(() => logoutHandlerRef.current()),
+    [registerLogoutHandler],
+  );
+  useEffect(() => {
+    setBottomNavLogoutError(logoutError);
+  }, [logoutError, setBottomNavLogoutError]);
+  useEffect(() => () => {
+    setBottomNavHidden(false);
+    setBottomNavLogoutError("");
+  }, [setBottomNavHidden, setBottomNavLogoutError]);
+
+  function openMobileCart() {
+    setBottomNavHidden(true);
+    setMobileCheckoutStep("review");
+    setMobileCartOpen(true);
+  }
+
+  function closeMobileCart() {
+    setBottomNavHidden(false);
+    setMobileCartOpen(false);
   }
 
   async function finishLogout() {
@@ -1253,7 +1281,7 @@ export function PosClient({
                     if (mobileCheckoutStep === "payment") {
                       setMobileCheckoutStep("review");
                     } else {
-                      setMobileCartOpen(false);
+                      closeMobileCart();
                     }
                   }}
                   className="flex min-h-10 items-center gap-1.5 rounded-xl px-2 text-slate-600 hover:bg-slate-100 hover:text-slate-800 lg:hidden"
@@ -1603,10 +1631,7 @@ export function PosClient({
         <div className="lg:hidden fixed inset-x-0 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-30 px-3 pt-2 pb-2 bg-gradient-to-t from-slate-100 via-slate-100 to-transparent pointer-events-none">
           <button
             type="button"
-            onClick={() => {
-              setMobileCheckoutStep("review");
-              setMobileCartOpen(true);
-            }}
+            onClick={openMobileCart}
             className="w-full pointer-events-auto flex items-center justify-between gap-3 px-4 py-3.5 rounded-2xl bg-blue-600 text-white shadow-xl shadow-blue-600/25 active:scale-[0.99] transition disabled:opacity-50"
             disabled={cart.length === 0}
           >
@@ -1624,16 +1649,6 @@ export function PosClient({
             <span className="text-base font-extrabold">{fmtIDR(netTotalToReceive)}</span>
           </button>
         </div>
-      )}
-
-      {!mobileCartOpen && (
-        <EmployeeBottomNav
-          permissions={employeePermissions}
-          isOwner={isOwner}
-          onLogout={() => void handleLogout()}
-          loggingOut={loggingOut}
-          logoutError={logoutError}
-        />
       )}
 
       {/* Modal Pilih Variasi Menu */}
@@ -1813,7 +1828,7 @@ export function PosClient({
                 type="button"
                 onClick={() => {
                   setCheckoutSuccess(null);
-                  setMobileCartOpen(false);
+                  closeMobileCart();
                   setMobileCheckoutStep("review");
                 }}
                 className="flex-1 py-2.5 px-3 rounded-xl bg-blue-600 text-white font-semibold text-xs hover:bg-blue-700"

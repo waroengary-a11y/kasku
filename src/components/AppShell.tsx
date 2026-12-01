@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { hasPagePermission, type PagePermission } from "@/lib/permissions";
-import { EmployeeBottomNav } from "@/components/EmployeeBottomNav";
+import { useEmployeeNavigation } from "@/components/EmployeeNavigationProvider";
 import {
   ArrowLeft,
   Menu,
@@ -140,6 +140,7 @@ function getDesktopBackHref(pathname: string) {
 export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, children }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
+  const { navigationSession, registerLogoutHandler } = useEmployeeNavigation();
   const desktopBackHref = getDesktopBackHref(pathname);
   const [clearingDemo, setClearingDemo] = useState(false);
   const [salesOpen, setSalesOpen] = useState(pathname.startsWith("/penjualan"));
@@ -175,29 +176,12 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
   const [showNewCompany, setShowNewCompany] = useState(false);
   const [newCompanyName, setNewCompanyName] = useState("");
   const [newCompanyDemo, setNewCompanyDemo] = useState(false);
-  const [isOwner, setIsOwner] = useState(isOwnerProp ?? false);
-  const [pagePermissions, setPagePermissions] = useState<string | null>(null);
+  const isOwner = isOwnerProp ?? navigationSession?.isOwner ?? false;
+  const pagePermissions = navigationSession?.permissions ?? null;
 
   function canAccess(permission: PagePermission) {
     return isOwner || (pagePermissions !== null && hasPagePermission(pagePermissions, permission));
   }
-
-  useEffect(() => {
-    if (typeof isOwnerProp === "boolean") setIsOwner(isOwnerProp);
-    let active = true;
-    fetch("/api/auth/session")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (active) {
-          setIsOwner(typeof isOwnerProp === "boolean" ? isOwnerProp : data?.roleName === "Owner");
-          setPagePermissions(typeof data?.permissions === "string" ? data.permissions : "{}");
-        }
-      })
-      .catch(() => {
-        if (active) setIsOwner(false);
-      });
-    return () => { active = false; };
-  }, [isOwnerProp]);
 
   async function toggleCompanyDropdown() {
     const next = !companyDropdownOpen;
@@ -221,6 +205,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
     if (res.ok) {
       setCurrentCompanyId(companyId);
       setCompanyDropdownOpen(false);
+      window.dispatchEvent(new Event("kasku:refresh-navigation-session"));
       router.refresh();
     }
   }
@@ -239,6 +224,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
       setNewCompanyName("");
       setShowNewCompany(false);
       setCompanyDropdownOpen(false);
+      window.dispatchEvent(new Event("kasku:refresh-navigation-session"));
       router.refresh();
     }
   }
@@ -267,6 +253,13 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
     router.replace("/login");
     router.refresh();
   }
+
+  const logoutHandlerRef = useRef(handleLogout);
+  logoutHandlerRef.current = handleLogout;
+  useEffect(
+    () => registerLogoutHandler(() => logoutHandlerRef.current()),
+    [registerLogoutHandler],
+  );
 
   const q = menuQuery.trim().toLowerCase();
   const filteredNav = navItems.filter((item) => canAccess(item.permission as PagePermission) && (!q || item.label.toLowerCase().includes(q)));
@@ -1096,13 +1089,6 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
           {children}
         </main>
       </div>
-
-      {!isOwner && (
-        <EmployeeBottomNav
-          permissions={pagePermissions}
-          onLogout={() => void handleLogout()}
-        />
-      )}
 
       {showNewCompany && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
