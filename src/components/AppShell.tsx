@@ -171,6 +171,10 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
   }
   const [menuQuery, setMenuQuery] = useState("");
   const [companyDropdownOpen, setCompanyDropdownOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const desktopAccountMenuRef = useRef<HTMLDivElement | null>(null);
+  const mobileAccountMenuRef = useRef<HTMLDivElement | null>(null);
   const [companies, setCompanies] = useState<Array<{ id: string; name: string }>>([]);
   const [currentCompanyId, setCurrentCompanyId] = useState("");
   const [showNewCompany, setShowNewCompany] = useState(false);
@@ -243,16 +247,49 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
   }
 
   async function handleLogout() {
-    const response = await fetch("/api/auth/session", { method: "POST" });
-    if (response.status === 409) {
-      try { sessionStorage.setItem("kasku_close_shift_before_logout", "1"); } catch { /* ignore storage errors */ }
-      router.push("/kasir");
-      return;
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      const response = await fetch("/api/auth/session", { method: "POST" });
+      if (response.status === 409) {
+        try { sessionStorage.setItem("kasku_close_shift_before_logout", "1"); } catch { /* ignore storage errors */ }
+        setAccountMenuOpen(false);
+        router.push("/kasir");
+        return;
+      }
+      if (!response.ok) return;
+      setAccountMenuOpen(false);
+      router.replace("/login");
+      router.refresh();
+    } finally {
+      setLoggingOut(false);
     }
-    if (!response.ok) return;
-    router.replace("/login");
-    router.refresh();
   }
+
+  useEffect(() => {
+    setAccountMenuOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!accountMenuOpen) return;
+    function handleOutsideClick(event: MouseEvent) {
+      const target = event.target as Node;
+      const inDesktop = desktopAccountMenuRef.current?.contains(target);
+      const inMobile = mobileAccountMenuRef.current?.contains(target);
+      if (!inDesktop && !inMobile) {
+        setAccountMenuOpen(false);
+      }
+    }
+    function handleEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") setAccountMenuOpen(false);
+    }
+    document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [accountMenuOpen]);
 
   const logoutHandlerRef = useRef(handleLogout);
   logoutHandlerRef.current = handleLogout;
@@ -951,6 +988,34 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
               <Bell size={18} />
               <span className="absolute top-1 right-1 w-2 h-2 bg-rose-500 rounded-full" />
             </button>
+            <div ref={mobileAccountMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setAccountMenuOpen((open) => !open)}
+                aria-expanded={accountMenuOpen}
+                aria-label="Menu akun"
+                className="flex h-8 w-8 items-center justify-center rounded-full border border-white/30 bg-white/15 text-xs font-bold text-white hover:bg-white/25 active:scale-95 transition"
+              >
+                {userName.slice(0, 1).toUpperCase()}
+              </button>
+              {accountMenuOpen && (
+                <div className="absolute right-0 top-full mt-2 w-60 rounded-2xl border border-slate-200 bg-white p-2 text-slate-800 shadow-xl z-50">
+                  <div className="border-b border-slate-100 px-3 py-2">
+                    <p className="truncate text-sm font-bold text-slate-900">{userName}</p>
+                    <p className="truncate text-xs text-slate-500">{companyName}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleLogout()}
+                    disabled={loggingOut}
+                    className="mt-1.5 flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-50"
+                  >
+                    <LogOut size={16} className="shrink-0" />
+                    <span className="flex-1">{loggingOut ? "Memproses…" : "Keluar / Tutup Shift"}</span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </header>
 
@@ -1042,7 +1107,35 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
             <span />
             <Sun size={14} />
           </div>
-          <div className="kledo-top-avatar">{userName.slice(0, 1).toUpperCase()}</div>
+          <div ref={desktopAccountMenuRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setAccountMenuOpen((open) => !open)}
+              aria-expanded={accountMenuOpen}
+              aria-label="Menu akun"
+              title={`${userName} — Klik untuk keluar & tutup shift`}
+              className="kledo-top-avatar cursor-pointer border-0 transition hover:ring-2 hover:ring-blue-500/30"
+            >
+              {userName.slice(0, 1).toUpperCase()}
+            </button>
+            {accountMenuOpen && (
+              <div className="absolute right-0 top-full mt-2 w-64 rounded-2xl border border-slate-200 bg-white p-2 text-slate-800 shadow-xl z-50">
+                <div className="border-b border-slate-100 px-3 py-2">
+                  <p className="truncate text-sm font-bold text-slate-900">{userName}</p>
+                  <p className="truncate text-xs text-slate-500">{companyName}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleLogout()}
+                  disabled={loggingOut}
+                  className="mt-1.5 flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-50"
+                >
+                  <LogOut size={16} className="shrink-0" />
+                  <span className="flex-1">{loggingOut ? "Memproses…" : "Keluar / Tutup Shift"}</span>
+                </button>
+              </div>
+            )}
+          </div>
         </header>
 
         {isDemo && (
