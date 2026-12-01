@@ -27,6 +27,7 @@ export function useEmployeeNavigation() {
 export function EmployeeNavigationProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [navigationSession, setNavigationSession] = useState<NavigationSession | null>(null);
+  const navigationSessionRef = useRef<NavigationSession | null>(null);
   const [bottomNavHidden, setBottomNavHidden] = useState(false);
   const [logoutError, setLogoutError] = useState("");
   const [loggingOut, setLoggingOut] = useState(false);
@@ -39,6 +40,7 @@ export function EmployeeNavigationProvider({ children }: { children: React.React
       const response = await fetch("/api/auth/session", { cache: "no-store" });
       if (requestId !== sessionRequestRef.current) return;
       if (response.status === 401) {
+        navigationSessionRef.current = null;
         setNavigationSession(null);
         return;
       }
@@ -46,10 +48,12 @@ export function EmployeeNavigationProvider({ children }: { children: React.React
       const data = await response.json();
       if (requestId !== sessionRequestRef.current) return;
       if (!data?.user) return;
-      setNavigationSession({
+      const nextSession = {
         isOwner: data.roleName === "Owner",
         permissions: typeof data.permissions === "string" ? data.permissions : "{}",
-      });
+      };
+      navigationSessionRef.current = nextSession;
+      setNavigationSession(nextSession);
     } catch {
       // Keep the last known navigation while a route's session refresh is unavailable.
     }
@@ -63,7 +67,13 @@ export function EmployeeNavigationProvider({ children }: { children: React.React
   }, []);
 
   useEffect(() => {
-    void refreshNavigationSession();
+    if (pathname === "/login" || pathname === "/daftar") {
+      navigationSessionRef.current = null;
+      return;
+    }
+    if (!navigationSessionRef.current) {
+      void refreshNavigationSession();
+    }
   }, [pathname, refreshNavigationSession]);
   useEffect(() => {
     const refresh = () => { void refreshNavigationSession(); };
@@ -85,28 +95,29 @@ export function EmployeeNavigationProvider({ children }: { children: React.React
     }
   };
 
+  const effectiveNavigationSession =
+    pathname === "/login" || pathname === "/daftar" ? null : navigationSession;
+
   const showNavigation = Boolean(
-    navigationSession &&
-    pathname !== "/login" &&
-    pathname !== "/daftar" &&
-    (!navigationSession.isOwner || pathname === "/kasir") &&
+    effectiveNavigationSession &&
+    (!effectiveNavigationSession.isOwner || pathname === "/kasir") &&
     !bottomNavHidden,
   );
 
   return (
     <EmployeeNavigationContext.Provider
       value={{
-        navigationSession,
+        navigationSession: effectiveNavigationSession,
         registerLogoutHandler,
         setBottomNavHidden,
         setBottomNavLogoutError: setLogoutError,
       }}
     >
       {children}
-      {showNavigation && navigationSession && (
+      {showNavigation && effectiveNavigationSession && (
         <EmployeeBottomNav
-          permissions={navigationSession.permissions}
-          isOwner={navigationSession.isOwner}
+          permissions={effectiveNavigationSession.permissions}
+          isOwner={effectiveNavigationSession.isOwner}
           onLogout={() => void handleLogout()}
           loggingOut={loggingOut}
           logoutError={logoutError}

@@ -23,7 +23,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const headers = new Headers();
   object.writeHttpMetadata(headers);
   headers.set("Content-Type", object.httpMetadata?.contentType || "application/octet-stream");
-  headers.set("Cache-Control", "private, max-age=300");
+  headers.set("Cache-Control", "private, max-age=3600, stale-while-revalidate=86400");
   headers.set("X-Content-Type-Options", "nosniff");
   return new Response(object.body, { headers });
 }

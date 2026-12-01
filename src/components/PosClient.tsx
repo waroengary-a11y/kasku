@@ -935,7 +935,7 @@ export function PosClient({
       </section>
 
       {((!shiftReady && showShiftLoading) || shiftMode || shiftBlocked || shiftSummary || (shiftError && !activeShift)) && (
-        <div className="print:hidden fixed inset-0 z-[90] flex items-end justify-center bg-slate-950/55 p-0 backdrop-blur-[2px] sm:items-center sm:p-4">
+        <div className="print:hidden fixed inset-0 z-[90] flex items-end justify-center bg-slate-950/55 p-0 sm:items-center sm:p-4">
           <section role="dialog" aria-modal="true" aria-labelledby="pos-shift-title" className="max-h-[92vh] w-full overflow-y-auto rounded-t-3xl bg-white p-5 shadow-2xl sm:max-w-lg sm:rounded-2xl sm:p-6">
             {!shiftReady ? (
               <div className="py-12 text-center">
@@ -1245,7 +1245,13 @@ export function PosClient({
                     {p.imageKey ? (
                       // The private R2 object is streamed through an authenticated same-origin route.
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={`/api/products/${p.id}/image`} alt={p.name} loading="lazy" className="h-full w-full object-cover" />
+                      <img
+                        src={`/api/products/${p.id}/image?v=${encodeURIComponent(p.imageKey)}`}
+                        alt={p.name}
+                        loading="lazy"
+                        decoding="async"
+                        className="h-full w-full object-cover"
+                      />
                     ) : (
                       <div className="flex h-full items-center justify-center text-xs text-slate-400">Foto menu</div>
                     )}

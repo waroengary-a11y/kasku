@@ -314,7 +314,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
       >
         {/* Dark Backdrop */}
         <div
-          className="absolute inset-0 bg-slate-950/60 backdrop-blur-xs transition-opacity"
+          className="absolute inset-0 bg-slate-950/60 transition-opacity"
           onClick={() => setMobileOpen(false)}
         />
 

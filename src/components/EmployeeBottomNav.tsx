@@ -97,7 +97,7 @@ export function EmployeeBottomNav({
       <nav
         aria-label="Navigasi bawah"
         aria-busy="true"
-        className="fixed inset-x-0 bottom-0 z-50 grid grid-cols-5 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-6px_22px_rgba(15,23,42,0.08)] backdrop-blur lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-50 grid grid-cols-5 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-6px_22px_rgba(15,23,42,0.08)] lg:hidden"
       >
         {Array.from({ length: 4 }, (_, index) => (
           <span key={index} aria-hidden="true" className="flex min-w-0 flex-col items-center justify-center gap-1 px-1 py-2">
@@ -152,7 +152,6 @@ export function EmployeeBottomNav({
                   <Link
                     key={href}
                     href={href}
-                    prefetch={false}
                     onClick={() => setMenuOpen(false)}
                     aria-current={active ? "page" : undefined}
                     className={`flex min-h-12 items-center gap-2.5 rounded-xl border px-3 text-sm font-medium ${active ? "border-blue-200 bg-blue-50 text-blue-700" : "border-slate-200 text-slate-700 hover:bg-slate-50"}`}
@@ -176,7 +175,7 @@ export function EmployeeBottomNav({
         </div>
       )}
 
-      <nav aria-label="Navigasi bawah" className="fixed inset-x-0 bottom-0 z-50 grid grid-cols-5 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-6px_22px_rgba(15,23,42,0.08)] backdrop-blur lg:hidden">
+      <nav aria-label="Navigasi bawah" className="fixed inset-x-0 bottom-0 z-50 grid grid-cols-5 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-6px_22px_rgba(15,23,42,0.08)] lg:hidden">
         {Array.from({ length: 3 }, (_, index) => {
           const item = primaryItems[index - firstPrimarySlot];
           if (!item) return <span key={`empty-${index}`} aria-hidden="true" />;
@@ -186,7 +185,6 @@ export function EmployeeBottomNav({
             <Link
               key={href}
               href={href}
-              prefetch={false}
               aria-current={active ? "page" : undefined}
               className={`flex min-w-0 flex-col items-center justify-center gap-1 px-1 py-2 text-[10px] font-semibold ${active ? "text-blue-700" : "text-slate-500 hover:text-slate-800"}`}
             >
