@@ -5,6 +5,8 @@ import { createBalancedJournal, getNextDocNumber } from "@/lib/accounting";
 import { getChannelSettings, calculateCartNetRevenue, DEFAULT_CHANNEL_SETTINGS } from "@/lib/channel-settings-server";
 import { CHANNEL_IDS, type ChannelId } from "@/lib/channel-settings";
 import { hasPagePermission, parseEmployeeSalesChannels } from "@/lib/permissions";
+import { getD1Database } from "@/lib/d1-batch";
+import { createPosCheckoutWithD1Batch } from "@/lib/pos-checkout-d1";
 
 interface PosItemInput {
   productId: string;
@@ -239,7 +241,8 @@ export async function POST(req: Request) {
     const scheme = channelSettings.schemes.find((s: { id: string }) => s.id === resolvedSchemeId) ??
       (DEFAULT_CHANNEL_SETTINGS.schemes[0]);
 
-    const totalMerchantDiscount = itemDiscountTotal + (Number(merchantDiscount) || 0) + (Number(extraDiscount) || 0);
+    const channelDiscountTotal = (Number(merchantDiscount) || 0) + (Number(extraDiscount) || 0);
+    const totalMerchantDiscount = itemDiscountTotal + channelDiscountTotal;
     const subtotalAfterItemDisc = grossSubtotal - itemDiscountTotal;
 
     // Kalkulasi penerimaan bersih (net revenue) menggunakan skema + override potongan tetap per produk
@@ -266,12 +269,39 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Akun Piutang Usaha / Kas belum dikonfigurasi." }, { status: 400 });
     }
 
-    const {
-      targetInvoiceId,
-      targetInvoiceNo,
-      posOrderNo,
-      targetInvoiceCreatedAt,
-    } = await prisma.$transaction(async (tx) => {
+    const d1 = getD1Database();
+    const transactionResult = d1
+      ? await createPosCheckoutWithD1Batch(d1, {
+          companyId: session.companyId,
+          cashierId: session.userId,
+          cashierName: session.name,
+          shiftId: activeShift.id,
+          contactId: targetContactId,
+          channelId,
+          channel,
+          paymentMethod,
+          cashAccountId,
+          cashAccountName,
+          salesAccountId,
+          cogsAccountId,
+          inventoryAccountId,
+          platformReceivableId,
+          isOnlineChannel,
+          channelSettings,
+          items: processedItems,
+          now,
+          grossSubtotal,
+          totalMerchantDiscount,
+          channelDiscountTotal,
+          finalGrandTotal,
+          commissionAmount,
+          fixedFeeAmount,
+          deliverySubsidyAmount,
+          notes: typeof notes === "string" ? notes : undefined,
+        })
+      // The Prisma transaction below is only for local SQLite. D1 commits the full
+      // checkout through its native atomic batch in createPosCheckoutWithD1Batch.
+      : await prisma.$transaction(async (tx) => {
       let txInvoiceId: string;
       let txInvoiceNo: string;
       let txOrderNo: string;
@@ -630,7 +660,13 @@ export async function POST(req: Request) {
         posOrderNo: txOrderNo,
         targetInvoiceCreatedAt: txInvoiceCreatedAt,
       };
-    });
+      });
+    const {
+      targetInvoiceId,
+      targetInvoiceNo,
+      posOrderNo,
+      targetInvoiceCreatedAt,
+    } = transactionResult;
 
     const changeAmount = Math.max(0, (Number(tenderedAmount) || 0) - finalGrandTotal);
 
