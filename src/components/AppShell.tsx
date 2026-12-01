@@ -179,7 +179,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
   const [pagePermissions, setPagePermissions] = useState<string | null>(null);
 
   function canAccess(permission: PagePermission) {
-    return isOwner || pagePermissions === null || hasPagePermission(pagePermissions, permission);
+    return isOwner || (pagePermissions !== null && hasPagePermission(pagePermissions, permission));
   }
 
   useEffect(() => {
