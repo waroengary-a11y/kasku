@@ -73,6 +73,14 @@ interface ActiveCashierShift {
   status: string;
 }
 
+interface CashierShiftStatus {
+  activeShift: ActiveCashierShift | null;
+  blocked: boolean;
+  canClose: boolean;
+}
+
+const cashierShiftStatusCache = new Map<string, CashierShiftStatus>();
+
 interface ClosedCashierShift {
   id: string;
   cashierId: string;
@@ -109,7 +117,7 @@ export function PosClient({
   employeePermissions,
   cashierId,
 }: {
-  company: { name: string; address: string | null; phone: string | null };
+  company: { id: string; name: string; address: string | null; phone: string | null };
   products: ProductItem[];
   categories: { id: string; name: string }[];
   cashAccounts: CashAccount[];
@@ -122,6 +130,7 @@ export function PosClient({
   const router = useRouter();
   const channelSettings = initialChannelSettings ?? DEFAULT_CHANNEL_SETTINGS;
   const visibleChannels = CHANNEL_IDS.filter((channelId) => !allowedSalesChannels || allowedSalesChannels.includes(channelId));
+  const shiftCacheKey = `${company.id}:${cashierId}`;
 
   const [channel, setChannel] = useState<ChannelId>(visibleChannels[0] ?? "offline");
   const [selectedCat, setSelectedCat] = useState("all");
@@ -162,6 +171,7 @@ export function PosClient({
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState("");
   const [shiftReady, setShiftReady] = useState(false);
+  const [showShiftLoading, setShowShiftLoading] = useState(false);
   const [activeShift, setActiveShift] = useState<ActiveCashierShift | null>(null);
   const [shiftBlocked, setShiftBlocked] = useState(false);
   const [shiftMode, setShiftMode] = useState<"open" | "close" | null>(null);
@@ -221,17 +231,31 @@ export function PosClient({
     }
   }
 
-  async function refreshShift() {
+  function applyShiftStatus(status: CashierShiftStatus) {
+    setActiveShift(status.activeShift);
+    setShiftBlocked(status.blocked);
+    if (status.activeShift?.cashAccountId && status.activeShift.cashierId === cashierId) {
+      setSelectedCashId(status.activeShift.cashAccountId);
+    }
+  }
+
+  async function requestShiftStatus(): Promise<CashierShiftStatus> {
     const response = await fetch("/api/pos/shift", { cache: "no-store" });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || "Status shift tidak dapat dimuat.");
-    const currentShift = (data.activeShift ?? null) as ActiveCashierShift | null;
-    setActiveShift(currentShift);
-    setShiftBlocked(Boolean(data.blocked));
-    if (currentShift?.cashAccountId && currentShift.cashierId === cashierId) {
-      setSelectedCashId(currentShift.cashAccountId);
-    }
-    return { currentShift, blocked: Boolean(data.blocked), canClose: Boolean(data.canClose) };
+    const status: CashierShiftStatus = {
+      activeShift: (data.activeShift ?? null) as ActiveCashierShift | null,
+      blocked: Boolean(data.blocked),
+      canClose: Boolean(data.canClose),
+    };
+    cashierShiftStatusCache.set(shiftCacheKey, status);
+    return status;
+  }
+
+  async function refreshShift() {
+    const status = await requestShiftStatus();
+    applyShiftStatus(status);
+    return { currentShift: status.activeShift, blocked: status.blocked, canClose: status.canClose };
   }
 
   async function beginCloseShift(alsoLogout: boolean) {
@@ -276,6 +300,11 @@ export function PosClient({
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Shift tidak dapat dibuka.");
+      cashierShiftStatusCache.set(shiftCacheKey, {
+        activeShift: data.activeShift as ActiveCashierShift,
+        blocked: false,
+        canClose: true,
+      });
       setActiveShift(data.activeShift);
       setShiftBlocked(false);
       setSelectedCashId(data.activeShift.cashAccountId);
@@ -307,6 +336,7 @@ export function PosClient({
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Shift tidak dapat ditutup.");
+      cashierShiftStatusCache.set(shiftCacheKey, { activeShift: null, blocked: false, canClose: false });
       setShiftSummary(data.summary as ClosedCashierShift);
       setActiveShift(null);
       setShiftBlocked(false);
@@ -364,18 +394,26 @@ export function PosClient({
 
   useEffect(() => {
     let cancelled = false;
+    let pendingCloseBeforeLogout = false;
+    try {
+      pendingCloseBeforeLogout = sessionStorage.getItem("kasku_close_shift_before_logout") === "1";
+    } catch { /* ignore storage errors */ }
+
+    const cachedStatus = cashierShiftStatusCache.get(shiftCacheKey);
+    if (cachedStatus && !pendingCloseBeforeLogout) {
+      applyShiftStatus(cachedStatus);
+      setShiftReady(true);
+      setShiftMode(cachedStatus.activeShift ? null : "open");
+    }
+
     async function loadShift() {
       try {
-        const response = await fetch("/api/pos/shift", { cache: "no-store" });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error || "Status shift tidak dapat dimuat.");
+        const status = await requestShiftStatus();
         if (cancelled) return;
-        const currentShift = (data.activeShift ?? null) as ActiveCashierShift | null;
-        setActiveShift(currentShift);
-        setShiftBlocked(Boolean(data.blocked));
-        if (currentShift?.cashAccountId && currentShift.cashierId === cashierId) setSelectedCashId(currentShift.cashAccountId);
+        applyShiftStatus(status);
+        setShiftError("");
         setShiftReady(true);
-        if (!currentShift) setShiftMode("open");
+        setShiftMode(status.activeShift ? null : "open");
 
         let closeBeforeLogout = false;
         try {
@@ -383,11 +421,11 @@ export function PosClient({
           if (closeBeforeLogout) sessionStorage.removeItem("kasku_close_shift_before_logout");
         } catch { /* ignore storage errors */ }
         if (closeBeforeLogout) {
-          if (currentShift?.cashierId === cashierId && data.canClose) {
+          if (status.activeShift?.cashierId === cashierId && status.canClose) {
             setLogoutAfterClose(true);
             setShiftMode("close");
             setShiftBlocked(false);
-          } else if (currentShift?.cashierId === cashierId) {
+          } else if (status.activeShift?.cashierId === cashierId) {
             setLogoutAfterClose(true);
             setShiftBlocked(true);
           } else {
@@ -403,7 +441,16 @@ export function PosClient({
     }
     void loadShift();
     return () => { cancelled = true; };
-  }, [cashierId]);
+  }, [cashierId, company.id, shiftCacheKey]);
+
+  useEffect(() => {
+    if (shiftReady) {
+      setShowShiftLoading(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setShowShiftLoading(true), 250);
+    return () => window.clearTimeout(timer);
+  }, [shiftReady]);
 
   const activeChannelCfg = useMemo(
     () => channelSettings.channels.find((c) => c.channelId === channel) ?? channelSettings.channels[0],
@@ -801,7 +848,7 @@ export function PosClient({
         </div>
       </section>
 
-      {(!shiftReady || shiftMode || shiftBlocked || shiftSummary || (shiftError && !activeShift)) && (
+      {((!shiftReady && showShiftLoading) || shiftMode || shiftBlocked || shiftSummary || (shiftError && !activeShift)) && (
         <div className="fixed inset-0 z-[90] flex items-end justify-center bg-slate-950/55 p-0 backdrop-blur-[2px] sm:items-center sm:p-4">
           <section role="dialog" aria-modal="true" aria-labelledby="pos-shift-title" className="max-h-[92vh] w-full overflow-y-auto rounded-t-3xl bg-white p-5 shadow-2xl sm:max-w-lg sm:rounded-2xl sm:p-6">
             {!shiftReady ? (

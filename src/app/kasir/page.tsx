@@ -26,7 +26,7 @@ export default async function KasirPage() {
 
   return (
     <PosClient
-      company={{ name: company.name, address: company.address, phone: company.phone }}
+      company={{ id: company.id, name: company.name, address: company.address, phone: company.phone }}
       products={products.map((p) => ({
         id: p.id,
         imageKey: p.imageKey,
