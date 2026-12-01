@@ -149,7 +149,26 @@ export function PosClient({
   const [paymentMethod, setPaymentMethod] = useState("Tunai");
   const [cashPickerOpen, setCashPickerOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [posHistory, setPosHistory] = useState<Array<{ id: string; transactionNo: string; invoiceNo: string | null; transDate: string; grandTotal: number; channelName: string; cashierName: string; contactName: string; paymentMethod: string; cashAccountName: string | null; items: { description: string; qty: number }[] }>>([]);
+  const [posHistory, setPosHistory] = useState<Array<{
+    id: string;
+    transactionNo: string;
+    invoiceNo: string | null;
+    transDate: string;
+    subtotal: number;
+    discountTotal: number;
+    commissionAmount: number;
+    fixedFeeAmount: number;
+    deliverySubsidy: number;
+    grandTotal: number;
+    channelId: string;
+    channelName: string;
+    cashierName: string;
+    contactName: string;
+    paymentMethod: string;
+    cashAccountName: string | null;
+    notes: string | null;
+    items: { description: string; qty: number; unitPrice?: number; lineTotal?: number }[];
+  }>>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
 
   async function openPosHistory() {
@@ -165,11 +184,13 @@ export function PosClient({
   }
   const [extraDiscountTotal, setExtraDiscountTotal] = useState<number>(0);
   const [deliverySubsidy, setDeliverySubsidy] = useState<number>(0);
+  const [orderNotes, setOrderNotes] = useState("");
   const [tendered, setTendered] = useState<number>(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [variantModalProduct, setVariantModalProduct] = useState<ProductItem | null>(null);
   const [variantSelections, setVariantSelections] = useState<Record<string, string[]>>({});
+  const [variantError, setVariantError] = useState("");
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const [mobileCheckoutStep, setMobileCheckoutStep] = useState<"review" | "payment">("review");
   const [loggingOut, setLoggingOut] = useState(false);
@@ -192,6 +213,7 @@ export function PosClient({
     recapInvoiceNo?: string;
     isOnlineRecap?: boolean;
     channelName: string;
+    notes?: string;
     subtotal: number;
     discountTotal: number;
     grossTotal: number;
@@ -488,8 +510,8 @@ export function PosClient({
   const activeChannelMeta = CHANNEL_META[channel];
 
   // Fungsi kalkulasi harga produk berdasarkan channel & diskon coret
-  const getProductPriceInfo = (p: ProductItem) => {
-    const channelPrice = getProductPriceForChannel(p.sellPrice, p.id, channel, channelSettings);
+  const getProductPriceInfoForChannel = (p: ProductItem, targetChannel: ChannelId) => {
+    const channelPrice = getProductPriceForChannel(p.sellPrice, p.id, targetChannel, channelSettings);
     const strikePrice = channelSettings.strikePromos[p.id];
     const hasPromoStrike = typeof strikePrice === "number" && strikePrice > 0;
     return {
@@ -498,6 +520,8 @@ export function PosClient({
       hasPromoStrike,
     };
   };
+
+  const getProductPriceInfo = (p: ProductItem) => getProductPriceInfoForChannel(p, channel);
 
   const getProductPrice = (p: ProductItem) => getProductPriceInfo(p).price;
 
@@ -520,6 +544,7 @@ export function PosClient({
     if (groups.length > 0) {
       setVariantModalProduct(p);
       setVariantSelections({});
+      setVariantError("");
       return;
     }
     const channelPrice = getProductPrice(p);
@@ -538,6 +563,12 @@ export function PosClient({
     if (!variantModalProduct) return;
     const p = variantModalProduct;
     const groups = getProductVariantGroups(p.id, channelSettings);
+    const missingRequired = groups.filter((g) => g.required && (variantSelections[g.id] ?? []).length === 0);
+    if (missingRequired.length > 0) {
+      setVariantError(`Pilih variasi wajib terlebih dahulu: ${missingRequired.map((g) => g.name).join(", ")}.`);
+      return;
+    }
+    setVariantError("");
     const chosenOptions = groups.flatMap((g) => {
       const selIds = variantSelections[g.id] ?? [];
       return g.options.filter((o) => selIds.includes(o.id));
@@ -572,12 +603,12 @@ export function PosClient({
     setVariantSelections({});
   }
 
-  // Jika channel diganti, sesuaikan harga item di keranjang
+  // Jika channel diganti, sesuaikan harga item di keranjang (tetap pertahankan promo coret jika ada)
   function handleChannelChange(newChannel: ChannelId) {
     setChannel(newChannel);
     setCart((prev) =>
       prev.map((it) => {
-        const newPrice = getProductPriceForChannel(it.product.sellPrice, it.product.id, newChannel, channelSettings) + (it.variantsExtraPrice ?? 0);
+        const newPrice = getProductPriceInfoForChannel(it.product, newChannel).price + (it.variantsExtraPrice ?? 0);
         return { ...it, customPrice: newPrice };
       })
     );
@@ -622,6 +653,7 @@ export function PosClient({
     setTendered(0);
     setExtraDiscountTotal(0);
     setDeliverySubsidy(0);
+    setOrderNotes("");
     setError("");
   }
 
@@ -730,6 +762,7 @@ export function PosClient({
           schemeId: activeChannelCfg?.defaultSchemeId,
           extraDiscount: Number(extraDiscountTotal) || 0,
           deliverySubsidy: Number(deliverySubsidy) || 0,
+          notes: orderNotes.trim() || undefined,
           items: cart.map((it) => ({
             productId: it.product.id,
             qty: it.qty,
@@ -753,6 +786,7 @@ export function PosClient({
         recapInvoiceNo: data.invoice.recapInvoiceNo,
         isOnlineRecap: Boolean(data.invoice.isOnlineRecap),
         channelName: CHANNEL_META[channel].name,
+        notes: orderNotes.trim() || undefined,
         subtotal: rawSubtotal,
         discountTotal: totalDiscountAmount,
         grossTotal: rawSubtotal,
@@ -787,9 +821,9 @@ export function PosClient({
   }
 
   return (
-    <div className="min-h-screen lg:h-screen lg:overflow-hidden bg-slate-100 flex flex-col pb-24 lg:pb-0">
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden bg-slate-100 flex flex-col pb-24 lg:pb-0 print:min-h-0 print:h-auto print:overflow-visible print:bg-white print:pb-0">
       {/* Top Bar Kasir */}
-      <header className="bg-white border-b border-slate-200 px-3 py-2.5 sm:px-4 sm:py-3 flex items-center justify-between sticky top-0 z-30">
+      <header className="print:hidden bg-white border-b border-slate-200 px-3 py-2.5 sm:px-4 sm:py-3 flex items-center justify-between sticky top-0 z-30">
         <div className="flex items-center gap-2.5 min-w-0">
           <Link
             href="/"
@@ -856,17 +890,27 @@ export function PosClient({
       </header>
 
       {/* Cash account and POS history have their own toolbar, separate from channel navigation. */}
-      <section className="border-b border-slate-200 bg-white px-3 py-2.5 sm:px-4">
-        <div className="grid w-full grid-cols-2 gap-2 lg:flex lg:justify-end">
+      <section className="print:hidden border-b border-slate-200 bg-white px-3 py-2.5 sm:px-4">
+        <div className="grid w-full grid-cols-2 gap-2 lg:flex lg:items-center lg:justify-end">
           {channel === "offline" && (
-            <button
-              type="button"
-              onClick={() => setCashPickerOpen(true)}
-              className="inline-flex min-h-10 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 sm:flex-none sm:px-3"
-            >
-              <Wallet size={15} className="shrink-0 text-blue-600" />
-              <span>Kas Tunai</span>
-            </button>
+            activeShift?.status === "OPEN" && activeShift.cashAccountName ? (
+              <span
+                title="Akun kas tunai dikunci selama shift ini aktif"
+                className="inline-flex min-h-10 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-xs font-semibold text-slate-700 sm:flex-none sm:px-3"
+              >
+                <Wallet size={15} className="shrink-0 text-blue-600" />
+                <span className="truncate">{activeShift.cashAccountName}</span>
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setCashPickerOpen(true)}
+                className="inline-flex min-h-10 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 sm:flex-none sm:px-3"
+              >
+                <Wallet size={15} className="shrink-0 text-blue-600" />
+                <span>Kas Tunai</span>
+              </button>
+            )
           )}
           <button
             type="button"
@@ -891,7 +935,7 @@ export function PosClient({
       </section>
 
       {((!shiftReady && showShiftLoading) || shiftMode || shiftBlocked || shiftSummary || (shiftError && !activeShift)) && (
-        <div className="fixed inset-0 z-[90] flex items-end justify-center bg-slate-950/55 p-0 backdrop-blur-[2px] sm:items-center sm:p-4">
+        <div className="print:hidden fixed inset-0 z-[90] flex items-end justify-center bg-slate-950/55 p-0 backdrop-blur-[2px] sm:items-center sm:p-4">
           <section role="dialog" aria-modal="true" aria-labelledby="pos-shift-title" className="max-h-[92vh] w-full overflow-y-auto rounded-t-3xl bg-white p-5 shadow-2xl sm:max-w-lg sm:rounded-2xl sm:p-6">
             {!shiftReady ? (
               <div className="py-12 text-center">
@@ -1007,7 +1051,7 @@ export function PosClient({
       )}
 
       {/* Full-width order-type picker on mobile so every option stays readable and easy to tap. */}
-      <section className="lg:hidden bg-white border-b border-slate-200 px-3 py-3 space-y-2">
+      <section className="print:hidden lg:hidden bg-white border-b border-slate-200 px-3 py-3 space-y-2">
         <h2 className="text-xs font-bold text-slate-500">Jenis pesanan</h2>
         <div className="grid grid-cols-2 gap-2">
           {visibleChannels.map((cid) => {
@@ -1038,7 +1082,7 @@ export function PosClient({
       </section>
 
       {cashPickerOpen && (
-        <div className="fixed inset-0 z-[70] flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setCashPickerOpen(false); }}>
+        <div className="print:hidden fixed inset-0 z-[70] flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setCashPickerOpen(false); }}>
           <section role="dialog" aria-modal="true" aria-labelledby="pos-cash-title" className="max-h-[85vh] w-full overflow-y-auto rounded-t-3xl bg-white p-5 shadow-2xl sm:max-w-lg sm:rounded-2xl">
             <div className="mb-4 flex items-start justify-between gap-3">
               <div><h2 id="pos-cash-title" className="text-lg font-bold text-slate-900">Kas Tunai Shift</h2><p className="mt-1 text-sm text-slate-500">Akun kas tunai dikunci sampai shift ini ditutup.</p></div>
@@ -1056,7 +1100,7 @@ export function PosClient({
       )}
 
       {historyOpen && (
-        <div className="fixed inset-0 z-[70] flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setHistoryOpen(false); }}>
+        <div className="print:hidden fixed inset-0 z-[70] flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setHistoryOpen(false); }}>
           <section role="dialog" aria-modal="true" aria-labelledby="pos-history-title" className="flex max-h-[88vh] w-full flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:max-w-3xl sm:rounded-2xl">
             <header className="flex items-start justify-between gap-3 border-b border-slate-200 p-4 sm:p-5">
               <div><h2 id="pos-history-title" className="text-lg font-bold text-slate-900">Riwayat Penjualan POS</h2><p className="mt-1 text-xs text-slate-500">Maksimal 100 transaksi POS terbaru.</p></div>
@@ -1070,7 +1114,51 @@ export function PosClient({
                     <div className="shrink-0 text-right"><p className="text-sm font-bold text-slate-800">{fmtIDR(transaction.grandTotal)}</p><p className="mt-1 text-[11px] text-slate-500">{transaction.paymentMethod}{transaction.cashAccountName ? ` · ${transaction.cashAccountName}` : ""}</p></div>
                   </div>
                   <p className="mt-2 border-t border-slate-100 pt-2 text-xs text-slate-600">{transaction.items.map((item) => `${item.qty}× ${item.description}`).join(", ")}</p>
-                  {transaction.invoiceNo && <p className="mt-1 text-[11px] text-slate-400">Terkait invoice {transaction.invoiceNo}</p>}
+                  {transaction.notes && <p className="mt-1 text-[11px] text-slate-500 italic">Catatan: {transaction.notes}</p>}
+                  <div className="mt-2 flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-slate-400">{transaction.invoiceNo ? `Terkait invoice ${transaction.invoiceNo}` : ""}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHistoryOpen(false);
+                        setCheckoutSuccess({
+                          invoiceNo: transaction.invoiceNo ?? transaction.transactionNo,
+                          transactionNo: transaction.transactionNo,
+                          recapInvoiceNo: transaction.channelId !== "offline" ? (transaction.invoiceNo ?? undefined) : undefined,
+                          isOnlineRecap: transaction.channelId !== "offline",
+                          channelName: transaction.channelName,
+                          notes: transaction.notes ?? undefined,
+                          subtotal: transaction.subtotal,
+                          discountTotal: transaction.discountTotal,
+                          grossTotal: transaction.subtotal,
+                          commissionAmount: transaction.commissionAmount,
+                          fixedFeeAmount: transaction.fixedFeeAmount,
+                          deliverySubsidy: transaction.deliverySubsidy,
+                          netRevenue: transaction.grandTotal,
+                          grandTotal: transaction.grandTotal,
+                          tenderedAmount: transaction.grandTotal,
+                          changeAmount: 0,
+                          items: transaction.items.map((it) => {
+                            const qty = Number(it.qty) || 1;
+                            const total = Number(it.lineTotal ?? 0);
+                            const unitPrice = Number(it.unitPrice ?? (qty > 0 ? total / qty : total));
+                            return {
+                              name: it.description,
+                              qty,
+                              unitPrice,
+                              discountRp: 0,
+                              total,
+                            };
+                          }),
+                          date: new Date(transaction.transDate).toLocaleString("id-ID"),
+                        });
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      <Printer className="h-3.5 w-3.5" />
+                      Cetak Ulang Struk
+                    </button>
+                  </div>
                 </article>)}
               </div>}
             </div>
@@ -1080,7 +1168,7 @@ export function PosClient({
       )}
 
       {/* Main Content: 2 Kolom (Katalog Menu + Keranjang Kasir) */}
-      <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
+      <div className="print:hidden flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
         {/* Kolom Kiri: Katalog Menu / Produk */}
         <div className="flex-1 p-3 sm:p-4 lg:p-6 overflow-y-auto space-y-4">
           {/* Channel Info Banner jika channel ojol */}
@@ -1509,6 +1597,15 @@ export function PosClient({
                     />
                   </div>
                 )}
+
+                <input
+                  type="text"
+                  value={orderNotes}
+                  onChange={(e) => setOrderNotes(e.target.value)}
+                  placeholder="Catatan pesanan (mis. Meja 4 / nama pelanggan)..."
+                  aria-label="Catatan pesanan"
+                  className="min-h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs text-slate-700 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-100"
+                />
               </div>
             )}
 
@@ -1628,7 +1725,7 @@ export function PosClient({
 
       {/* Mobile cart summary */}
       {!mobileCartOpen && (
-        <div className="lg:hidden fixed inset-x-0 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-30 px-3 pt-2 pb-2 bg-gradient-to-t from-slate-100 via-slate-100 to-transparent pointer-events-none">
+        <div className="print:hidden lg:hidden fixed inset-x-0 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-30 px-3 pt-2 pb-2 bg-gradient-to-t from-slate-100 via-slate-100 to-transparent pointer-events-none">
           <button
             type="button"
             onClick={openMobileCart}
@@ -1655,7 +1752,7 @@ export function PosClient({
       {variantModalProduct && (() => {
         const groups = getProductVariantGroups(variantModalProduct.id, channelSettings);
         return (
-          <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="print:hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
             <div className="bg-white rounded-3xl max-w-sm w-full p-6 space-y-4 shadow-2xl">
               <h3 className="font-bold text-slate-900 text-base">
                 Pilih Variasi — {variantModalProduct.name}
@@ -1676,6 +1773,7 @@ export function PosClient({
                             key={opt.id}
                             type="button"
                             onClick={() => {
+                              setVariantError("");
                               setVariantSelections((prev) => {
                                 const curr = prev[g.id] ?? [];
                                 if (g.selectionType === "single") {
@@ -1707,6 +1805,11 @@ export function PosClient({
                   </div>
                 ))}
               </div>
+              {variantError && (
+                <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+                  {variantError}
+                </p>
+              )}
               <div className="flex gap-2 pt-2">
                 <button
                   type="button"
@@ -1730,9 +1833,9 @@ export function PosClient({
 
       {/* Modal Sukses & Cetak Struk */}
       {checkoutSuccess && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4">
-          <div className="bg-white rounded-3xl max-w-sm w-full p-6 space-y-4 shadow-2xl">
-            <div className="text-center space-y-1">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4 print:static print:block print:bg-transparent print:p-0">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-6 space-y-4 shadow-2xl print:max-w-none print:rounded-none print:p-0 print:shadow-none">
+            <div className="text-center space-y-1 print:hidden">
               <div className="w-12 h-12 bg-emerald-50 text-emerald-600 rounded-full flex items-center justify-center mx-auto mb-2">
                 <CheckCircle2 className="w-8 h-8" />
               </div>
@@ -1742,14 +1845,17 @@ export function PosClient({
             </div>
 
             {/* Tampilan Struk Kasir */}
-            <div className="bg-slate-50 rounded-2xl p-4 border border-dashed border-slate-300 text-xs space-y-2 font-mono">
+            <div className="bg-slate-50 rounded-2xl p-4 border border-dashed border-slate-300 text-xs space-y-2 font-mono print:bg-white print:border-none print:rounded-none print:p-2 print:mx-auto print:max-w-[80mm]">
               <div className="text-center pb-2 border-b border-slate-200">
                 <div className="font-bold text-sm">{company.name}</div>
                 <div>{company.address || "Jl. Raya No. 1"}</div>
-                <div className="mt-1 text-[11px] text-blue-600 font-bold uppercase tracking-wider">
+                <div className="mt-1 text-[11px] text-blue-600 font-bold uppercase tracking-wider print:text-black">
                   [{checkoutSuccess.channelName}]
                 </div>
-                <div className="text-[10px] text-slate-400">{checkoutSuccess.date}</div>
+                <div className="text-[10px] text-slate-400 print:text-slate-600">{checkoutSuccess.transactionNo} · {checkoutSuccess.date}</div>
+                {checkoutSuccess.notes && (
+                  <div className="mt-1 text-[10px] text-slate-600">Catatan: {checkoutSuccess.notes}</div>
+                )}
               </div>
 
               <div className="divide-y divide-slate-100 py-1">
@@ -1815,7 +1921,7 @@ export function PosClient({
               </div>
             </div>
 
-            <div className="flex gap-2 pt-2">
+            <div className="flex gap-2 pt-2 print:hidden">
               <button
                 type="button"
                 onClick={() => window.print()}

@@ -17,8 +17,14 @@ export function formatIDR(value: number | string) {
   }).format(num);
 }
 
-export async function getNextDocNumber(companyId: string, docType: string): Promise<string> {
-  const seq = await prisma.numberSequence.upsert({
+type AccountingDbClient = Pick<typeof prisma, "numberSequence" | "company" | "journalEntry">;
+
+export async function getNextDocNumber(
+  companyId: string,
+  docType: string,
+  db: Pick<typeof prisma, "numberSequence"> = prisma,
+): Promise<string> {
+  const seq = await db.numberSequence.upsert({
     where: { companyId_docType: { companyId, docType } },
     update: { nextNumber: { increment: 1 } },
     create: { companyId, docType, prefix: `${docType}-`, nextNumber: 2, padding: 4 },
@@ -36,7 +42,7 @@ export async function createBalancedJournal(params: {
   sourceId?: string;
   entryNo?: string;
   lines: JournalLineInput[];
-}) {
+}, db: AccountingDbClient = prisma) {
   const { companyId, transDate, memo, sourceType = "MANUAL", sourceId, lines } = params;
 
   if (!lines || lines.length < 2) {
@@ -60,14 +66,14 @@ export async function createBalancedJournal(params: {
     );
   }
 
-  const company = await prisma.company.findUnique({ where: { id: companyId } });
+  const company = await db.company.findUnique({ where: { id: companyId } });
   if (company?.lockDate && transDate <= company.lockDate) {
     throw new Error("Tanggal transaksi berada pada periode yang sudah dikunci (Lock Date).");
   }
 
-  const entryNo = params.entryNo || (await getNextDocNumber(companyId, "JRN"));
+  const entryNo = params.entryNo || (await getNextDocNumber(companyId, "JRN", db));
 
-  return prisma.journalEntry.create({
+  return db.journalEntry.create({
     data: {
       companyId,
       entryNo,
