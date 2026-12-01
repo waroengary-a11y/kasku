@@ -168,6 +168,7 @@ export function PosClient({
   const [variantModalProduct, setVariantModalProduct] = useState<ProductItem | null>(null);
   const [variantSelections, setVariantSelections] = useState<Record<string, string[]>>({});
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
+  const [mobileCheckoutStep, setMobileCheckoutStep] = useState<"review" | "payment">("review");
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState("");
   const [shiftReady, setShiftReady] = useState(false);
@@ -1219,14 +1220,24 @@ export function PosClient({
                   <ShoppingCart className="h-5 w-5" />
                 </span>
                 <div className="min-w-0">
-                  <h2 id="pos-cart-title" className="truncate text-base font-bold text-slate-900">Pesanan</h2>
+                  <h2 id="pos-cart-title" className="truncate text-base font-bold text-slate-900">
+                    <span className="lg:hidden">{mobileCheckoutStep === "review" ? "Tinjau pesanan" : "Pembayaran"}</span>
+                    <span className="hidden lg:inline">Pesanan</span>
+                  </h2>
                   <p className="truncate text-xs text-slate-500">
-                    {CHANNEL_META[channel].badge} · {cart.reduce((sum, item) => sum + item.qty, 0)} item
+                    <span className="lg:hidden">
+                      {mobileCheckoutStep === "review"
+                        ? `${cart.reduce((sum, item) => sum + item.qty, 0)} item · Periksa sebelum bayar`
+                        : "Pilih metode pembayaran"}
+                    </span>
+                    <span className="hidden lg:inline">
+                      {CHANNEL_META[channel].badge} · {cart.reduce((sum, item) => sum + item.qty, 0)} item
+                    </span>
                   </p>
                 </div>
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
-                {cart.length > 0 && (
+                {cart.length > 0 && (!mobileCartOpen || mobileCheckoutStep === "review") && (
                   <button
                     type="button"
                     onClick={resetOrder}
@@ -1238,12 +1249,18 @@ export function PosClient({
                 )}
                 <button
                   type="button"
-                  onClick={() => setMobileCartOpen(false)}
+                  onClick={() => {
+                    if (mobileCheckoutStep === "payment") {
+                      setMobileCheckoutStep("review");
+                    } else {
+                      setMobileCartOpen(false);
+                    }
+                  }}
                   className="flex min-h-10 items-center gap-1.5 rounded-xl px-2 text-slate-600 hover:bg-slate-100 hover:text-slate-800 lg:hidden"
-                  aria-label="Kembali ke daftar menu"
+                  aria-label={mobileCheckoutStep === "payment" ? "Kembali ke tinjauan pesanan" : "Kembali ke daftar menu"}
                 >
                   <ArrowLeft className="h-5 w-5" />
-                  <span className="text-xs font-semibold">Kembali</span>
+                  <span className="text-xs font-semibold">{mobileCheckoutStep === "payment" ? "Pesanan" : "Menu"}</span>
                 </button>
               </div>
             </div>
@@ -1251,7 +1268,7 @@ export function PosClient({
 
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain lg:flex lg:flex-col lg:overflow-hidden">
             {/* List item dan pembayaran dapat digulir bersama di mobile. */}
-            <div className="space-y-3 p-4 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
+            <div className={`space-y-3 p-4 lg:min-h-0 lg:flex-1 lg:overflow-y-auto ${mobileCartOpen && mobileCheckoutStep === "payment" ? "hidden lg:block" : ""}`}>
             {cart.map((it) => {
               const currentPrice = it.customPrice ?? getProductPrice(it.product);
               const lineRaw = currentPrice * it.qty;
@@ -1354,13 +1371,26 @@ export function PosClient({
               <div className="h-44 flex flex-col items-center justify-center text-slate-400 text-sm">
                 <ShoppingCart className="w-8 h-8 stroke-[1.5] mb-2 text-slate-300" />
                 <span>Keranjang masih kosong</span>
-                <span className="text-xs text-slate-400">Klik menu di sebelah kiri untuk menambah</span>
+                <span className="text-xs text-slate-400">Tambahkan produk dari daftar menu</span>
               </div>
             )}
             </div>
 
             {/* Form pembayaran berada di area gulir; tombol bayar tetap di footer. */}
-            <div className="space-y-3 border-t border-slate-200 bg-white px-4 py-3 lg:shrink-0">
+            <div className={`space-y-3 border-t border-slate-200 bg-white px-4 py-3 lg:shrink-0 ${mobileCartOpen && mobileCheckoutStep === "review" ? "hidden lg:block" : ""}`}>
+            <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-sm lg:hidden">
+              <div>
+                <p className="font-semibold text-slate-800">Ringkasan pesanan</p>
+                <p className="text-xs text-slate-500">{cart.reduce((sum, item) => sum + item.qty, 0)} item · {fmtIDR(netTotalToReceive)}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileCheckoutStep("review")}
+                className="rounded-lg px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50"
+              >
+                Ubah
+              </button>
+            </div>
             {error && (
               <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm font-medium text-rose-700">
                 {error}
@@ -1533,20 +1563,34 @@ export function PosClient({
               </div>
             )}
             <div className="flex items-center justify-between gap-3">
-              <span className="text-sm font-semibold text-slate-700">{channel !== "offline" ? "Penerimaan bersih" : "Total pembayaran"}</span>
+              <span className="text-sm font-semibold text-slate-700">
+                {mobileCartOpen && mobileCheckoutStep === "review"
+                  ? "Total pesanan"
+                  : channel !== "offline" ? "Penerimaan bersih" : "Total pembayaran"}
+              </span>
               <span className="text-xl font-extrabold tracking-tight text-blue-700">{fmtIDR(netTotalToReceive)}</span>
             </div>
-            {channel === "offline" && paymentMethod === "Tunai" && tendered > netTotalToReceive && (
+            {!(mobileCartOpen && mobileCheckoutStep === "review") && channel === "offline" && paymentMethod === "Tunai" && tendered > netTotalToReceive && (
               <div className="flex items-center justify-between border-t border-slate-100 pt-1.5 text-sm font-semibold text-emerald-700">
                 <span>Kembalian</span>
                 <span>{fmtIDR(Math.max(0, tendered - netTotalToReceive))}</span>
               </div>
             )}
+            {mobileCartOpen && mobileCheckoutStep === "review" && (
+              <button
+                type="button"
+                disabled={cart.length === 0}
+                onClick={() => setMobileCheckoutStep("payment")}
+                className="flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-blue-600 px-4 py-3 text-sm font-bold text-white shadow-lg shadow-blue-600/20 transition hover:bg-blue-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none lg:hidden"
+              >
+                Lanjut ke pembayaran
+              </button>
+            )}
             <button
               type="button"
               disabled={loading || cart.length === 0 || (channel === "offline" && !selectedPaymentAccount) || (channel === "offline" && paymentMethod === "Tunai" && tendered > 0 && tendered < netTotalToReceive)}
               onClick={handleCheckout}
-              className="flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-blue-600 px-4 py-3 text-sm font-bold text-white shadow-lg shadow-blue-600/20 transition hover:bg-blue-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none"
+              className={`min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-blue-600 px-4 py-3 text-sm font-bold text-white shadow-lg shadow-blue-600/20 transition hover:bg-blue-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none ${mobileCartOpen && mobileCheckoutStep === "review" ? "hidden lg:flex" : "flex"}`}
             >
               {loading ? "Memproses pembayaran…" : `Bayar & Simpan · ${fmtIDR(netTotalToReceive)}`}
             </button>
@@ -1559,7 +1603,10 @@ export function PosClient({
         <div className="lg:hidden fixed inset-x-0 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-30 px-3 pt-2 pb-2 bg-gradient-to-t from-slate-100 via-slate-100 to-transparent pointer-events-none">
           <button
             type="button"
-            onClick={() => setMobileCartOpen(true)}
+            onClick={() => {
+              setMobileCheckoutStep("review");
+              setMobileCartOpen(true);
+            }}
             className="w-full pointer-events-auto flex items-center justify-between gap-3 px-4 py-3.5 rounded-2xl bg-blue-600 text-white shadow-xl shadow-blue-600/25 active:scale-[0.99] transition disabled:opacity-50"
             disabled={cart.length === 0}
           >
@@ -1767,6 +1814,7 @@ export function PosClient({
                 onClick={() => {
                   setCheckoutSuccess(null);
                   setMobileCartOpen(false);
+                  setMobileCheckoutStep("review");
                 }}
                 className="flex-1 py-2.5 px-3 rounded-xl bg-blue-600 text-white font-semibold text-xs hover:bg-blue-700"
               >
