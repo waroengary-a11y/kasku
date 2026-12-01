@@ -80,7 +80,15 @@ export function EmployeeBottomNav({
   const [menuOpen, setMenuOpen] = useState(false);
   const permissionsPending = !isOwner && permissions === null;
   const allowedItems = useMemo(
-    () => permissionsPending ? [] : menuItems.filter((item) => isOwner || hasPagePermission(permissions, item.permission)),
+    () =>
+      permissionsPending
+        ? []
+        : menuItems.filter(
+            (item) =>
+              isOwner ||
+              hasPagePermission(permissions, item.permission) ||
+              (item.href === "/" && hasPagePermission(permissions, "pos")),
+          ),
     [isOwner, permissions, permissionsPending],
   );
   const primaryItems = allowedItems.slice(0, 3);

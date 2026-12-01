@@ -1,4 +1,6 @@
 import { requirePageSession } from "@/lib/require-page-session";
+import { redirect } from "next/navigation";
+import { getFirstAllowedPage, hasPagePermission } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { AppShell } from "@/components/AppShell";
 import { DashboardClient, type DashboardPayload } from "@/components/DashboardClient";
@@ -46,9 +48,12 @@ function buildAgingBuckets(
 }
 
 export default async function HomePage() {
-  const { session, company, isOwner } = await requirePageSession("dashboard");
+  const { session, company, isOwner, permissions } = await requirePageSession();
 
   if (!isOwner) {
+    if (!hasPagePermission(permissions, "dashboard") && !hasPagePermission(permissions, "pos")) {
+      redirect(getFirstAllowedPage(permissions));
+    }
     const activeShift = await prisma.cashierShift.findUnique({
       where: { registerLockKey: company.id },
     });
