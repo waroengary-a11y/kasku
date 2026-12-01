@@ -115,6 +115,7 @@ export function PosClient({
   allowedSalesChannels,
   isOwner,
   cashierId,
+  userName = "Kasir",
 }: {
   company: { id: string; name: string; address: string | null; phone: string | null };
   products: ProductItem[];
@@ -124,6 +125,7 @@ export function PosClient({
   allowedSalesChannels?: ChannelId[];
   isOwner: boolean;
   cashierId: string;
+  userName?: string;
 }) {
   const router = useRouter();
   const {
@@ -136,6 +138,9 @@ export function PosClient({
   const shiftCacheKey = `${company.id}:${cashierId}`;
 
   const [channel, setChannel] = useState<ChannelId>(visibleChannels[0] ?? "offline");
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const mobileAccountMenuRef = useRef<HTMLDivElement | null>(null);
+  const desktopAccountMenuRef = useRef<HTMLDivElement | null>(null);
   const [selectedCat, setSelectedCat] = useState("all");
   const [search, setSearch] = useState("");
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -249,6 +254,29 @@ export function PosClient({
     setBottomNavHidden(false);
     setBottomNavLogoutError("");
   }, [setBottomNavHidden, setBottomNavLogoutError]);
+
+  useEffect(() => {
+    if (!accountMenuOpen) return;
+    function handleOutsideClick(event: MouseEvent) {
+      const target = event.target as Node;
+      if (
+        mobileAccountMenuRef.current?.contains(target) ||
+        desktopAccountMenuRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setAccountMenuOpen(false);
+    }
+    function handleEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") setAccountMenuOpen(false);
+    }
+    document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [accountMenuOpen]);
 
   function openMobileCart() {
     setBottomNavHidden(true);
@@ -822,30 +850,74 @@ export function PosClient({
 
   return (
     <div className="min-h-screen lg:h-screen lg:overflow-hidden bg-slate-100 flex flex-col pb-24 lg:pb-0 print:min-h-0 print:h-auto print:overflow-visible print:bg-white print:pb-0">
-      {/* Top Bar Kasir */}
-      <header className="print:hidden bg-white border-b border-slate-200 px-3 py-2.5 sm:px-4 sm:py-3 flex items-center justify-between sticky top-0 z-30">
+      {/* Mobile Header (Seragam dengan AppShell) */}
+      <header className="lg:hidden bg-gradient-to-r from-blue-700 via-blue-700 to-blue-800 text-white px-4 py-3.5 flex items-center justify-between sticky top-0 z-30 shadow-xs print:hidden">
+        <Link
+          href="/"
+          className="p-1 -ml-1 rounded-lg text-white hover:bg-white/10 active:scale-95 transition"
+          aria-label="Kembali ke Beranda"
+        >
+          <ArrowLeft size={20} />
+        </Link>
+        <div className="font-bold text-white text-base tracking-tight truncate max-w-[210px] text-center">
+          Kasir POS
+        </div>
+        <div ref={mobileAccountMenuRef} className="relative">
+          <button
+            type="button"
+            onClick={() => setAccountMenuOpen((open) => !open)}
+            aria-expanded={accountMenuOpen}
+            aria-label="Menu akun"
+            className="flex h-8 w-8 items-center justify-center rounded-full border border-white/30 bg-white/15 text-xs font-bold text-white hover:bg-white/25 active:scale-95 transition"
+          >
+            {userName.slice(0, 1).toUpperCase()}
+          </button>
+          {accountMenuOpen && (
+            <div className="absolute right-0 top-full mt-2 w-60 rounded-2xl border border-slate-200 bg-white p-2 text-slate-800 shadow-xl z-50">
+              <div className="border-b border-slate-100 px-3 py-2">
+                <p className="truncate text-sm font-bold text-slate-900">{userName}</p>
+                <p className="truncate text-xs text-slate-500">{company.name}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setAccountMenuOpen(false);
+                  void handleLogout();
+                }}
+                disabled={loggingOut}
+                className="mt-1.5 flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-50"
+              >
+                <LogOut size={16} className="shrink-0" />
+                <span className="flex-1">{loggingOut ? "Memproses…" : "Keluar / Tutup Shift"}</span>
+              </button>
+            </div>
+          )}
+        </div>
+      </header>
+
+      {/* Desktop Top Bar Kasir */}
+      <header className="hidden lg:flex print:hidden bg-white border-b border-slate-200 px-4 py-3 items-center justify-between sticky top-0 z-30">
         <div className="flex items-center gap-2.5 min-w-0">
           <Link
             href="/"
-            className="hidden lg:inline-flex p-2 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition shrink-0"
-            title="Kembali ke Dashboard KASKU"
+            className="inline-flex p-2 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition shrink-0"
+            title="Kembali ke Beranda KASKU"
           >
             <ArrowLeft className="w-5 h-5" />
           </Link>
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <h1 className="font-bold text-slate-900 text-base sm:text-lg leading-tight">Kasir POS</h1>
-              <span className="text-[10px] sm:text-[11px] font-semibold bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full truncate max-w-28 sm:max-w-none">
+              <h1 className="font-bold text-slate-900 text-lg leading-tight">Kasir POS</h1>
+              <span className="text-[11px] font-semibold bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full truncate">
                 {company.name}
               </span>
             </div>
-            <p className="text-[11px] sm:text-xs text-slate-500 truncate">Pilih produk untuk membuat transaksi</p>
+            <p className="text-xs text-slate-500 truncate">Pilih produk untuk membuat transaksi</p>
           </div>
         </div>
 
-        {/* Tipe Pelanggan / Channel Selector */}
-        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-          <div className="hidden lg:flex items-center gap-2 min-w-0">
+        {/* Tipe Pelanggan / Channel Selector & Akun */}
+        <div className="flex items-center gap-2 min-w-0">
           <div className="flex items-center bg-slate-100 p-1 rounded-2xl border border-slate-200 min-w-0">
             <Users className="w-4 h-4 text-slate-500 ml-2 mr-1 hidden md:block" />
             <div className="flex gap-1 overflow-x-auto no-scrollbar">
@@ -857,7 +929,7 @@ export function PosClient({
                     key={cid}
                     type="button"
                     onClick={() => handleChannelChange(cid)}
-                    className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap ${
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap ${
                       channel === cid
                         ? "bg-white text-slate-900 shadow-xs border border-slate-200"
                         : "text-slate-600 hover:text-slate-900"
@@ -874,18 +946,38 @@ export function PosClient({
             </div>
           </div>
 
+          <div ref={desktopAccountMenuRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setAccountMenuOpen((open) => !open)}
+              aria-expanded={accountMenuOpen}
+              aria-label="Menu akun"
+              title="Menu akun"
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-blue-600 text-xs font-bold text-white hover:bg-blue-700 transition"
+            >
+              {userName.slice(0, 1).toUpperCase()}
+            </button>
+            {accountMenuOpen && (
+              <div className="absolute right-0 top-full mt-2 w-60 rounded-2xl border border-slate-200 bg-white p-2 text-slate-800 shadow-xl z-50">
+                <div className="border-b border-slate-100 px-3 py-2">
+                  <p className="truncate text-sm font-bold text-slate-900">{userName}</p>
+                  <p className="truncate text-xs text-slate-500">{company.name}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAccountMenuOpen(false);
+                    void handleLogout();
+                  }}
+                  disabled={loggingOut}
+                  className="mt-1.5 flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-50"
+                >
+                  <LogOut size={16} className="shrink-0" />
+                  <span className="flex-1">{loggingOut ? "Memproses…" : "Keluar / Tutup Shift"}</span>
+                </button>
+              </div>
+            )}
           </div>
-          <button
-            type="button"
-            onClick={() => void handleLogout()}
-            disabled={loggingOut}
-            title="Keluar dan tutup shift"
-            aria-label="Keluar dan tutup shift"
-            className="hidden lg:inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-          >
-            <LogOut size={16} />
-            <span>{loggingOut ? "Keluar…" : "Keluar"}</span>
-          </button>
         </div>
       </header>
 

@@ -97,7 +97,7 @@ export function EmployeeBottomNav({
       <nav
         aria-label="Navigasi bawah"
         aria-busy="true"
-        className="fixed inset-x-0 bottom-0 z-50 grid grid-cols-5 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-6px_22px_rgba(15,23,42,0.08)] lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-50 grid grid-cols-4 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-6px_22px_rgba(15,23,42,0.08)] lg:hidden"
       >
         {Array.from({ length: 4 }, (_, index) => (
           <span key={index} aria-hidden="true" className="flex min-w-0 flex-col items-center justify-center gap-1 px-1 py-2">
@@ -105,16 +105,6 @@ export function EmployeeBottomNav({
             <span className="h-2 w-10 animate-pulse rounded bg-slate-200" />
           </span>
         ))}
-        <button
-          type="button"
-          onClick={() => void onLogout()}
-          disabled={loggingOut}
-          aria-label="Keluar"
-          className="flex min-w-0 flex-col items-center justify-center gap-1 px-1 py-2 text-[10px] font-semibold text-slate-500 hover:text-rose-600 disabled:opacity-50"
-        >
-          <LogOut size={20} />
-          <span>{loggingOut ? "Keluar…" : "Keluar"}</span>
-        </button>
       </nav>
     );
   }
@@ -175,7 +165,7 @@ export function EmployeeBottomNav({
         </div>
       )}
 
-      <nav aria-label="Navigasi bawah" className="fixed inset-x-0 bottom-0 z-50 grid grid-cols-5 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-6px_22px_rgba(15,23,42,0.08)] lg:hidden">
+      <nav aria-label="Navigasi bawah" className="fixed inset-x-0 bottom-0 z-50 grid grid-cols-4 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-6px_22px_rgba(15,23,42,0.08)] lg:hidden">
         {Array.from({ length: 3 }, (_, index) => {
           const item = primaryItems[index - firstPrimarySlot];
           if (!item) return <span key={`empty-${index}`} aria-hidden="true" />;
@@ -202,16 +192,6 @@ export function EmployeeBottomNav({
         >
           <Ellipsis size={21} />
           <span>Menu</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => void onLogout()}
-          disabled={loggingOut}
-          aria-label="Keluar"
-          className="flex min-w-0 flex-col items-center justify-center gap-1 px-1 py-2 text-[10px] font-semibold text-slate-500 hover:text-rose-600 disabled:opacity-50"
-        >
-          <LogOut size={20} />
-          <span>{loggingOut ? "Keluar…" : "Keluar"}</span>
         </button>
       </nav>
     </>

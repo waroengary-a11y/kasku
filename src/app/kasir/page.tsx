@@ -44,6 +44,7 @@ export default async function KasirPage() {
       allowedSalesChannels={allowedSalesChannels}
       isOwner={isOwner}
       cashierId={session.userId}
+      userName={session.name}
     />
   );
 }

@@ -2,7 +2,9 @@ import { requirePageSession } from "@/lib/require-page-session";
 import { prisma } from "@/lib/prisma";
 import { AppShell } from "@/components/AppShell";
 import { DashboardClient, type DashboardPayload } from "@/components/DashboardClient";
+import { CashierDashboardClient, type CashierDashboardPayload } from "@/components/CashierDashboardClient";
 import { getCashBankAccountsWithBalance } from "@/lib/accounting";
+import { getShiftCashSummary } from "@/lib/pos-shift";
 import { headers } from "next/headers";
 import { userAgent } from "next/server";
 
@@ -44,7 +46,125 @@ function buildAgingBuckets(
 }
 
 export default async function HomePage() {
-  const { session, company } = await requirePageSession("dashboard");
+  const { session, company, isOwner } = await requirePageSession("dashboard");
+
+  if (!isOwner) {
+    const activeShift = await prisma.cashierShift.findUnique({
+      where: { registerLockKey: company.id },
+    });
+    const ownActiveShift = activeShift && activeShift.status !== "CLOSED" && activeShift.cashierId === session.userId
+      ? activeShift
+      : null;
+
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+
+    const [shiftSummary, transactions] = await Promise.all([
+      ownActiveShift
+        ? getShiftCashSummary(company.id, ownActiveShift.id, ownActiveShift.cashAccountId, ownActiveShift.openedAt)
+        : Promise.resolve(null),
+      prisma.posTransaction.findMany({
+        where: ownActiveShift
+          ? {
+              shiftId: ownActiveShift.id,
+              invoice: { is: { status: { not: "VOID" } } },
+            }
+          : {
+              companyId: company.id,
+              cashierId: session.userId,
+              createdAt: { gte: todayStart },
+              invoice: { is: { status: { not: "VOID" } } },
+            },
+        select: {
+          id: true,
+          transactionNo: true,
+          channelId: true,
+          paymentMethod: true,
+          grandTotal: true,
+          createdAt: true,
+        },
+        orderBy: { createdAt: "desc" },
+      }),
+    ]);
+
+    let tunaiCount = 0;
+    let tunaiTotal = 0;
+    let qrisCount = 0;
+    let qrisTotal = 0;
+    let otherCount = 0;
+    let otherTotal = 0;
+
+    for (const tx of transactions) {
+      const amount = Math.round(Number(tx.grandTotal));
+      if (tx.paymentMethod === "Tunai") {
+        tunaiCount += 1;
+        tunaiTotal += amount;
+      } else if (tx.paymentMethod === "QRIS") {
+        qrisCount += 1;
+        qrisTotal += amount;
+      } else {
+        otherCount += 1;
+        otherTotal += amount;
+      }
+    }
+
+    const totalSales = tunaiTotal + qrisTotal + otherTotal;
+    const transactionCount = transactions.length;
+    const openingCash = ownActiveShift ? Math.round(Number(ownActiveShift.openingCash)) : 0;
+    const otherCashMovement = shiftSummary?.otherCashMovement ?? 0;
+    const cashBalance = ownActiveShift
+      ? openingCash + (shiftSummary?.cashSales ?? tunaiTotal) + otherCashMovement
+      : tunaiTotal;
+    const qrisBalance = qrisTotal;
+    const otherNonCashBalance = otherTotal;
+    const totalBalance = cashBalance + qrisBalance + otherNonCashBalance;
+
+    const cashierPayload: CashierDashboardPayload = {
+      periodLabel: ownActiveShift ? "Shift Aktif" : "Hari Ini",
+      shift: ownActiveShift
+        ? {
+            id: ownActiveShift.id,
+            status: ownActiveShift.status,
+            cashierName: ownActiveShift.cashierName,
+            cashAccountName: ownActiveShift.cashAccountName,
+            openedAt: ownActiveShift.openedAt.toISOString(),
+            openingCash,
+            cashSales: shiftSummary?.cashSales ?? tunaiTotal,
+            otherCashMovement,
+          }
+        : null,
+      totalBalance,
+      cashBalance,
+      qrisBalance,
+      otherNonCashBalance,
+      summary: {
+        transactionCount,
+        totalSales,
+        averageTicket: transactionCount > 0 ? Math.round(totalSales / transactionCount) : 0,
+        tunaiCount,
+        tunaiTotal,
+        qrisCount,
+        qrisTotal,
+        otherCount,
+        otherTotal,
+      },
+      recentTransactions: transactions.slice(0, 10).map((tx) => ({
+        id: tx.id,
+        orderNo: tx.transactionNo,
+        channelId: tx.channelId,
+        paymentMethod: tx.paymentMethod,
+        grandTotal: Math.round(Number(tx.grandTotal)),
+        createdAt: tx.createdAt.toISOString(),
+      })),
+    };
+
+    return (
+      <AppShell companyName={company.name} userName={session.name} isDemo={company.isDemo} isOwner={isOwner}>
+        <CashierDashboardClient data={cashierPayload} userName={session.name} />
+      </AppShell>
+    );
+  }
+
   const requestHeaders = await headers();
   const deviceType = userAgent({ headers: requestHeaders }).device.type;
   const isMobileView = deviceType === "mobile" || deviceType === "tablet";
@@ -297,7 +417,7 @@ export default async function HomePage() {
   };
 
   return (
-    <AppShell companyName={company.name} userName={session.name} isDemo={company.isDemo}>
+    <AppShell companyName={company.name} userName={session.name} isDemo={company.isDemo} isOwner={isOwner}>
       <DashboardClient
         data={payload}
         companyName={company.name}
