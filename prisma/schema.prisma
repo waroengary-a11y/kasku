@@ -391,6 +391,9 @@ model PosTransaction {
   cashAccountName  String?
   itemsJson        String
   notes            String?
+  // ID unik dari HP kasir (idempotency key) untuk transaksi offline:
+  // kiriman ulang dengan ID yang sama tidak membuat transaksi dobel.
+  clientMutationId String?
   createdAt        DateTime @default(now())
 
   company Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
@@ -398,6 +401,7 @@ model PosTransaction {
   cashierShift CashierShift? @relation(fields: [shiftId], references: [id], onDelete: SetNull)
 
   @@unique([companyId, transactionNo])
+  @@unique([companyId, clientMutationId])
   @@index([companyId, transDate, createdAt])
   @@index([companyId, channelId, transDate])
   @@index([invoiceId])

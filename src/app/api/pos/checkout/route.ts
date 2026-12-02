@@ -70,6 +70,7 @@ export async function POST(req: Request) {
       deliverySubsidy = 0,
       notes,
       tenderedAmount = 0,
+      clientMutationId,
     } = body as {
       contactId?: string;
       items: PosItemInput[];
@@ -83,6 +84,8 @@ export async function POST(req: Request) {
       deliverySubsidy?: number;
       notes?: string;
       tenderedAmount?: number;
+      // ID unik dari HP kasir (idempotency key) untuk transaksi offline.
+      clientMutationId?: string;
     };
 
     if (!CHANNEL_IDS.includes(channelId as ChannelId)) {
@@ -94,6 +97,56 @@ export async function POST(req: Request) {
 
     if (!items || !Array.isArray(items) || items.length === 0) {
       return NextResponse.json({ error: "Pilih minimal 1 produk." }, { status: 400 });
+    }
+
+    // Idempotency: kiriman ulang (mis. antrean offline terkirim 2x atau
+    // retry setelah timeout) dengan clientMutationId yang sama langsung
+    // mengembalikan invoice yang sudah ada, tanpa membuat transaksi baru.
+    // Dicek sebelum shift/lease supaya replay tetap berhasil walau shift
+    // sudah ditutup setelah transaksi pertama tersimpan.
+    const mutationId =
+      typeof clientMutationId === "string" && clientMutationId.trim()
+        ? clientMutationId.trim()
+        : null;
+    if (mutationId) {
+      const existing = await prisma.posTransaction.findFirst({
+        where: { companyId: session.companyId, clientMutationId: mutationId },
+        select: {
+          invoiceId: true,
+          transactionNo: true,
+          grandTotal: true,
+          paymentMethod: true,
+          commissionAmount: true,
+          fixedFeeAmount: true,
+          createdAt: true,
+        },
+      });
+      if (existing) {
+        const existingInvoice = existing.invoiceId
+          ? await prisma.salesInvoice.findUnique({
+              where: { id: existing.invoiceId },
+              select: { invoiceNo: true },
+            })
+          : null;
+        const existingTotal = Number(existing.grandTotal) || 0;
+        return NextResponse.json({
+          success: true,
+          replayed: true,
+          invoice: {
+            id: existing.invoiceId ?? existing.transactionNo,
+            invoiceNo: existingInvoice?.invoiceNo ?? existing.transactionNo,
+            transactionNo: existing.transactionNo,
+            grandTotal: existingTotal,
+            netRevenue: existingTotal,
+            commissionAmount: Number(existing.commissionAmount) || 0,
+            fixedFeeAmount: Number(existing.fixedFeeAmount) || 0,
+            paymentMethod: existing.paymentMethod,
+            tenderedAmount: existingTotal,
+            changeAmount: 0,
+            createdAt: existing.createdAt,
+          },
+        });
+      }
     }
 
     // Untuk channel online, akun penerimaan berasal dari pemetaan Piutang Platform.
@@ -325,6 +378,7 @@ export async function POST(req: Request) {
           fixedFeeAmount,
           deliverySubsidyAmount,
           notes: typeof notes === "string" ? notes : undefined,
+          clientMutationId: mutationId ?? undefined,
         })
       // The Prisma transaction below is only for local SQLite. D1 commits the full
       // checkout through its native atomic batch in createPosCheckoutWithD1Batch.
@@ -678,6 +732,7 @@ export async function POST(req: Request) {
           cashAccountName: isOnlineChannel ? null : cashAccountName,
           itemsJson: JSON.stringify(processedItems.map(({ productId, description, qty, unitPrice, lineTotal }) => ({ productId, description, qty, unitPrice, lineTotal }))),
           notes: typeof notes === "string" && notes.trim() ? notes.trim() : null,
+          clientMutationId: mutationId ?? undefined,
         },
       });
 

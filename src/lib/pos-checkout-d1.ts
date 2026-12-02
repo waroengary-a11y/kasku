@@ -55,6 +55,8 @@ export interface D1PosCheckoutInput {
   fixedFeeAmount: number;
   deliverySubsidyAmount: number;
   notes?: string;
+  // ID unik dari HP kasir (idempotency key) untuk transaksi offline.
+  clientMutationId?: string;
 }
 
 function assertBalancedJournal(lines: JournalLineInput[]) {
@@ -315,7 +317,7 @@ export async function createPosCheckoutWithD1Batch(
 
     statements.push(prepareD1Statement(
       db,
-      `INSERT INTO "PosTransaction" ("id","companyId","transactionNo","invoiceId","shiftId","cashierId","cashierName","channelId","channelName","contactName","transDate","subtotal","discountTotal","commissionAmount","fixedFeeAmount","deliverySubsidy","grandTotal","paymentMethod","cashAccountId","cashAccountName","itemsJson","notes","createdAt") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO "PosTransaction" ("id","companyId","transactionNo","invoiceId","shiftId","cashierId","cashierName","channelId","channelName","contactName","transDate","subtotal","discountTotal","commissionAmount","fixedFeeAmount","deliverySubsidy","grandTotal","paymentMethod","cashAccountId","cashAccountName","itemsJson","notes","clientMutationId","createdAt") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       [
         crypto.randomUUID(), companyId, orderNo, invoiceId, input.shiftId, input.cashierId, input.cashierName,
         channelId, channel, transactionContact?.name ?? channel, nowIso, input.grossSubtotal,
@@ -326,6 +328,7 @@ export async function createPosCheckoutWithD1Batch(
         input.isOnlineChannel ? null : input.cashAccountName,
         JSON.stringify(items.map(({ productId, description, qty, unitPrice, lineTotal }) => ({ productId, description, qty, unitPrice, lineTotal }))),
         typeof input.notes === "string" && input.notes.trim() ? input.notes.trim() : null,
+        input.clientMutationId ?? null,
         nowIso,
       ],
     ));

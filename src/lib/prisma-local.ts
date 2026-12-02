@@ -32,6 +32,13 @@ function ensureSqliteInitialized(
     if (productColumns.length && !productColumns.some((column) => column.name === "imageKey")) {
       db.exec('ALTER TABLE "Product" ADD COLUMN "imageKey" TEXT');
     }
+    // Idempotency key transaksi offline APK: tambah kolom kalau dev.db lama
+    // belum punya (pola yang sama seperti imageKey di atas).
+    const posColumns = db.prepare('PRAGMA table_info("PosTransaction")').all() as Array<{ name: string }>;
+    if (posColumns.length && !posColumns.some((column) => column.name === "clientMutationId")) {
+      db.exec('ALTER TABLE "PosTransaction" ADD COLUMN "clientMutationId" TEXT');
+      db.exec('CREATE UNIQUE INDEX IF NOT EXISTS "PosTransaction_companyId_clientMutationId_key" ON "PosTransaction"("companyId", "clientMutationId") WHERE "clientMutationId" IS NOT NULL');
+    }
   } finally {
     db.close();
   }

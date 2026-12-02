@@ -319,6 +319,7 @@ CREATE TABLE "PosTransaction" (
     "cashAccountName" TEXT,
     "itemsJson" TEXT NOT NULL,
     "notes" TEXT,
+    "clientMutationId" TEXT,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT "PosTransaction_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "Company" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
     CONSTRAINT "PosTransaction_invoiceId_fkey" FOREIGN KEY ("invoiceId") REFERENCES "SalesInvoice" ("id") ON DELETE SET NULL ON UPDATE CASCADE,
@@ -577,6 +578,7 @@ CREATE INDEX IF NOT EXISTS "SalesInvoice_companyId_transDate_createdAt_idx" ON "
 CREATE INDEX IF NOT EXISTS "SalesInvoice_companyId_status_idx" ON "SalesInvoice"("companyId", "status");
 CREATE INDEX IF NOT EXISTS "SalesInvoiceItem_salesInvoiceId_idx" ON "SalesInvoiceItem"("salesInvoiceId");
 CREATE UNIQUE INDEX "PosTransaction_companyId_transactionNo_key" ON "PosTransaction"("companyId", "transactionNo");
+CREATE UNIQUE INDEX "PosTransaction_companyId_clientMutationId_key" ON "PosTransaction"("companyId", "clientMutationId") WHERE "clientMutationId" IS NOT NULL;
 CREATE UNIQUE INDEX "CashierShift_registerLockKey_key" ON "CashierShift"("registerLockKey");
 CREATE INDEX "CashierShift_companyId_status_openedAt_idx" ON "CashierShift"("companyId", "status", "openedAt");
 CREATE INDEX "CashierShift_cashierId_openedAt_idx" ON "CashierShift"("cashierId", "openedAt");
