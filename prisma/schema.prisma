@@ -485,6 +485,7 @@ model PurchaseInvoice {
   paidAmount     Decimal  @default(0)
   balanceDue     Decimal  @default(0)
   journalEntryId String?
+  createdById    String?
   isDemoData     Boolean  @default(false)
   createdAt      DateTime @default(now())
 
@@ -495,6 +496,7 @@ model PurchaseInvoice {
   @@unique([companyId, billNo])
   @@index([companyId, transDate, createdAt])
   @@index([companyId, status])
+  @@index([companyId, createdById])
 }
 
 model PurchaseInvoiceItem {

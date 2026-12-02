@@ -4,12 +4,26 @@ import { prisma } from "@/lib/prisma";
 import { createBalancedJournal, getNextDocNumber } from "@/lib/accounting";
 import { getChannelSettings } from "@/lib/channel-settings-server";
 
-export async function GET() {
+export async function GET(req: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
+  // ?mine=true (dipakai APK): kasir hanya melihat faktur yang ia buat
+  // sendiri. Owner tetap melihat semua.
+  const { searchParams } = new URL(req.url);
+  const mineOnly = searchParams.get("mine") === "true";
+  const where: { companyId: string; createdById?: string } = { companyId: session.companyId };
+  if (mineOnly) {
+    const membership = await prisma.companyUser.findUnique({
+      where: { companyId_userId: { companyId: session.companyId, userId: session.userId } },
+      select: { role: { select: { name: true } } },
+    });
+    const isOwner = membership?.role.name === "Owner";
+    if (!isOwner) where.createdById = session.userId;
+  }
+
   const invoices = await prisma.purchaseInvoice.findMany({
-    where: { companyId: session.companyId },
+    where,
     include: {
       contact: { select: { id: true, name: true } },
       items: {
@@ -215,6 +229,7 @@ export async function POST(req: Request) {
     const invoice = await prisma.purchaseInvoice.create({
       data: {
         companyId: session.companyId,
+        createdById: session.userId,
         billNo,
         contactId,
         transDate: new Date(transDate),

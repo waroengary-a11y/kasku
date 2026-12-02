@@ -39,6 +39,13 @@ function ensureSqliteInitialized(
       db.exec('ALTER TABLE "PosTransaction" ADD COLUMN "clientMutationId" TEXT');
       db.exec('CREATE UNIQUE INDEX IF NOT EXISTS "PosTransaction_companyId_clientMutationId_key" ON "PosTransaction"("companyId", "clientMutationId") WHERE "clientMutationId" IS NOT NULL');
     }
+    // Pencatat pembuat faktur pembelian (filter "punya saya" di APK):
+    // tambah kolom kalau dev.db lama belum punya.
+    const purchaseColumns = db.prepare('PRAGMA table_info("PurchaseInvoice")').all() as Array<{ name: string }>;
+    if (purchaseColumns.length && !purchaseColumns.some((column) => column.name === "createdById")) {
+      db.exec('ALTER TABLE "PurchaseInvoice" ADD COLUMN "createdById" TEXT');
+      db.exec('CREATE INDEX IF NOT EXISTS "PurchaseInvoice_companyId_createdById_idx" ON "PurchaseInvoice"("companyId", "createdById")');
+    }
   } finally {
     db.close();
   }

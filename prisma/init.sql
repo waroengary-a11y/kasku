@@ -356,6 +356,7 @@ CREATE TABLE "PurchaseInvoice" (
     "paidAmount" DECIMAL NOT NULL DEFAULT 0,
     "balanceDue" DECIMAL NOT NULL DEFAULT 0,
     "journalEntryId" TEXT,
+    "createdById" TEXT,
     "isDemoData" BOOLEAN NOT NULL DEFAULT false,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT "PurchaseInvoice_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "Company" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
