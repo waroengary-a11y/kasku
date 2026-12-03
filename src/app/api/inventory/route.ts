@@ -7,10 +7,11 @@ import { getChannelSettings } from "@/lib/channel-settings-server";
 export async function GET() {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const companyId = session.companyId;
 
-  const [stocks, movements, channelSettings] = await Promise.all([
+  const [stocks, movements, channelSettings, warehouse, products] = await Promise.all([
     prisma.warehouseStock.findMany({
-      where: { warehouse: { companyId: session.companyId }, product: { isPurchased: true } },
+      where: { warehouse: { companyId }, product: { isPurchased: true } },
       include: {
         warehouse: { select: { id: true, code: true, name: true } },
         product: { select: { id: true, sku: true, name: true, unit: true, buyPrice: true, sellPrice: true } },
@@ -18,7 +19,7 @@ export async function GET() {
       orderBy: [{ product: { name: "asc" } }],
     }),
     prisma.stockMovement.findMany({
-      where: { warehouse: { companyId: session.companyId } },
+      where: { warehouse: { companyId } },
       include: {
         warehouse: { select: { id: true, name: true } },
         product: { select: { id: true, sku: true, name: true, unit: true } },
@@ -26,15 +27,51 @@ export async function GET() {
       orderBy: { movementDate: "desc" },
       take: 50,
     }),
-    getChannelSettings(session.companyId),
+    getChannelSettings(companyId),
+    prisma.warehouse.findFirst({
+      where: { companyId },
+      orderBy: [{ isDefault: "desc" }, { name: "asc" }],
+    }),
+    prisma.product.findMany({
+      where: { companyId, isPurchased: true },
+      select: { id: true, sku: true, name: true, unit: true, buyPrice: true },
+      orderBy: { name: "asc" },
+    }),
   ]);
 
+  const recipes = channelSettings.recipes ?? {};
   const recipeProductIds = new Set(
-    Object.keys(channelSettings.recipes ?? {}).filter(
-      (id) => (channelSettings.recipes?.[id]?.length ?? 0) > 0
-    )
+    Object.keys(recipes).filter((id) => (recipes[id]?.length ?? 0) > 0),
   );
   const visibleStocks = stocks.filter((s) => !recipeProductIds.has(s.productId));
+
+  // Ringkasan stok bahan baku di gudang utama untuk APK (dibaca langsung dari WarehouseStock).
+  const stockMap = new Map<string, { qtyOnHand: number; avgCost: number }>();
+  if (warehouse) {
+    for (const s of stocks) {
+      if (s.warehouseId === warehouse.id) {
+        stockMap.set(s.productId, { qtyOnHand: Number(s.qtyOnHand), avgCost: Number(s.avgCost) });
+      }
+    }
+  }
+
+  const unitConversions = channelSettings.unitConversions ?? {};
+  const minStocks = channelSettings.minStocks ?? {};
+  const items = products
+    .filter((p) => !recipeProductIds.has(p.id))
+    .map((p) => {
+      const conv = unitConversions[p.id];
+      const stock = stockMap.get(p.id);
+      return {
+        productId: p.id,
+        name: p.name,
+        sku: p.sku,
+        unit: conv?.stockUnit || p.unit,
+        qtyOnHand: stock ? stock.qtyOnHand : 0,
+        avgCost: stock ? stock.avgCost : Number(p.buyPrice),
+        minStock: minStocks[p.id] ?? 0,
+      };
+    });
 
   return NextResponse.json({
     stocks: visibleStocks.map((s) => ({
@@ -56,6 +93,10 @@ export async function GET() {
       warehouse: m.warehouse,
       product: m.product,
     })),
+    warehouse: warehouse
+      ? { id: warehouse.id, name: warehouse.name, isDefault: warehouse.isDefault }
+      : null,
+    items,
   });
 }
 

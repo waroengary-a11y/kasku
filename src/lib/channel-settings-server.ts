@@ -6,12 +6,20 @@ export * from "./channel-settings";
 const KEY_PREFIX = "ch_v2:";
 
 export async function getChannelSettings(companyId: string): Promise<ChannelSettingsPayload> {
-  const company = await prisma.company.findUnique({
-    where: { id: companyId },
-    select: { planTier: true },
-  });
+  let raw = "";
+  try {
+    const company = await prisma.company.findUnique({
+      where: { id: companyId },
+      select: { planTier: true },
+    });
+    raw = company?.planTier ?? "";
+  } catch {
+    // Kolom planTier belum ada di database (atau query gagal): pakai
+    // pengaturan default supaya halaman Kasir + GET /api/channel-settings
+    // tidak 500. Perbaikan permanen: migrasi D1 202612020004.
+    return DEFAULT_CHANNEL_SETTINGS;
+  }
 
-  const raw = company?.planTier ?? "";
   if (!raw.startsWith(KEY_PREFIX)) return DEFAULT_CHANNEL_SETTINGS;
 
   try {

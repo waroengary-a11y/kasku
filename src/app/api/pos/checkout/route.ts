@@ -215,7 +215,7 @@ export async function POST(req: Request) {
     if (!targetContactId) {
       if (isOnlineChannel) {
         const platformName = channel || channelId;
-        let platformContact = await prisma.contact.findFirst({
+        const platformContact = await prisma.contact.findFirst({
           where: {
             companyId: session.companyId,
             type: { contains: "customer" },
@@ -228,18 +228,18 @@ export async function POST(req: Request) {
           targetContactId = platformContact.id;
         }
       } else {
-        let defaultContact = await prisma.contact.findFirst({
+        // Dine In / offline: pakai kontak "Pelanggan Umum". Jangan pernah
+        // fallback ke sembarang kontak pelanggan — sebelumnya fallback itu
+        // mengambil kontak customer pertama di database, yang kebetulan
+        // "GoFood" (dibuat otomatis dari order GoFood), sehingga semua
+        // struk Dine In tercatat pelanggannya GoFood.
+        const defaultContact = await prisma.contact.findFirst({
           where: {
             companyId: session.companyId,
             type: { contains: "customer" },
             name: { in: ["Pelanggan Umum", "Umum", "Pelanggan Kasir", "Customer"] },
           },
         });
-        if (!defaultContact) {
-          defaultContact = await prisma.contact.findFirst({
-            where: { companyId: session.companyId, type: { contains: "customer" } },
-          });
-        }
         if (!defaultContact) {
           targetContactId = await createPosContact(session.companyId, "Pelanggan Umum", d1);
         } else {

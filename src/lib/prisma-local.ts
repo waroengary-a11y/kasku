@@ -28,6 +28,13 @@ function ensureSqliteInitialized(
         db.exec(sql);
       }
     }
+    // Pengaturan channel disimpan di Company.planTier (JSON prefix ch_v2:):
+    // tambah kolom kalau dev.db lama belum punya, supaya
+    // GET /api/channel-settings tidak 500 di lokal.
+    const companyColumns = db.prepare('PRAGMA table_info("Company")').all() as Array<{ name: string }>;
+    if (companyColumns.length && !companyColumns.some((column) => column.name === "planTier")) {
+      db.exec('ALTER TABLE "Company" ADD COLUMN "planTier" TEXT NOT NULL DEFAULT \'starter\'');
+    }
     const productColumns = db.prepare('PRAGMA table_info("Product")').all() as Array<{ name: string }>;
     if (productColumns.length && !productColumns.some((column) => column.name === "imageKey")) {
       db.exec('ALTER TABLE "Product" ADD COLUMN "imageKey" TEXT');
@@ -45,6 +52,12 @@ function ensureSqliteInitialized(
     if (purchaseColumns.length && !purchaseColumns.some((column) => column.name === "createdById")) {
       db.exec('ALTER TABLE "PurchaseInvoice" ADD COLUMN "createdById" TEXT');
       db.exec('CREATE INDEX IF NOT EXISTS "PurchaseInvoice_companyId_createdById_idx" ON "PurchaseInvoice"("companyId", "createdById")');
+    }
+    // Pencatat pembuat biaya (filter "punya saya" di APK): sama seperti pembelian.
+    const expenseColumns = db.prepare('PRAGMA table_info("Expense")').all() as Array<{ name: string }>;
+    if (expenseColumns.length && !expenseColumns.some((column) => column.name === "createdById")) {
+      db.exec('ALTER TABLE "Expense" ADD COLUMN "createdById" TEXT');
+      db.exec('CREATE INDEX IF NOT EXISTS "Expense_companyId_createdById_idx" ON "Expense"("companyId", "createdById")');
     }
   } finally {
     db.close();

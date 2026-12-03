@@ -417,6 +417,7 @@ CREATE TABLE "Expense" (
     "grandTotal" DECIMAL NOT NULL DEFAULT 0,
     "paidAmount" DECIMAL NOT NULL DEFAULT 0,
     "journalEntryId" TEXT,
+    "createdById" TEXT,
     "isDemoData" BOOLEAN NOT NULL DEFAULT false,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT "Expense_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "Company" ("id") ON DELETE CASCADE ON UPDATE CASCADE,

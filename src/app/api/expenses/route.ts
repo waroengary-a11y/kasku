@@ -3,13 +3,27 @@ import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { createBalancedJournal, getNextDocNumber } from "@/lib/accounting";
 
-export async function GET() {
+export async function GET(req: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
+  // ?mine=true: kasir hanya melihat biaya yang dibuatnya sendiri
+  // (owner tetap melihat semua). Dipakai menu Biaya di APK.
+  const mine = new URL(req.url).searchParams.get("mine") === "true";
+  let where: { companyId: string; createdById?: string } = { companyId: session.companyId };
+  if (mine) {
+    const membership = await prisma.companyUser.findUnique({
+      where: { companyId_userId: { companyId: session.companyId, userId: session.userId } },
+      select: { role: { select: { name: true } } },
+    });
+    if (membership?.role.name !== "Owner") {
+      where = { ...where, createdById: session.userId };
+    }
+  }
+
   try {
     const expenses = await prisma.expense.findMany({
-      where: { companyId: session.companyId },
+      where,
       include: {
         contact: { select: { id: true, name: true } },
         items: { include: { expense: false } },
@@ -131,6 +145,7 @@ export async function POST(req: Request) {
     const expense = await prisma.expense.create({
       data: {
         companyId: session.companyId,
+        createdById: session.userId,
         expenseNo,
         contactId: contactId || null,
         transDate: parsedDate,

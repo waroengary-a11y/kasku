@@ -566,6 +566,7 @@ model Expense {
   paidAmount     Decimal  @default(0)
   journalEntryId String?
   isDemoData     Boolean  @default(false)
+  createdById    String?
   createdAt      DateTime @default(now())
 
   company Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
@@ -575,6 +576,7 @@ model Expense {
   @@unique([companyId, expenseNo])
   @@index([companyId, transDate, createdAt])
   @@index([companyId, status])
+  @@index([companyId, createdById])
 }
 
 model ExpenseItem {
