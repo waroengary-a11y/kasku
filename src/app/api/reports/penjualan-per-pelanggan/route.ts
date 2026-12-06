@@ -3,7 +3,8 @@ import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
 export async function GET(req: Request) {
-  const session = await getSession();
+  try {
+    const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { searchParams } = new URL(req.url);
@@ -11,10 +12,20 @@ export async function GET(req: Request) {
   const endStr = searchParams.get("endDate");
   const companyId = session.companyId;
 
-  const dateWhere: Record<string, unknown> = {};
-  if (startStr) dateWhere.gte = new Date(startStr);
-  if (endStr) dateWhere.lte = new Date(`${endStr}T23:59:59.999Z`);
-  const dateFilter = Object.keys(dateWhere).length > 0 ? dateWhere : undefined;
+  // Default rentang: bulan berjalan (tanggal 1 s.d. hari ini, akhir hari).
+  // Pemakai yang mengirim startDate/endDate sendiri tetap dihormati,
+  // termasuk rentang di luar bulan berjalan. Web dan APK mengirim rentang
+  // tahun berjalan secara default; default ini hanya berlaku bila
+  // dipanggil tanpa parameter (mis. tanggal dikosongkan di klien).
+  // GROUP BY di SQL TIDAK diterapkan: respons berisi array invoices
+  // per pelanggan, yang tidak bisa direplikasi GROUP BY tanpa
+  // mengubah bentuk/isi respons.
+  const now = new Date();
+  const startDate = startStr ? new Date(startStr) : new Date(now.getFullYear(), now.getMonth(), 1);
+  const endDate = endStr
+    ? new Date(`${endStr}T23:59:59.999Z`)
+    : new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+  const dateFilter = { gte: startDate, lte: endDate };
 
   const invoices = await prisma.salesInvoice.findMany({
     where: {
@@ -24,9 +35,11 @@ export async function GET(req: Request) {
     },
     include: {
       contact: { select: { id: true, name: true, companyName: true } },
-      items: true,
+      // items hanya dipakai untuk menjumlah qty (totalTransaksi).
+      items: { select: { qty: true } },
     },
     orderBy: { transDate: "desc" },
+    take: 500,
   });
 
   // Group by customer — totalTransaksi = total kuantitas
@@ -80,4 +93,8 @@ export async function GET(req: Request) {
   );
 
   return NextResponse.json({ rows });
+  } catch (err) {
+    console.error("[GET /api/reports/penjualan-per-pelanggan]", err);
+    return NextResponse.json({ error: "Gagal mengambil laporan penjualan per pelanggan." }, { status: 500 });
+  }
 }

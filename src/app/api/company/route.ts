@@ -3,19 +3,24 @@ import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
 export async function GET() {
-  const session = await getSession();
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  try {
+    const session = await getSession();
+    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const company = await prisma.company.findUnique({
-    where: { id: session.companyId },
-    include: {
-      numberSequences: true,
-      paymentTerms: true,
-      taxes: true,
-      accountMappings: { include: { account: true } },
-    },
-  });
-  return NextResponse.json({ company });
+    const company = await prisma.company.findUnique({
+      where: { id: session.companyId },
+      include: {
+        numberSequences: true,
+        paymentTerms: true,
+        taxes: true,
+        accountMappings: { include: { account: true } },
+      },
+    });
+    return NextResponse.json({ company });
+  } catch (err) {
+    console.error("[GET /api/company]", err);
+    return NextResponse.json({ error: "Gagal mengambil data perusahaan." }, { status: 500 });
+  }
 }
 
 export async function PATCH(req: Request) {

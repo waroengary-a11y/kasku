@@ -1,5 +1,5 @@
-import bcrypt from "bcryptjs";
 import { prisma } from "../src/lib/prisma";
+import { hashPassword } from "../src/lib/password";
 import { provisionCompanyDefaults } from "../src/lib/seed-company";
 
 async function main() {
@@ -11,7 +11,7 @@ async function main() {
     return;
   }
 
-  const passwordHash = await bcrypt.hash("demo1234", 10);
+  const passwordHash = await hashPassword("demo1234");
   const user = await prisma.user.create({
     data: {
       name: "Pemilik UMKM Demo",

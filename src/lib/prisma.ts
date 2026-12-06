@@ -36,8 +36,17 @@ function createMockPrisma(): PrismaClient {
 }
 
 export function getPrismaClient(): PrismaClient {
+  // Di luar Workers, getCloudflareContext() melempar (next.config.ts
+  // tidak memakai initOpenNextCloudflareForDev, jadi `next dev` lokal
+  // selalu masuk jalur lokal di bawah). Di dalam Workers ia berhasil —
+  // dan bila binding D1 (env.DB) tidak ada, itu konfigurasi yang rusak:
+  // gagal EKSPLISIT, jangan kembalikan mock daftar kosong yang membuat
+  // data terlihat hilang tanpa error (P2-2). Mock tetap hanya untuk
+  // lokal/dev, yaitu bila getLocalPrismaClient() sendiri gagal.
+  let inWorkers = false;
   try {
     const ctx = getCloudflareContext();
+    inWorkers = true;
     const env = ctx?.env as { DB?: unknown } | undefined;
     if (env?.DB) {
       databaseFallbackActive = false;
@@ -51,6 +60,12 @@ export function getPrismaClient(): PrismaClient {
     }
   } catch {
     // Not inside Cloudflare Workers request context; fall back to local Node.js SQLite
+  }
+
+  if (inWorkers) {
+    throw new Error(
+      "[KASKU] Binding D1 (env.DB) tidak tersedia di Cloudflare Workers. Periksa binding DB di wrangler.jsonc / Cloudflare dashboard, lalu deploy ulang."
+    );
   }
 
   try {

@@ -5,18 +5,16 @@ import { hasPagePermission, parseEmployeeSalesChannels } from "@/lib/permissions
 import { CHANNEL_IDS } from "@/lib/channel-settings";
 
 export async function GET() {
-  const session = await getSession();
+  try {
+    const session = await getSession();
   if (!session) return NextResponse.json({ error: "Sesi tidak valid." }, { status: 401 });
-  const membership = await prisma.companyUser.findUnique({
-    where: { companyId_userId: { companyId: session.companyId, userId: session.userId } },
-    select: { isActive: true, role: { select: { name: true, permissions: true } } },
-  });
-  if (!membership?.isActive) return NextResponse.json({ error: "Akun tidak aktif." }, { status: 403 });
-  const isOwner = membership.role.name === "Owner";
-  if (!isOwner && !hasPagePermission(membership.role.permissions, "pos")) {
+  // Role + permissions sudah dibaca sekali di getSession (P1-5): tanpa query ulang.
+  if (!session.isActive) return NextResponse.json({ error: "Akun tidak aktif." }, { status: 403 });
+  const isOwner = session.roleName === "Owner";
+  if (!isOwner && !hasPagePermission(session.permissions, "pos")) {
     return NextResponse.json({ error: "Tidak memiliki akses Kasir POS." }, { status: 403 });
   }
-  const allowed = isOwner ? [...CHANNEL_IDS] : parseEmployeeSalesChannels(membership.role.permissions);
+  const allowed = isOwner ? [...CHANNEL_IDS] : parseEmployeeSalesChannels(session.permissions);
   const transactions = await prisma.posTransaction.findMany({
     where: { companyId: session.companyId, channelId: { in: allowed } },
     select: {
@@ -71,4 +69,8 @@ export async function GET() {
       items,
     };
   }) });
+  } catch (err) {
+    console.error("[GET /api/pos/history]", err);
+    return NextResponse.json({ error: "Gagal mengambil riwayat transaksi." }, { status: 500 });
+  }
 }

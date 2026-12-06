@@ -7,11 +7,8 @@ import { CHANNEL_IDS, type ChannelId } from "@/lib/channel-settings";
 export async function PATCH(req: Request, context: RouteContext<"/api/employees/[membershipId]">) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Sesi tidak valid." }, { status: 401 });
-  const owner = await prisma.companyUser.findUnique({
-    where: { companyId_userId: { companyId: session.companyId, userId: session.userId } },
-    include: { role: { select: { name: true } } },
-  });
-  if (!owner?.isActive || owner.role.name !== "Owner") {
+  // Role sudah dibaca sekali di getSession (P1-5): tanpa query ulang.
+  if (!session.isActive || session.roleName !== "Owner") {
     return NextResponse.json({ error: "Hanya owner yang dapat mengelola karyawan." }, { status: 403 });
   }
 

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { getSession, setSessionCookie } from "@/lib/auth";
+import { hashPassword, verifyPassword } from "@/lib/password";
 
 export async function PATCH(req: Request) {
   try {
@@ -38,7 +38,7 @@ export async function PATCH(req: Request) {
           { status: 400 }
         );
       }
-      const validPassword = await bcrypt.compare(currentPassword, user.passwordHash);
+      const validPassword = await verifyPassword(currentPassword, user.passwordHash);
       if (!validPassword) {
         return NextResponse.json({ error: "Password saat ini salah." }, { status: 401 });
       }
@@ -64,7 +64,7 @@ export async function PATCH(req: Request) {
     };
 
     if (isChangingPassword) {
-      updateData.passwordHash = await bcrypt.hash(newPassword, 10);
+      updateData.passwordHash = await hashPassword(newPassword);
     }
 
     const updated = await prisma.user.update({

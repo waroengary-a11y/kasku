@@ -7,19 +7,42 @@ export async function getShiftCashSummary(
   openedAt: Date,
   asOf = new Date(),
 ) {
-  const [transactions, journalLines] = await Promise.all([
-    prisma.posTransaction.findMany({
-      where: {
-        shiftId,
-        channelId: "offline",
-        paymentMethod: "Tunai",
-        cashAccountId,
-        // Ignore invoices that were voided or safely deleted during this shift.
-        invoice: { is: { status: { not: "VOID" } } },
-      },
-      select: { grandTotal: true },
-    }),
-    prisma.journalLine.findMany({
+  // cashSales = total uang TUNAI yang masuk laci dari penjualan shift ini.
+  // Dulu: jumlah grandTotal transaksi paymentMethod persis "Tunai" — itu
+  // SALAH untuk pembayaran gabungan ("Tunai + QRIS"): grandTotal penuh
+  // ikut terhitung padahal hanya kaki Tunai yang masuk laci (atau tidak
+  // terhitung sama sekali karena paymentMethod-nya bukan "Tunai").
+  // Sekarang: jumlah baris DEBIT jurnal penjualan pada akun kas shift
+  // untuk faktur-faktur shift ini. Jurnal penjualan mendebit akun kas
+  // HANYA sebesar kaki Tunai (kaki QRIS mendebit akun QRIS, dst.), jadi
+  // angka ini tepat untuk tunai murni, QRIS murni (0), maupun gabungan.
+  // Faktur VOID tetap dikecualikan seperti sebelumnya.
+  const shiftTransactions = await prisma.posTransaction.findMany({
+    where: {
+      shiftId,
+      channelId: "offline",
+      // Ignore invoices that were voided or safely deleted during this shift.
+      invoice: { is: { status: { not: "VOID" } } },
+    },
+    select: { invoice: { select: { journalEntryId: true } } },
+  });
+  const saleJournalIds = [
+    ...new Set(
+      shiftTransactions
+        .map((t) => t.invoice?.journalEntryId)
+        .filter((id): id is string => typeof id === "string" && id.length > 0),
+    ),
+  ];
+  // Agregat di SQL (0 baris mentah): aggregate({_sum}) mengembalikan
+  // null bila tidak ada baris yang cocok.
+  const [cashLinesAgg, linesAgg] = await Promise.all([
+    saleJournalIds.length > 0
+      ? prisma.journalLine.aggregate({
+          where: { journalEntryId: { in: saleJournalIds }, accountId: cashAccountId },
+          _sum: { debit: true },
+        })
+      : Promise.resolve({ _sum: { debit: null as number | null } }),
+    prisma.journalLine.aggregate({
       where: {
         accountId: cashAccountId,
         journalEntry: {
@@ -30,12 +53,12 @@ export async function getShiftCashSummary(
           },
         },
       },
-      select: { debit: true, credit: true },
+      _sum: { debit: true, credit: true },
     }),
   ]);
 
-  const cashSales = Math.round(transactions.reduce((total, transaction) => total + Number(transaction.grandTotal), 0));
-  const cashMovement = Math.round(journalLines.reduce((total, line) => total + Number(line.debit) - Number(line.credit), 0));
+  const cashSales = Math.round(Number(cashLinesAgg._sum.debit ?? 0));
+  const cashMovement = Math.round(Number(linesAgg._sum.debit ?? 0) - Number(linesAgg._sum.credit ?? 0));
   return {
     cashSales,
     cashMovement,

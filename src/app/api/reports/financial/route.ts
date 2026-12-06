@@ -4,7 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { getTrialBalance } from "@/lib/accounting";
 
 export async function GET(req: Request) {
-  const session = await getSession();
+  try {
+    const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { searchParams } = new URL(req.url);
@@ -130,32 +131,53 @@ export async function GET(req: Request) {
   }
 
   if (type === "arus-kas" || type === "proyeksi-arus-kas") {
+    // Total dihitung di SQL atas SELURUH baris dalam rentang (tanpa batas),
+    // supaya angka tidak berubah bila movements di bawah terpotong take.
+    // Batas tanggal mengikuti dateFilter lama; bila tidak ada rentang,
+    // batas praktis 0001-01-01 s.d. 9999-12-31 (semua baris, seperti dulu).
+    const cashStartIso = (startDate ?? new Date("0001-01-01T00:00:00.000Z")).toISOString();
+    const cashEndIso = (endDate ?? new Date("9999-12-31T23:59:59.999Z")).toISOString();
+    const cashTotals = await prisma.$queryRaw<
+      Array<{ operatingIn: number; operatingOut: number; investing: number; financing: number }>
+    >`
+      SELECT
+        COALESCE(SUM(CASE WHEN je."sourceType" NOT IN ('OPENING_BALANCE', 'DEPRECIATION') AND CAST(jl."debit" AS REAL) - CAST(jl."credit" AS REAL) >= 0 THEN CAST(jl."debit" AS REAL) - CAST(jl."credit" AS REAL) ELSE 0 END), 0) AS "operatingIn",
+        COALESCE(SUM(CASE WHEN je."sourceType" NOT IN ('OPENING_BALANCE', 'DEPRECIATION') AND CAST(jl."debit" AS REAL) - CAST(jl."credit" AS REAL) < 0 THEN -(CAST(jl."debit" AS REAL) - CAST(jl."credit" AS REAL)) ELSE 0 END), 0) AS "operatingOut",
+        COALESCE(SUM(CASE WHEN je."sourceType" = 'DEPRECIATION' THEN CAST(jl."debit" AS REAL) - CAST(jl."credit" AS REAL) ELSE 0 END), 0) AS "investing",
+        COALESCE(SUM(CASE WHEN je."sourceType" = 'OPENING_BALANCE' THEN CAST(jl."debit" AS REAL) - CAST(jl."credit" AS REAL) ELSE 0 END), 0) AS "financing"
+      FROM "JournalLine" jl
+      JOIN "JournalEntry" je ON je."id" = jl."journalEntryId"
+      JOIN "Account" a ON a."id" = jl."accountId"
+      WHERE a."companyId" = ${companyId}
+        AND a."isCashBank" = 1
+        AND a."category" = 'asset'
+        AND je."companyId" = ${companyId}
+        AND je."status" = 'POSTED'
+        AND je."transDate" >= ${cashStartIso}
+        AND je."transDate" <= ${cashEndIso}
+    `;
+    const totalsRow = cashTotals[0] ?? { operatingIn: 0, operatingOut: 0, investing: 0, financing: 0 };
+    const operatingIn = Number(totalsRow.operatingIn);
+    const operatingOut = Number(totalsRow.operatingOut);
+    const investing = Number(totalsRow.investing);
+    const financing = Number(totalsRow.financing);
+
+    // Movements dibatasi take: 200 (terawal menurut transDate).
     const cashLines = await prisma.journalLine.findMany({
       where: {
         account: { companyId, isCashBank: true, category: "asset" },
         journalEntry: { companyId, status: "POSTED", ...(dateFilter ? { transDate: dateFilter } : {}) },
       },
-      include: { journalEntry: true, account: true },
+      select: {
+        id: true,
+        debit: true,
+        credit: true,
+        journalEntry: { select: { transDate: true, entryNo: true, memo: true } },
+        account: { select: { name: true } },
+      },
       orderBy: { journalEntry: { transDate: "asc" } },
+      take: 200,
     });
-
-    let operatingIn = 0;
-    let operatingOut = 0;
-    let investing = 0;
-    let financing = 0;
-
-    for (const l of cashLines) {
-      const net = Number(l.debit) - Number(l.credit);
-      const src = l.journalEntry.sourceType;
-      if (src === "OPENING_BALANCE") {
-        financing += net;
-      } else if (src === "DEPRECIATION") {
-        investing += net;
-      } else {
-        if (net >= 0) operatingIn += net;
-        else operatingOut += Math.abs(net);
-      }
-    }
 
     const netCashChange = operatingIn - operatingOut + investing + financing;
     return NextResponse.json({
@@ -218,18 +240,23 @@ export async function GET(req: Request) {
   }
 
   if (type === "hutang-piutang-kontak") {
+    // Batas per query: 500 faktur penjualan terbuka, 500 faktur pembelian
+    // terbuka, 500 biaya belum lunas (tanpa orderBy, seperti semula).
     const [salesInv, purchInv, openExps] = await Promise.all([
       prisma.salesInvoice.findMany({
         where: { companyId, status: { in: ["OPEN", "PARTIAL"] } },
         include: { contact: { select: { id: true, name: true } } },
+        take: 500,
       }),
       prisma.purchaseInvoice.findMany({
         where: { companyId, status: { in: ["OPEN", "PARTIAL"] } },
         include: { contact: { select: { id: true, name: true } } },
+        take: 500,
       }),
       prisma.expense.findMany({
         where: { companyId, status: { not: "PAID" }, contactId: { not: null } },
         include: { contact: { select: { id: true, name: true } } },
+        take: 500,
       }),
     ]);
 
@@ -267,10 +294,24 @@ export async function GET(req: Request) {
       "pelunasan-penjualan",
     ].includes(type)
   ) {
+    // Select sempit + take: 100. Include items/product lama dibuang:
+    // respons di bawah tidak memakai items sama sekali (hanya field
+    // faktur + contact.name untuk daftar invoices dan aging).
     const invoices = await prisma.salesInvoice.findMany({
       where: { companyId, status: { not: "VOID" }, ...(dateFilter ? { transDate: dateFilter } : {}) },
-      include: { contact: true, items: { include: { product: true } } },
+      select: {
+        id: true,
+        invoiceNo: true,
+        transDate: true,
+        dueDate: true,
+        status: true,
+        grandTotal: true,
+        paidAmount: true,
+        balanceDue: true,
+        contact: { select: { name: true } },
+      },
       orderBy: { transDate: "desc" },
+      take: 100,
     });
 
     const now = new Date();
@@ -320,10 +361,24 @@ export async function GET(req: Request) {
       "pelunasan-pembelian",
     ].includes(type)
   ) {
+    // Select sempit + take: 100, disamakan dengan detail-penjualan.
+    // Include contact penuh lama dibuang: respons di bawah tidak memakai
+    // field kontak lain selain contact.name (daftar bills dan aging).
     const bills = await prisma.purchaseInvoice.findMany({
       where: { companyId, status: { not: "VOID" }, ...(dateFilter ? { transDate: dateFilter } : {}) },
-      include: { contact: true },
+      select: {
+        id: true,
+        billNo: true,
+        transDate: true,
+        dueDate: true,
+        status: true,
+        grandTotal: true,
+        paidAmount: true,
+        balanceDue: true,
+        contact: { select: { name: true } },
+      },
       orderBy: { transDate: "desc" },
+      take: 100,
     });
 
     const now = new Date();
@@ -362,4 +417,8 @@ export async function GET(req: Request) {
   }
 
   return NextResponse.json({ empty: true });
+  } catch (err) {
+    console.error("[GET /api/reports/financial]", err);
+    return NextResponse.json({ error: "Gagal mengambil data laporan keuangan." }, { status: 500 });
+  }
 }

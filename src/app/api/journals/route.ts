@@ -4,23 +4,35 @@ import { prisma } from "@/lib/prisma";
 import { createBalancedJournal } from "@/lib/accounting";
 
 export async function GET() {
-  const session = await getSession();
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  try {
+    const session = await getSession();
+    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const journals = await prisma.journalEntry.findMany({
-    where: { companyId: session.companyId },
-    orderBy: [{ transDate: "desc" }, { createdAt: "desc" }],
-    include: {
-      lines: {
-        include: {
-          account: { select: { id: true, code: true, name: true } },
-          contact: { select: { id: true, name: true } },
+    // Daftar dibatasi 100 entri terbaru (dulu TANPA LIMIT: semua entri +
+    // semua baris ditarik sekaligus → 500 saat cold start worker).
+    // Bentuk respons TIDAK berubah: entri + baris lengkap (akun, kontak,
+    // debit/kredit) karena layar Jurnal menampilkan semua baris tiap
+    // kartu dan mencari berdasarkan nama akun baris.
+
+    const journals = await prisma.journalEntry.findMany({
+      where: { companyId: session.companyId },
+      orderBy: [{ transDate: "desc" }, { createdAt: "desc" }],
+      take: 100,
+      include: {
+        lines: {
+          include: {
+            account: { select: { id: true, code: true, name: true } },
+            contact: { select: { id: true, name: true } },
+          },
         },
       },
-    },
-  });
+    });
 
-  return NextResponse.json({ journals });
+    return NextResponse.json({ journals });
+  } catch (err) {
+    console.error("[GET /api/journals]", err);
+    return NextResponse.json({ error: "Gagal mengambil data jurnal." }, { status: 500 });
+  }
 }
 
 export async function POST(req: Request) {

@@ -4,18 +4,23 @@ import { prisma } from "@/lib/prisma";
 import { getNextDocNumber } from "@/lib/accounting";
 
 export async function GET() {
-  const session = await getSession();
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  try {
+    const session = await getSession();
+    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const orders = await prisma.purchaseOrder.findMany({
-    where: { companyId: session.companyId },
-    include: {
-      contact: { select: { id: true, name: true } },
-    },
-    orderBy: [{ transDate: "desc" }, { createdAt: "desc" }],
-  });
+    const orders = await prisma.purchaseOrder.findMany({
+      where: { companyId: session.companyId },
+      include: {
+        contact: { select: { id: true, name: true } },
+      },
+      orderBy: [{ transDate: "desc" }, { createdAt: "desc" }],
+    });
 
-  return NextResponse.json({ orders });
+    return NextResponse.json({ orders });
+  } catch (err) {
+    console.error("[GET /api/purchases/orders]", err);
+    return NextResponse.json({ error: "Gagal mengambil data purchase order." }, { status: 500 });
+  }
 }
 
 export async function POST(req: Request) {

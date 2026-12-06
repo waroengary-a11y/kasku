@@ -108,7 +108,8 @@ export async function getTrialBalance(companyId: string, startDate?: Date, endDa
   if (startDate) dateFilter.gte = startDate;
   if (endDate) dateFilter.lte = endDate;
 
-  const lines = await prisma.journalLine.findMany({
+  const grouped = await prisma.journalLine.groupBy({
+    by: ["accountId"],
     where: {
       journalEntry: {
         companyId,
@@ -116,20 +117,15 @@ export async function getTrialBalance(companyId: string, startDate?: Date, endDa
         ...(startDate || endDate ? { transDate: dateFilter } : {}),
       },
     },
-    select: {
-      accountId: true,
-      debit: true,
-      credit: true,
-    },
+    _sum: { debit: true, credit: true },
   });
 
-  const totals = new Map<string, { debit: number; credit: number }>();
-  for (const line of lines) {
-    const cur = totals.get(line.accountId) ?? { debit: 0, credit: 0 };
-    cur.debit += Number(line.debit);
-    cur.credit += Number(line.credit);
-    totals.set(line.accountId, cur);
-  }
+  const totals = new Map<string, { debit: number; credit: number }>(
+    grouped.map((g) => [
+      g.accountId,
+      { debit: Number(g._sum.debit ?? 0), credit: Number(g._sum.credit ?? 0) },
+    ]),
+  );
 
   const rows = accounts.map((acc) => {
     const t = totals.get(acc.id) ?? { debit: 0, credit: 0 };
@@ -163,7 +159,7 @@ export async function getTrialBalance(companyId: string, startDate?: Date, endDa
 export async function getCashBankAccountsWithBalance(companyId: string) {
   const accounts = await prisma.account.findMany({
     where: { companyId, isCashBank: true },
-    select: { id: true, name: true, normalBalance: true },
+    select: { id: true, code: true, name: true, normalBalance: true },
     orderBy: { code: "asc" },
   });
 
@@ -189,6 +185,6 @@ export async function getCashBankAccountsWithBalance(companyId: string) {
     const t = totals.get(acc.id) ?? { debit: 0, credit: 0 };
     const balance =
       acc.normalBalance === "DEBIT" ? t.debit - t.credit : t.credit - t.debit;
-    return { id: acc.id, name: acc.name, balance };
+    return { id: acc.id, code: acc.code, name: acc.name, balance };
   });
 }

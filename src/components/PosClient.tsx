@@ -346,7 +346,7 @@ export function PosClient({
       if (!latest.currentShift) {
         setShiftMode(null);
         if (alsoLogout) await finishLogout();
-        else setShiftMode("open");
+        else if (!isOwner) setShiftMode("open");
         return;
       }
       if (!latest.canClose) {
@@ -364,6 +364,12 @@ export function PosClient({
   }
 
   async function openShift() {
+    // Pertahanan: owner tidak boleh membuka shift (server juga menolak 403).
+    if (isOwner) {
+      setShiftError("Owner tidak membuka shift. Owner berjualan tanpa shift.");
+      setShiftMode(null);
+      return;
+    }
     const amount = Number(openingCash);
     if (!openingCashAccountId || openingCash === "" || !Number.isFinite(amount) || amount < 0) {
       setShiftError("Pilih akun Kas Tunai dan masukkan modal awal yang valid.");
@@ -442,7 +448,8 @@ export function PosClient({
     } else {
       setShiftSummary(null);
       setLogoutAfterClose(false);
-      setShiftMode("open");
+      // Owner yang baru menutup shift kasir tidak ditawari buka shift.
+      if (!isOwner) setShiftMode("open");
       setShiftError("");
     }
   }
@@ -456,7 +463,7 @@ export function PosClient({
         setShiftBlocked(false);
         setShiftMode(null);
         if (logoutAfterClose) await finishLogout();
-        else setShiftMode("open");
+        else if (!isOwner) setShiftMode("open");
       } else if (latest.canClose) {
         setShiftBlocked(false);
         setClosingCash("");
@@ -482,7 +489,9 @@ export function PosClient({
     if (cachedStatus && !pendingCloseBeforeLogout) {
       applyShiftStatus(cachedStatus);
       setShiftReady(true);
-      setShiftMode(cachedStatus.activeShift ? null : "open");
+      // Owner tidak membuka shift (4 Des 2026): jangan pernah sodorkan
+      // modal Buka Shift ke owner, walau tidak ada shift aktif.
+      setShiftMode(isOwner ? null : cachedStatus.activeShift ? null : "open");
     }
 
     async function loadShift() {
@@ -492,7 +501,9 @@ export function PosClient({
         applyShiftStatus(status);
         setShiftError("");
         setShiftReady(true);
-        setShiftMode(status.activeShift ? null : "open");
+        // Owner tidak membuka shift (4 Des 2026): jangan pernah sodorkan
+        // modal Buka Shift ke owner, walau tidak ada shift aktif.
+        setShiftMode(isOwner ? null : status.activeShift ? null : "open");
 
         let closeBeforeLogout = false;
         try {
@@ -743,8 +754,10 @@ export function PosClient({
   }, [cart, autoBillDiscount, extraDiscountTotal, activeChannelCfg]);
 
   const change = Math.max(0, (tendered || 0) - grandTotal);
+  // Tunai: kasir memakai akun kas shiftnya; owner tanpa shift memakai akun
+  // kas yang dipilih di pemilih Kas Tunai (default: pemetaan Tunai / akun pertama).
   const selectedPaymentAccountId = paymentMethod === "Tunai"
-    ? activeShift?.cashAccountId
+    ? (activeShift?.cashAccountId ?? selectedCashId)
     : paymentAccountMappings[paymentMethod];
   const selectedPaymentAccount = cashAccounts.find((account) => account.id === selectedPaymentAccountId);
 
@@ -772,7 +785,7 @@ export function PosClient({
         : selectedCashId || cashAccounts[0]?.id;
       if (channel === "offline" && !selectedPaymentAccount) {
         const message = paymentMethod === "Tunai"
-          ? "Akun kas shift belum tersedia. Buka shift dengan akun kas yang sesuai."
+          ? (isOwner ? "Belum ada akun kas tunai. Tambahkan akun kas di Kas & Bank sebelum berjualan." : "Akun kas shift belum tersedia. Buka shift dengan akun kas yang sesuai.")
           : `Metode ${paymentMethod} belum dipetakan. Minta owner mengaturnya di Pemetaan Pembayaran POS.`;
         setError(message);
         setLoading(false);
@@ -1026,7 +1039,7 @@ export function PosClient({
         </div>
       </section>
 
-      {((!shiftReady && showShiftLoading) || shiftMode || shiftBlocked || shiftSummary || (shiftError && !activeShift)) && (
+      {((!shiftReady && showShiftLoading) || shiftMode || (shiftBlocked && !isOwner) || shiftSummary || (shiftError && !activeShift && !isOwner)) && (
         <div className="print:hidden fixed inset-0 z-[90] flex items-end justify-center bg-slate-950/55 p-0 sm:items-center sm:p-4">
           <section role="dialog" aria-modal="true" aria-labelledby="pos-shift-title" className="max-h-[92vh] w-full overflow-y-auto rounded-t-3xl bg-white p-5 shadow-2xl sm:max-w-lg sm:rounded-2xl sm:p-6">
             {!shiftReady ? (
@@ -1134,7 +1147,7 @@ export function PosClient({
               <div className="space-y-4 text-center">
                 <h2 id="pos-shift-title" className="text-lg font-bold text-slate-900">Status shift belum tersedia</h2>
                 <p role="alert" className="text-sm text-rose-700">{shiftError || "Periksa koneksi database sebelum membuka kasir."}</p>
-                <button type="button" onClick={() => { setShiftReady(false); setShiftError(""); void refreshShift().then((state) => { if (!state.currentShift) setShiftMode("open"); }).catch((error) => setShiftError(error instanceof Error ? error.message : "Gagal memuat shift.")).finally(() => setShiftReady(true)); }} className="min-h-11 w-full rounded-xl bg-blue-600 px-4 text-sm font-bold text-white">Coba lagi</button>
+                <button type="button" onClick={() => { setShiftReady(false); setShiftError(""); void refreshShift().then((state) => { if (!state.currentShift && !isOwner) setShiftMode("open"); }).catch((error) => setShiftError(error instanceof Error ? error.message : "Gagal memuat shift.")).finally(() => setShiftReady(true)); }} className="min-h-11 w-full rounded-xl bg-blue-600 px-4 text-sm font-bold text-white">Coba lagi</button>
                 <button type="button" onClick={() => void finishLogout()} className="min-h-11 w-full rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-600">Keluar</button>
               </div>
             )}
@@ -1177,7 +1190,7 @@ export function PosClient({
         <div className="print:hidden fixed inset-0 z-[70] flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setCashPickerOpen(false); }}>
           <section role="dialog" aria-modal="true" aria-labelledby="pos-cash-title" className="max-h-[85vh] w-full overflow-y-auto rounded-t-3xl bg-white p-5 shadow-2xl sm:max-w-lg sm:rounded-2xl">
             <div className="mb-4 flex items-start justify-between gap-3">
-              <div><h2 id="pos-cash-title" className="text-lg font-bold text-slate-900">Kas Tunai Shift</h2><p className="mt-1 text-sm text-slate-500">Akun kas tunai dikunci sampai shift ini ditutup.</p></div>
+              <div><h2 id="pos-cash-title" className="text-lg font-bold text-slate-900">{activeShift ? "Kas Tunai Shift" : "Kas Tunai"}</h2><p className="mt-1 text-sm text-slate-500">{activeShift ? "Akun kas tunai dikunci sampai shift ini ditutup." : "Pilih akun kas untuk pembayaran tunai."}</p></div>
               <button type="button" onClick={() => setCashPickerOpen(false)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="Tutup"><X size={19} /></button>
             </div>
             {cashAccounts.length === 0 ? <p className="rounded-xl bg-amber-50 p-4 text-sm text-amber-800">Belum ada akun kas/bank. Tambahkan akun melalui menu Kas &amp; Bank.</p> : <div className="space-y-2">
@@ -1630,13 +1643,13 @@ export function PosClient({
                 </select>
                 <p className="text-[11px] leading-4 text-slate-500">
                   {paymentMethod === "Tunai"
-                    ? "Pembayaran tunai mengikuti shift kasir yang aktif."
+                    ? (isOwner ? "Pembayaran tunai masuk ke akun kas yang dipilih." : "Pembayaran tunai mengikuti shift kasir yang aktif.")
                     : "Akun penerimaan ditentukan otomatis dari pemetaan pembayaran."}
                 </p>
                 {cart.length > 0 && !selectedPaymentAccount && (
                   <p role="alert" className="rounded-lg bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
                     {paymentMethod === "Tunai"
-                      ? "Akun kas shift belum tersedia. Buka shift dengan akun kas yang sesuai."
+                      ? (isOwner ? "Belum ada akun kas tunai. Tambahkan akun kas di Kas & Bank sebelum berjualan." : "Akun kas shift belum tersedia. Buka shift dengan akun kas yang sesuai.")
                       : `Metode ${paymentMethod} belum dipetakan. Minta owner mengaturnya di Pemetaan Pembayaran POS.`}
                   </p>
                 )}

@@ -3,6 +3,19 @@ import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { createBalancedJournal, getNextDocNumber } from "@/lib/accounting";
 
+// Sama seperti guard di route [id] Penjualan: kasir hanya boleh membayar
+// faktur yang ia buat sendiri; owner boleh semua. Faktur lama
+// (createdById NULL) pemiliknya tidak tercatat sehingga tetap bisa dibayar.
+async function assertOwnSalesInvoice(
+  session: { companyId: string; userId: string; roleName: string },
+  invoice: { createdById: string | null },
+): Promise<NextResponse | null> {
+  if (!invoice.createdById || invoice.createdById === session.userId) return null;
+  // Role sudah dibaca sekali di getSession (P1-5): tanpa query ulang.
+  if (session.roleName === "Owner") return null;
+  return NextResponse.json({ error: "Faktur penjualan ini dibuat oleh kasir lain." }, { status: 403 });
+}
+
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -20,6 +33,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       where: { id, companyId: session.companyId },
     });
     if (!invoice) return NextResponse.json({ error: "Tagihan tidak ditemukan." }, { status: 404 });
+    const forbidden = await assertOwnSalesInvoice(session, invoice);
+    if (forbidden) return forbidden;
     if (invoice.status === "PAID" || invoice.status === "VOID") {
       return NextResponse.json({ error: "Tagihan sudah lunas atau dibatalkan." }, { status: 400 });
     }

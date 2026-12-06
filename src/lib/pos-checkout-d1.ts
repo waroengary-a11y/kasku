@@ -32,11 +32,17 @@ export interface D1PosCheckoutInput {
   companyId: string;
   cashierId: string;
   cashierName: string;
-  shiftId: string;
+  // Nullable: transaksi owner tanpa shift tercatat dengan shiftId null.
+  shiftId: string | null;
   contactId: string;
   channelId: string;
   channel: string;
   paymentMethod: string;
+  // Pembayaran gabungan (multi) yang sudah diselesaikan route: satu
+  // entri per kaki (metode + nominal + akun). Bila tidak ada, pakai
+  // cara lama (satu paymentMethod + satu cashAccountId). paymentMethod
+  // untuk split sudah berupa nama digabung ("Tunai + QRIS").
+  payments?: Array<{ method: string; amount: number; cashAccountId: string; cashAccountName: string | null }>;
   cashAccountId: string;
   cashAccountName: string | null;
   salesAccountId: string;
@@ -183,19 +189,34 @@ export async function createPosCheckoutWithD1Batch(
     const invoiceNo = input.isOnlineChannel
       ? existingRecap ? null : await getNextD1DocNumber(db, companyId, "INV")
       : await getNextD1DocNumber(db, companyId, "INV");
-    const paymentNo = input.isOnlineChannel ? null : await getNextD1DocNumber(db, companyId, "PAY");
+    const paymentNo = input.isOnlineChannel || (input.payments && input.payments.length > 0) ? null : await getNextD1DocNumber(db, companyId, "PAY");
     const saleJournalNo = await getNextD1DocNumber(db, companyId, "JRN");
 
     const onlineAccountId = input.platformReceivableId || input.cashAccountId;
-    const saleLines: JournalLineInput[] = input.isOnlineChannel
+    // Offline gabungan: satu baris debit per kaki pembayaran (akunnya
+    // masing-masing), satu baris kredit penjualan penuh — jurnal tetap
+    // seimbang karena jumlah kaki = grandTotal (divalidasi route).
+    const offlineSaleLines: JournalLineInput[] = input.payments && input.payments.length > 0
       ? [
-          { accountId: onlineAccountId, contactId, debit: input.finalGrandTotal, credit: 0, description: `Piutang ${channel} (${orderNo})` },
-          { accountId: input.salesAccountId, contactId, debit: 0, credit: input.finalGrandTotal, description: `Penjualan neto ${channel} (${orderNo})` },
+          ...input.payments.map((leg) => ({
+            accountId: leg.cashAccountId,
+            contactId,
+            debit: leg.amount,
+            credit: 0,
+            description: `Penerimaan Kasir ${orderNo} (${leg.method})`,
+          })),
+          { accountId: input.salesAccountId, contactId, debit: 0, credit: input.finalGrandTotal, description: `Penjualan Kasir ${orderNo}` },
         ]
       : [
           { accountId: input.cashAccountId, contactId, debit: input.finalGrandTotal, credit: 0, description: `Penerimaan Kasir ${orderNo}` },
           { accountId: input.salesAccountId, contactId, debit: 0, credit: input.finalGrandTotal, description: `Penjualan Kasir ${orderNo}` },
         ];
+    const saleLines: JournalLineInput[] = input.isOnlineChannel
+      ? [
+          { accountId: onlineAccountId, contactId, debit: input.finalGrandTotal, credit: 0, description: `Piutang ${channel} (${orderNo})` },
+          { accountId: input.salesAccountId, contactId, debit: 0, credit: input.finalGrandTotal, description: `Penjualan neto ${channel} (${orderNo})` },
+        ]
+      : offlineSaleLines;
     assertBalancedJournal(saleLines);
 
     const saleJournalId = crypto.randomUUID();
@@ -267,8 +288,8 @@ export async function createPosCheckoutWithD1Batch(
 
       statements.push(prepareD1Statement(
         db,
-        `INSERT INTO "SalesInvoice" ("id","companyId","invoiceNo","contactId","transDate","dueDate","status","subtotal","discountTotal","taxTotal","grandTotal","paidAmount","balanceDue","journalEntryId","notes","isDemoData","createdAt") VALUES (?,?,?,?,?,?,'OPEN',?,0,0,?,0,?,?,?,0,?)`,
-        [invoiceId, companyId, targetInvoiceNo, contactId, nowIso, nowIso, input.finalGrandTotal, input.finalGrandTotal, input.finalGrandTotal, saleJournalId, notes, nowIso],
+        `INSERT INTO "SalesInvoice" ("id","companyId","invoiceNo","contactId","transDate","dueDate","status","subtotal","discountTotal","taxTotal","grandTotal","paidAmount","balanceDue","journalEntryId","createdById","notes","isDemoData","createdAt") VALUES (?,?,?,?,?,?,'OPEN',?,0,0,?,0,?,?,?,?,0,?)`,
+        [invoiceId, companyId, targetInvoiceNo, contactId, nowIso, nowIso, input.finalGrandTotal, input.finalGrandTotal, input.finalGrandTotal, saleJournalId, input.cashierId, notes, nowIso],
       ));
       statements.push(prepareD1Statement(
         db,
@@ -279,8 +300,8 @@ export async function createPosCheckoutWithD1Batch(
       const invoiceNotes = [`[Kasir ${channel} - ${input.paymentMethod} - ${orderNo}]`, input.notes || ""].filter(Boolean).join(" | ");
       statements.push(prepareD1Statement(
         db,
-        `INSERT INTO "SalesInvoice" ("id","companyId","invoiceNo","contactId","transDate","dueDate","status","subtotal","discountTotal","taxTotal","grandTotal","paidAmount","balanceDue","journalEntryId","notes","isDemoData","createdAt") VALUES (?,?,?,?,?,?,'PAID',?,?,0,?,?,0,?,?,0,?)`,
-        [invoiceId, companyId, targetInvoiceNo, contactId, nowIso, nowIso, input.grossSubtotal, input.totalMerchantDiscount, input.finalGrandTotal, input.finalGrandTotal, saleJournalId, invoiceNotes, nowIso],
+        `INSERT INTO "SalesInvoice" ("id","companyId","invoiceNo","contactId","transDate","dueDate","status","subtotal","discountTotal","taxTotal","grandTotal","paidAmount","balanceDue","journalEntryId","createdById","notes","isDemoData","createdAt") VALUES (?,?,?,?,?,?,'PAID',?,?,0,?,?,0,?,?,?,0,?)`,
+        [invoiceId, companyId, targetInvoiceNo, contactId, nowIso, nowIso, input.grossSubtotal, input.totalMerchantDiscount, input.finalGrandTotal, input.finalGrandTotal, saleJournalId, input.cashierId, invoiceNotes, nowIso],
       ));
       for (const item of items) {
         statements.push(prepareD1Statement(
@@ -289,17 +310,36 @@ export async function createPosCheckoutWithD1Batch(
           [crypto.randomUUID(), invoiceId, item.productId, item.description, item.qty, item.unitPrice, item.lineTotal],
         ));
       }
-      const paymentId = crypto.randomUUID();
-      statements.push(prepareD1Statement(
-        db,
-        `INSERT INTO "Payment" ("id","companyId","paymentNo","direction","contactId","cashAccountId","paymentDate","amount","method","journalEntryId","isDemoData","createdAt") VALUES (?,?,?,'IN',?,?,?,?,?,?,0,?)`,
-        [paymentId, companyId, paymentNo, contactId, input.cashAccountId, nowIso, input.finalGrandTotal, input.paymentMethod, saleJournalId, nowIso],
-      ));
-      statements.push(prepareD1Statement(
-        db,
-        `INSERT INTO "PaymentAllocation" ("id","paymentId","targetType","targetId","allocatedAmount") VALUES (?,?, 'SALES_INVOICE',?,?)`,
-        [crypto.randomUUID(), paymentId, invoiceId, input.finalGrandTotal],
-      ));
+      // Satu baris Payment + alokasi per kaki (gabungan) atau satu
+      // baris penuh (cara lama) — keduanya teralokasi ke faktur sama.
+      if (input.payments && input.payments.length > 0) {
+        for (const leg of input.payments) {
+          const legPaymentNo = await getNextD1DocNumber(db, companyId, "PAY");
+          const legPaymentId = crypto.randomUUID();
+          statements.push(prepareD1Statement(
+            db,
+            `INSERT INTO "Payment" ("id","companyId","paymentNo","direction","contactId","cashAccountId","paymentDate","amount","method","journalEntryId","isDemoData","createdAt") VALUES (?,?,?,'IN',?,?,?,?,?,?,0,?)`,
+            [legPaymentId, companyId, legPaymentNo, contactId, leg.cashAccountId, nowIso, leg.amount, leg.method, saleJournalId, nowIso],
+          ));
+          statements.push(prepareD1Statement(
+            db,
+            `INSERT INTO "PaymentAllocation" ("id","paymentId","targetType","targetId","allocatedAmount") VALUES (?,?, 'SALES_INVOICE',?,?)`,
+            [crypto.randomUUID(), legPaymentId, invoiceId, leg.amount],
+          ));
+        }
+      } else {
+        const paymentId = crypto.randomUUID();
+        statements.push(prepareD1Statement(
+          db,
+          `INSERT INTO "Payment" ("id","companyId","paymentNo","direction","contactId","cashAccountId","paymentDate","amount","method","journalEntryId","isDemoData","createdAt") VALUES (?,?,?,'IN',?,?,?,?,?,?,0,?)`,
+          [paymentId, companyId, paymentNo, contactId, input.cashAccountId, nowIso, input.finalGrandTotal, input.paymentMethod, saleJournalId, nowIso],
+        ));
+        statements.push(prepareD1Statement(
+          db,
+          `INSERT INTO "PaymentAllocation" ("id","paymentId","targetType","targetId","allocatedAmount") VALUES (?,?, 'SALES_INVOICE',?,?)`,
+          [crypto.randomUUID(), paymentId, invoiceId, input.finalGrandTotal],
+        ));
+      }
     }
 
     for (const stock of stockWrites) {

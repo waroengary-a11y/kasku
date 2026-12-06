@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { LockKeyhole, Plus, UserRound, Users, ShieldCheck } from "lucide-react";
+import { KeyRound, LockKeyhole, Plus, UserRound, Users, ShieldCheck } from "lucide-react";
 import { DEFAULT_EMPLOYEE_PERMISSIONS, EMPLOYEE_PAGE_PERMISSIONS, type PermissionMap } from "@/lib/permissions";
 import { CHANNEL_IDS, CHANNEL_META, type ChannelId } from "@/lib/channel-settings";
 
@@ -26,6 +26,9 @@ export function EmployeesClient({ initialEmployees }: { initialEmployees: Employ
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string | null>(null);
   const [selectedPermissions, setSelectedPermissions] = useState<PermissionMap>(DEFAULT_EMPLOYEE_PERMISSIONS);
   const [selectedSalesChannels, setSelectedSalesChannels] = useState<ChannelId[]>([...CHANNEL_IDS]);
+  const [resetEmployee, setResetEmployee] = useState<Employee | null>(null);
+  const [resetPassword, setResetPassword] = useState("");
+  const [resetConfirm, setResetConfirm] = useState("");
 
   function editPermissions(employee: Employee) {
     setError("");
@@ -110,6 +113,50 @@ export function EmployeesClient({ initialEmployees }: { initialEmployees: Employ
     setNotice(nextStatus ? "Akun karyawan diaktifkan." : "Akun karyawan dinonaktifkan.");
   }
 
+  function openResetPassword(employee: Employee) {
+    setError("");
+    setNotice("");
+    setResetEmployee(employee);
+    setResetPassword("");
+    setResetConfirm("");
+  }
+
+  async function submitResetPassword(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!resetEmployee) return;
+    setError("");
+    setNotice("");
+    if (resetPassword.length < 8) {
+      setError("Kata sandi baru minimal 8 karakter.");
+      return;
+    }
+    if (resetPassword !== resetConfirm) {
+      setError("Konfirmasi kata sandi tidak sama dengan kata sandi baru.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const response = await fetch(`/api/employees/${resetEmployee.membershipId}/reset-password`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: resetPassword }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        setError(data.error || "Kata sandi gagal diatur ulang.");
+        return;
+      }
+      setNotice(`Kata sandi ${resetEmployee.user.name} berhasil diatur ulang. Berikan kata sandi baru kepada karyawan secara pribadi.`);
+      setResetEmployee(null);
+      setResetPassword("");
+      setResetConfirm("");
+    } catch {
+      setError("Tidak dapat terhubung ke server.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <header>
@@ -169,7 +216,7 @@ export function EmployeesClient({ initialEmployees }: { initialEmployees: Employ
                     <td className="px-6 py-4 font-medium text-slate-900">{employee.user.name}</td>
                     <td className="px-6 py-4 text-slate-600">{employee.user.email}</td>
                     <td className="px-6 py-4"><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${employee.isActive ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>{employee.isActive ? "Aktif" : "Nonaktif"}</span></td>
-                    <td className="px-6 py-4 text-right"><div className="flex justify-end gap-2"><button onClick={() => editPermissions(employee)} className="inline-flex items-center gap-1 rounded-lg border border-blue-200 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50"><ShieldCheck size={14} />Atur akses</button><button onClick={() => void toggleEmployee(employee)} className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${employee.isActive ? "border-red-200 text-red-700 hover:bg-red-50" : "border-blue-200 text-blue-700 hover:bg-blue-50"}`}>{employee.isActive ? "Nonaktifkan" : "Aktifkan"}</button></div></td>
+                    <td className="px-6 py-4 text-right"><div className="flex justify-end gap-2"><button onClick={() => editPermissions(employee)} className="inline-flex items-center gap-1 rounded-lg border border-blue-200 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50"><ShieldCheck size={14} />Atur akses</button><button onClick={() => openResetPassword(employee)} className="inline-flex items-center gap-1 rounded-lg border border-amber-200 px-3 py-1.5 text-xs font-semibold text-amber-700 hover:bg-amber-50"><KeyRound size={14} />Reset Kata Sandi</button><button onClick={() => void toggleEmployee(employee)} className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${employee.isActive ? "border-red-200 text-red-700 hover:bg-red-50" : "border-blue-200 text-blue-700 hover:bg-blue-50"}`}>{employee.isActive ? "Nonaktifkan" : "Aktifkan"}</button></div></td>
                   </tr>
                 ))}
               </tbody>
@@ -207,6 +254,25 @@ export function EmployeesClient({ initialEmployees }: { initialEmployees: Employ
           <div className="mt-5 flex justify-end"><button type="button" onClick={() => void savePermissions()} disabled={busy} className="rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60">{busy ? "Menyimpan…" : "Simpan akses"}</button></div>
         </section>;
       })()}
+
+      {resetEmployee && <section className="rounded-2xl border border-amber-200 bg-white p-5 shadow-sm sm:p-6">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div><h2 className="font-semibold text-slate-900">Reset kata sandi</h2><p className="text-sm text-slate-500">{resetEmployee.user.name} · {resetEmployee.user.email}</p></div>
+          <button type="button" onClick={() => setResetEmployee(null)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700">Batal</button>
+        </div>
+        <form onSubmit={submitResetPassword} className="grid gap-4 md:grid-cols-2">
+          <label className="text-sm font-medium text-slate-700">Kata sandi baru
+            <input required minLength={8} type="password" autoComplete="new-password" value={resetPassword} onChange={(event) => setResetPassword(event.target.value)} className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5 font-normal" placeholder="Minimal 8 karakter" />
+          </label>
+          <label className="text-sm font-medium text-slate-700">Konfirmasi kata sandi baru
+            <input required minLength={8} type="password" autoComplete="new-password" value={resetConfirm} onChange={(event) => setResetConfirm(event.target.value)} className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5 font-normal" placeholder="Ulangi kata sandi baru" />
+          </label>
+          <div className="flex items-end md:col-span-2">
+            <button type="submit" disabled={busy} className="rounded-lg bg-amber-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-60">{busy ? "Menyimpan…" : "Simpan kata sandi baru"}</button>
+          </div>
+        </form>
+        <p className="mt-4 text-xs text-slate-500">Kata sandi lama langsung tidak berlaku untuk login berikutnya. Sesi yang sedang login di HP karyawan tetap berlaku sampai kedaluwarsa — minta karyawan keluar lalu login ulang dengan kata sandi baru.</p>
+      </section>}
     </div>
   );
 }

@@ -5,7 +5,8 @@ import { createBalancedJournal, getNextDocNumber } from "@/lib/accounting";
 import { getChannelSettings } from "@/lib/channel-settings-server";
 
 export async function GET() {
-  const session = await getSession();
+  try {
+    const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const companyId = session.companyId;
 
@@ -17,6 +18,7 @@ export async function GET() {
         product: { select: { id: true, sku: true, name: true, unit: true, buyPrice: true, sellPrice: true } },
       },
       orderBy: [{ product: { name: "asc" } }],
+      take: 200,
     }),
     prisma.stockMovement.findMany({
       where: { warehouse: { companyId } },
@@ -30,12 +32,14 @@ export async function GET() {
     getChannelSettings(companyId),
     prisma.warehouse.findFirst({
       where: { companyId },
+      select: { id: true, name: true, isDefault: true },
       orderBy: [{ isDefault: "desc" }, { name: "asc" }],
     }),
     prisma.product.findMany({
       where: { companyId, isPurchased: true },
       select: { id: true, sku: true, name: true, unit: true, buyPrice: true },
       orderBy: { name: "asc" },
+      take: 200,
     }),
   ]);
 
@@ -98,6 +102,10 @@ export async function GET() {
       : null,
     items,
   });
+  } catch (err) {
+    console.error("[GET /api/inventory]", err);
+    return NextResponse.json({ error: "Gagal mengambil data inventori." }, { status: 500 });
+  }
 }
 
 export async function POST(req: Request) {

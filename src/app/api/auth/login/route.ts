@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
-import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { setSessionCookie } from "@/lib/auth";
-import { provisionCompanyDefaults } from "@/lib/seed-company";
 import { hasPagePermission } from "@/lib/permissions";
+import { hashPassword, needsRehash, verifyPassword } from "@/lib/password";
+// Catatan: @/lib/seed-company TIDAK diimpor di atas file — hanya dipakai
+// cabang demo@kasku.id lewat import dinamis di bawah, supaya cold start
+// login normal tidak memuat rantai modul seed.
 
 export async function POST(req: Request) {
   try {
@@ -16,7 +18,8 @@ export async function POST(req: Request) {
 
     // Auto-seed demo account on a fresh empty database
     if (normalizedEmail === "demo@kasku.id" && (await prisma.user.count()) === 0) {
-      const passwordHash = await bcrypt.hash("demo1234", 10);
+      const { provisionCompanyDefaults } = await import("@/lib/seed-company");
+      const passwordHash = await hashPassword("demo1234");
       const demoUser = await prisma.user.create({
         data: { name: "Pemilik UMKM Demo", email: "demo@kasku.id", passwordHash },
       });
@@ -49,8 +52,19 @@ export async function POST(req: Request) {
       },
     });
 
-    if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
+    if (!user || !(await verifyPassword(password, user.passwordHash))) {
       return NextResponse.json({ error: "Email atau password salah." }, { status: 401 });
+    }
+
+    // Upgrade transparan: hash lama (bcrypt) diubah ke PBKDF2 saat pemiliknya
+    // login — tanpa reset password massal. Gagal rehash tidak menggagalkan login.
+    if (needsRehash(user.passwordHash)) {
+      try {
+        const newHash = await hashPassword(password);
+        await prisma.user.update({ where: { id: user.id }, data: { passwordHash: newHash } });
+      } catch (rehashErr) {
+        console.error("Rehash password gagal (login tetap lanjut):", rehashErr);
+      }
     }
 
     const companyUser = user.companies[0];
@@ -77,6 +91,7 @@ export async function POST(req: Request) {
       companyId: companyUser.companyId,
       email: user.email,
       name: user.name,
+      sv: user.sessionVersion,
     });
 
     return NextResponse.json({

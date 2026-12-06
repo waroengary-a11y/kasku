@@ -1,46 +1,44 @@
 import { NextResponse } from "next/server";
-import bcrypt from "bcryptjs";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { hashPassword } from "@/lib/password";
 import { DEFAULT_EMPLOYEE_PERMISSIONS, parseEmployeeSalesChannels, parsePermissionMap } from "@/lib/permissions";
 import { CHANNEL_IDS } from "@/lib/channel-settings";
 
-async function getOwnerMembership(companyId: string, userId: string) {
-  return prisma.companyUser.findUnique({
-    where: { companyId_userId: { companyId, userId } },
-    include: { role: { select: { name: true } } },
-  });
-}
-
 export async function GET() {
-  const session = await getSession();
-  if (!session) return NextResponse.json({ error: "Sesi tidak valid." }, { status: 401 });
-  const owner = await getOwnerMembership(session.companyId, session.userId);
-  if (!owner?.isActive || owner.role.name !== "Owner") {
-    return NextResponse.json({ error: "Hanya owner yang dapat mengelola karyawan." }, { status: 403 });
-  }
+  try {
+    const session = await getSession();
+    if (!session) return NextResponse.json({ error: "Sesi tidak valid." }, { status: 401 });
+    // Role sudah dibaca sekali di getSession (P1-5): tanpa query ulang.
+    if (!session.isActive || session.roleName !== "Owner") {
+      return NextResponse.json({ error: "Hanya owner yang dapat mengelola karyawan." }, { status: 403 });
+    }
 
-  const employees = await prisma.companyUser.findMany({
-    where: { companyId: session.companyId, role: { name: { startsWith: "Karyawan" } } },
-    include: { user: { select: { id: true, name: true, email: true, createdAt: true } }, role: { select: { name: true, permissions: true } } },
-    orderBy: { createdAt: "desc" },
-  });
-  return NextResponse.json({ employees: employees.map(({ id, isActive, createdAt, user, role }) => ({
-    membershipId: id,
-    isActive,
-    createdAt: createdAt.toISOString(),
-    user,
-    roleName: role.name,
-    permissions: { ...DEFAULT_EMPLOYEE_PERMISSIONS, ...parsePermissionMap(role.permissions) },
-    salesChannels: parseEmployeeSalesChannels(role.permissions),
-  })) });
+    const employees = await prisma.companyUser.findMany({
+      where: { companyId: session.companyId, role: { name: { startsWith: "Karyawan" } } },
+      include: { user: { select: { id: true, name: true, email: true, createdAt: true } }, role: { select: { name: true, permissions: true } } },
+      orderBy: { createdAt: "desc" },
+    });
+    return NextResponse.json({ employees: employees.map(({ id, isActive, createdAt, user, role }) => ({
+      membershipId: id,
+      isActive,
+      createdAt: createdAt.toISOString(),
+      user,
+      roleName: role.name,
+      permissions: { ...DEFAULT_EMPLOYEE_PERMISSIONS, ...parsePermissionMap(role.permissions) },
+      salesChannels: parseEmployeeSalesChannels(role.permissions),
+    })) });
+  } catch (err) {
+    console.error("[GET /api/employees]", err);
+    return NextResponse.json({ error: "Gagal mengambil data karyawan." }, { status: 500 });
+  }
 }
 
 export async function POST(req: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Sesi tidak valid." }, { status: 401 });
-  const owner = await getOwnerMembership(session.companyId, session.userId);
-  if (!owner?.isActive || owner.role.name !== "Owner") {
+  // Role sudah dibaca sekali di getSession (P1-5): tanpa query ulang.
+  if (!session.isActive || session.roleName !== "Owner") {
     return NextResponse.json({ error: "Hanya owner yang dapat membuat akun karyawan." }, { status: 403 });
   }
 
@@ -59,7 +57,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Email sudah dipakai akun lain. Gunakan email berbeda." }, { status: 409 });
     }
 
-    const passwordHash = await bcrypt.hash(password, 12);
+    const passwordHash = await hashPassword(password);
     const user = await prisma.user.create({ data: { name, email, passwordHash } });
     try {
       const role = await prisma.role.upsert({

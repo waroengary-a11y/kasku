@@ -3,31 +3,36 @@ import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const session = await getSession();
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const { id } = await params;
+  try {
+    const session = await getSession();
+    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const { id } = await params;
 
-  const expense = await prisma.expense.findFirst({
-    where: { id, companyId: session.companyId },
-    include: { contact: true, items: true },
-  });
-  if (!expense) return NextResponse.json({ error: "Biaya tidak ditemukan." }, { status: 404 });
+    const expense = await prisma.expense.findFirst({
+      where: { id, companyId: session.companyId },
+      include: { contact: true, items: true },
+    });
+    if (!expense) return NextResponse.json({ error: "Biaya tidak ditemukan." }, { status: 404 });
 
-  const payments = await prisma.paymentAllocation.findMany({
-    where: { targetType: "EXPENSE", targetId: id },
-    include: { payment: true },
-    orderBy: { payment: { paymentDate: "desc" } },
-  });
+    const payments = await prisma.paymentAllocation.findMany({
+      where: { targetType: "EXPENSE", targetId: id },
+      include: { payment: true },
+      orderBy: { payment: { paymentDate: "desc" } },
+    });
 
-  return NextResponse.json({
-    expense: {
-      ...expense,
-      grandTotal: Number(expense.grandTotal),
-      paidAmount: Number(expense.paidAmount),
-      items: expense.items.map((it) => ({ ...it, amount: Number(it.amount) })),
-    },
-    payments,
-  });
+    return NextResponse.json({
+      expense: {
+        ...expense,
+        grandTotal: Number(expense.grandTotal),
+        paidAmount: Number(expense.paidAmount),
+        items: expense.items.map((it) => ({ ...it, amount: Number(it.amount) })),
+      },
+      payments,
+    });
+  } catch (err) {
+    console.error("[GET /api/expenses/[id]]", err);
+    return NextResponse.json({ error: "Gagal mengambil data biaya." }, { status: 500 });
+  }
 }
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {

@@ -52,12 +52,13 @@ model Company {
 }
 
 model User {
-  id           String   @id @default(cuid())
-  name         String
-  email        String   @unique
-  passwordHash String
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id             String   @id @default(cuid())
+  name           String
+  email          String   @unique
+  passwordHash   String
+  sessionVersion Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
   companies CompanyUser[]
   auditLogs AuditLog[]
@@ -354,6 +355,7 @@ model SalesInvoice {
   paidAmount     Decimal  @default(0)
   balanceDue     Decimal  @default(0)
   journalEntryId String?
+  createdById    String?
   notes          String?
   isDemoData     Boolean  @default(false)
   createdAt      DateTime @default(now())
@@ -366,6 +368,7 @@ model SalesInvoice {
   @@unique([companyId, invoiceNo])
   @@index([companyId, transDate, createdAt])
   @@index([companyId, status])
+  @@index([companyId, createdById])
 }
 
 model PosTransaction {

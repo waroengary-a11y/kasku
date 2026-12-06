@@ -17,6 +17,26 @@ interface PosItemInput {
   variantsLabel?: string;
 }
 
+// Satu kaki pembayaran gabungan (multi) dari klien. cashAccountId boleh
+// dikosongkan — server menyelesaikannya sendiri (otoritatif): Tunai =
+// akun shift kasir / akun pilihan owner, kaki lain = pemetaan metode.
+// tenderedAmount hanya bermakna di kaki Tunai (uang diterima).
+interface SplitPaymentInput {
+  method?: string;
+  amount?: number;
+  cashAccountId?: string;
+  tenderedAmount?: number;
+}
+
+// Kaki pembayaran yang sudah diselesaikan server (akun + nama akun terisi).
+interface ResolvedPayment {
+  method: string;
+  amount: number;
+  cashAccountId: string;
+  cashAccountName: string | null;
+  tenderedAmount?: number;
+}
+
 const POS_PAYMENT_METHODS = ["Tunai", "QRIS", "Transfer Bank", "Kartu Debit"] as const;
 
 async function createPosContact(companyId: string, name: string, d1: D1BatchDatabase | null) {
@@ -47,17 +67,16 @@ export async function POST(req: Request) {
   let checkoutLease: { shiftId: string; leaseId: string } | null = null;
   try {
     d1 = getD1Database();
-    const membership = await prisma.companyUser.findUnique({
-      where: { companyId_userId: { companyId: session.companyId, userId: session.userId } },
-      select: { isActive: true, role: { select: { name: true, permissions: true } } },
-    });
-    if (!membership?.isActive) return NextResponse.json({ error: "Akun karyawan tidak aktif." }, { status: 403 });
-    const isOwner = membership.role.name === "Owner";
-    if (!isOwner && !hasPagePermission(membership.role.permissions, "pos")) {
+    // Role + permissions sudah dibaca sekali di getSession (P1-5): tanpa query ulang.
+    if (!session.isActive) return NextResponse.json({ error: "Akun karyawan tidak aktif." }, { status: 403 });
+    const isOwner = session.roleName === "Owner";
+    if (!isOwner && !hasPagePermission(session.permissions, "pos")) {
       return NextResponse.json({ error: "Akun ini tidak memiliki akses Kasir POS." }, { status: 403 });
     }
     const body = await req.json();
-    const {
+    // `let` (bukan `const`): paymentMethod ditulis ulang menjadi nama
+    // metode digabung ("Tunai + QRIS") bila klien mengirim payments.
+    let {
       contactId,
       items,
       cashAccountId: requestedCashAccountId,
@@ -71,6 +90,7 @@ export async function POST(req: Request) {
       notes,
       tenderedAmount = 0,
       clientMutationId,
+      payments: rawPayments,
     } = body as {
       contactId?: string;
       items: PosItemInput[];
@@ -86,12 +106,14 @@ export async function POST(req: Request) {
       tenderedAmount?: number;
       // ID unik dari HP kasir (idempotency key) untuk transaksi offline.
       clientMutationId?: string;
+      // Pembayaran gabungan (multi). Bila tidak ada, pakai cara lama.
+      payments?: SplitPaymentInput[];
     };
 
     if (!CHANNEL_IDS.includes(channelId as ChannelId)) {
       return NextResponse.json({ error: "Channel penjualan tidak valid." }, { status: 400 });
     }
-    if (!isOwner && !parseEmployeeSalesChannels(membership.role.permissions).includes(channelId as ChannelId)) {
+    if (!isOwner && !parseEmployeeSalesChannels(session.permissions).includes(channelId as ChannelId)) {
       return NextResponse.json({ error: "Anda tidak memiliki akses untuk mencatat channel penjualan ini." }, { status: 403 });
     }
 
@@ -129,6 +151,25 @@ export async function POST(req: Request) {
             })
           : null;
         const existingTotal = Number(existing.grandTotal) || 0;
+        // Pecahan pembayaran (multi) dibaca dari baris Payment yang
+        // teralokasi ke faktur ini — satu baris per kaki. Bila tidak
+        // ada (channel online / data lama), fallback satu kaki sesuai
+        // paymentMethod transaksi. Kembalian TIDAK tersimpan di server
+        // (keterbatasan lama yang sama seperti sekarang) → 0; klien
+        // memakai payload antreannya sendiri untuk struk bila ada.
+        const existingPayments = existing.invoiceId
+          ? await prisma.payment.findMany({
+              where: {
+                companyId: session.companyId,
+                allocations: { some: { targetType: "SALES_INVOICE", targetId: existing.invoiceId } },
+              },
+              select: { method: true, amount: true, cashAccountId: true },
+            })
+          : [];
+        const replayPayments = existingPayments.length > 0
+          ? existingPayments.map((p) => ({ method: p.method, amount: Number(p.amount) || 0, cashAccountId: p.cashAccountId }))
+          : [{ method: existing.paymentMethod, amount: existingTotal }];
+        const replayTunai = replayPayments.find((p) => p.method === "Tunai");
         return NextResponse.json({
           success: true,
           replayed: true,
@@ -141,7 +182,8 @@ export async function POST(req: Request) {
             commissionAmount: Number(existing.commissionAmount) || 0,
             fixedFeeAmount: Number(existing.fixedFeeAmount) || 0,
             paymentMethod: existing.paymentMethod,
-            tenderedAmount: existingTotal,
+            payments: replayPayments,
+            tenderedAmount: replayTunai ? replayTunai.amount : existingTotal,
             changeAmount: 0,
             createdAt: existing.createdAt,
           },
@@ -154,20 +196,108 @@ export async function POST(req: Request) {
     let cashAccountId = requestedCashAccountId || "";
     let cashAccountName: string | null = null;
     const activeShift = await prisma.cashierShift.findUnique({ where: { registerLockKey: session.companyId } });
-    if (!activeShift || activeShift.status !== "OPEN") {
-      return NextResponse.json({ error: "Buka shift kasir terlebih dahulu sebelum menyimpan transaksi." }, { status: 409 });
+    if (!isOwner) {
+      if (!activeShift || activeShift.status !== "OPEN") {
+        return NextResponse.json({ error: "Buka shift kasir terlebih dahulu sebelum menyimpan transaksi." }, { status: 409 });
+      }
+      if (activeShift.cashierId !== session.userId) {
+        return NextResponse.json({ error: `Kasir POS sedang digunakan oleh ${activeShift.cashierName}. Transaksi hanya dapat dibuat oleh kasir yang membuka shift.` }, { status: 409 });
+      }
     }
-    if (activeShift.cashierId !== session.userId) {
-      return NextResponse.json({ error: `Kasir POS sedang digunakan oleh ${activeShift.cashierName}. Transaksi hanya dapat dibuat oleh kasir yang membuka shift.` }, { status: 409 });
+    // Aturan Owner vs Kasir (4 Des 2026): owner BOLEH jualan tanpa shift.
+    // Owner berjualan paralel dengan shift kasir yang sedang berjalan —
+    // transaksinya tercatat dengan shiftId null dan TIDAK masuk hitungan
+    // tutup shift kasir (getShiftCashSummary hanya menghitung transaksi
+    // dengan shiftId shift itu). Kasir tetap wajib shift OPEN milik sendiri.
+
+    // Pembayaran gabungan (multi) hanya untuk channel offline (Dine In):
+    // channel online metodenya memang channel itu sendiri.
+    const hasSplitPayments = Array.isArray(rawPayments) && rawPayments.length > 0;
+    if (hasSplitPayments && isOnlineChannelEarly) {
+      return NextResponse.json({ error: "Pembayaran gabungan hanya untuk Dine In (channel offline)." }, { status: 400 });
     }
 
     const channelSettings = await getChannelSettings(session.companyId);
-    if (!isOnlineChannelEarly) {
+    // Kaki yang sudah diselesaikan (null = cara lama satu metode).
+    let resolvedPayments: ResolvedPayment[] | null = null;
+    if (hasSplitPayments) {
+      // Struktur divalidasi di sini; JUMLAH total dicek nanti setelah
+      // finalGrandTotal dihitung. Akun tiap kaki diselesaikan server
+      // (otoritatif) — kasir Tunai SELALU akun shiftnya; kaki lain ikut
+      // pemetaan metode; owner Tunai memakai akun yang dikirim klien.
+      const legs = rawPayments as SplitPaymentInput[];
+      if (legs.length > POS_PAYMENT_METHODS.length) {
+        return NextResponse.json({ error: "Terlalu banyak baris pembayaran gabungan." }, { status: 400 });
+      }
+      const seenMethods = new Set<string>();
+      const legAccountIds: string[] = [];
+      for (const leg of legs) {
+        const method = typeof leg?.method === "string" ? leg.method : "";
+        if (!POS_PAYMENT_METHODS.includes(method as (typeof POS_PAYMENT_METHODS)[number])) {
+          return NextResponse.json({ error: "Metode pembayaran POS tidak valid." }, { status: 400 });
+        }
+        if (seenMethods.has(method)) {
+          return NextResponse.json({ error: `Metode ${method} dipakai dua kali. Satu metode satu baris pembayaran.` }, { status: 400 });
+        }
+        seenMethods.add(method);
+        const amount = Number(leg?.amount);
+        if (!Number.isInteger(amount) || amount <= 0) {
+          return NextResponse.json({ error: `Nominal ${method} harus bilangan bulat lebih dari 0.` }, { status: 400 });
+        }
+        const tendered = leg?.tenderedAmount;
+        if (tendered !== undefined && tendered !== null && (!Number.isInteger(Number(tendered)) || Number(tendered) < 0)) {
+          return NextResponse.json({ error: `Uang diterima ${method} tidak valid.` }, { status: 400 });
+        }
+        if (method !== "Tunai" && tendered !== undefined && tendered !== null && Number(tendered) > 0) {
+          return NextResponse.json({ error: "Uang diterima hanya untuk kaki Tunai." }, { status: 400 });
+        }
+        if (method === "Tunai" && Number(tendered ?? 0) > 0 && Number(tendered) < amount) {
+          return NextResponse.json({ error: "Uang diterima Tunai kurang dari nominal Tunai." }, { status: 400 });
+        }
+        const accountId = method === "Tunai"
+          ? activeShift?.cashAccountId ?? requestedCashAccountId ?? channelSettings.paymentAccountMappings?.["Tunai"] ?? ""
+          : channelSettings.paymentAccountMappings?.[method] || "";
+        if (!accountId) {
+          return NextResponse.json({ error: `Akun untuk ${method} belum dipetakan. Minta owner mengaturnya di Pemetaan Pembayaran POS.` }, { status: 400 });
+        }
+        legAccountIds.push(accountId);
+      }
+      const legAccountRows = await prisma.account.findMany({
+        where: { id: { in: [...new Set(legAccountIds)] }, companyId: session.companyId, isCashBank: true },
+        select: { id: true, name: true },
+      });
+      const legAccountMap = new Map(legAccountRows.map((a) => [a.id, a.name]));
+      for (const id of legAccountIds) {
+        if (!legAccountMap.has(id)) {
+          return NextResponse.json({ error: "Akun penerimaan pembayaran tidak valid. Periksa pemetaan pembayaran POS." }, { status: 400 });
+        }
+      }
+      resolvedPayments = legs.map((leg, i) => ({
+        method: String(leg.method),
+        amount: Number(leg.amount),
+        cashAccountId: legAccountIds[i],
+        cashAccountName: legAccountMap.get(legAccountIds[i]) ?? null,
+        tenderedAmount:
+          leg.method === "Tunai" && leg.tenderedAmount !== undefined && leg.tenderedAmount !== null
+            ? Number(leg.tenderedAmount)
+            : undefined,
+      }));
+      // paymentMethod transaksi = nama metode digabung; akun kas
+      // transaksi = akun kaki Tunai (dipakai kolom PosTransaction).
+      paymentMethod = resolvedPayments.map((l) => l.method).join(" + ");
+      const tunaiLeg = resolvedPayments.find((l) => l.method === "Tunai");
+      const firstLeg = resolvedPayments[0];
+      cashAccountId = (tunaiLeg ?? firstLeg).cashAccountId;
+      cashAccountName = (tunaiLeg ?? firstLeg).cashAccountName;
+    } else if (!isOnlineChannelEarly) {
       if (!POS_PAYMENT_METHODS.includes(paymentMethod as (typeof POS_PAYMENT_METHODS)[number])) {
         return NextResponse.json({ error: "Metode pembayaran POS tidak valid." }, { status: 400 });
       }
+      // Tunai: kasir memakai akun kas shiftnya; owner tanpa shift memakai
+      // akun kas yang dikirim klien (pemilih Kas Tunai), lalu pemetaan Tunai.
+      // Akun hasil fallback tetap divalidasi isCashBank + companyId di bawah.
       cashAccountId = paymentMethod === "Tunai"
-        ? activeShift.cashAccountId
+        ? activeShift?.cashAccountId ?? requestedCashAccountId ?? channelSettings.paymentAccountMappings?.["Tunai"] ?? ""
         : channelSettings.paymentAccountMappings?.[paymentMethod] || "";
       if (!cashAccountId) {
         return NextResponse.json({ error: `Akun untuk ${paymentMethod} belum dipetakan. Minta owner mengaturnya di Pemetaan Pembayaran POS.` }, { status: 400 });
@@ -182,10 +312,15 @@ export async function POST(req: Request) {
       cashAccountName = cashAccount.name;
     }
 
+    // Lease checkout hanya untuk transaksi di bawah shift kasir: kunci ini
+    // mencegah dua checkout bersamaan dalam satu shift. Owner tanpa shift
+    // tidak punya shift untuk dikunci — batch D1-nya sendiri sudah atomik
+    // per transaksi, jadi lewati akuisisi lease (checkoutLease tetap null
+    // dan blok finally di bawah tidak melepas apa-apa).
     const leaseId = crypto.randomUUID();
     const leaseUntil = new Date(Date.now() + 5 * 60 * 1000);
     const leaseNow = new Date();
-    const leaseAcquired = d1
+    const leaseAcquired = !activeShift ? true : d1
       ? (await executeD1Statement(
           d1,
           `UPDATE "CashierShift" SET "checkoutLeaseId"=?,"checkoutLeaseUntil"=? WHERE "id"=? AND "status"='OPEN' AND "registerLockKey"=? AND ("checkoutLeaseId" IS NULL OR "checkoutLeaseUntil"<=?)`,
@@ -207,7 +342,7 @@ export async function POST(req: Request) {
     if (!leaseAcquired) {
       return NextResponse.json({ error: "Transaksi POS lain sedang diproses. Tunggu sampai selesai lalu coba lagi." }, { status: 409 });
     }
-    checkoutLease = { shiftId: activeShift.id, leaseId };
+    if (activeShift) checkoutLease = { shiftId: activeShift.id, leaseId };
 
     // 1. Kontak pelanggan: untuk channel online pakai nama platform (GoFood/GrabFood/ShopeeFood), offline pakai Pelanggan Umum
     const isOnlineChannel = channelId !== "offline";
@@ -346,6 +481,14 @@ export async function POST(req: Request) {
     const now = new Date();
     const finalGrandTotal = receivedAmount;
 
+    // Total kaki pembayaran gabungan HARUS sama persis dengan tagihan.
+    if (resolvedPayments) {
+      const legsSum = resolvedPayments.reduce((s, l) => s + l.amount, 0);
+      if (Math.round(legsSum) !== Math.round(finalGrandTotal)) {
+        return NextResponse.json({ error: `Total pembayaran gabungan (Rp ${Math.round(legsSum).toLocaleString("id-ID")}) tidak sama dengan total tagihan (Rp ${Math.round(finalGrandTotal).toLocaleString("id-ID")}).` }, { status: 400 });
+      }
+    }
+
     if (isOnlineChannel && !(platformReceivableId || cashAccountId)) {
       return NextResponse.json({ error: "Akun Piutang Usaha / Kas belum dikonfigurasi." }, { status: 400 });
     }
@@ -355,11 +498,12 @@ export async function POST(req: Request) {
           companyId: session.companyId,
           cashierId: session.userId,
           cashierName: session.name,
-          shiftId: activeShift.id,
+          shiftId: activeShift?.id ?? null,
           contactId: targetContactId,
           channelId,
           channel,
           paymentMethod,
+          payments: resolvedPayments ?? undefined,
           cashAccountId,
           cashAccountName,
           salesAccountId,
@@ -491,6 +635,7 @@ export async function POST(req: Request) {
           const created = await tx.salesInvoice.create({
             data: {
               companyId: session.companyId,
+              createdById: session.userId,
               invoiceNo,
               contactId: targetContactId,
               transDate: now,
@@ -529,32 +674,54 @@ export async function POST(req: Request) {
         const paymentNo = await getNextDocNumber(session.companyId, "PAY", tx);
         txOrderNo = await getNextDocNumber(session.companyId, "KSR", tx);
 
+        // Offline gabungan: satu baris debit per kaki (akunnya
+        // masing-masing), satu baris kredit penjualan penuh — jurnal
+        // tetap seimbang karena jumlah kaki = grandTotal.
+        const saleLines = resolvedPayments
+          ? [
+              ...resolvedPayments.map((leg) => ({
+                accountId: leg.cashAccountId,
+                contactId: targetContactId,
+                debit: leg.amount,
+                credit: 0,
+                description: `Penerimaan Kasir ${txOrderNo} (${leg.method})`,
+              })),
+              {
+                accountId: salesAccountId,
+                contactId: targetContactId,
+                debit: 0,
+                credit: receivedAmount,
+                description: `Penjualan Kasir ${txOrderNo}`,
+              },
+            ]
+          : [
+              {
+                accountId: cashAccountId,
+                contactId: targetContactId,
+                debit: receivedAmount,
+                credit: 0,
+                description: `Penerimaan Kasir ${txOrderNo}`,
+              },
+              {
+                accountId: salesAccountId,
+                contactId: targetContactId,
+                debit: 0,
+                credit: receivedAmount,
+                description: `Penjualan Kasir ${txOrderNo}`,
+              },
+            ];
         const journal = await createBalancedJournal({
           companyId: session.companyId,
           transDate: now,
           memo: `Kasir [${channel}] ${txOrderNo} (${paymentMethod})`,
           sourceType: "SALE",
-          lines: [
-            {
-              accountId: cashAccountId,
-              contactId: targetContactId,
-              debit: receivedAmount,
-              credit: 0,
-              description: `Penerimaan Kasir ${txOrderNo}`,
-            },
-            {
-              accountId: salesAccountId,
-              contactId: targetContactId,
-              debit: 0,
-              credit: receivedAmount,
-              description: `Penjualan Kasir ${txOrderNo}`,
-            },
-          ],
+          lines: saleLines,
         }, tx);
 
         const invoice = await tx.salesInvoice.create({
           data: {
             companyId: session.companyId,
+            createdById: session.userId,
             invoiceNo,
             contactId: targetContactId,
             transDate: now,
@@ -581,26 +748,54 @@ export async function POST(req: Request) {
           },
         });
 
-        await tx.payment.create({
-          data: {
-            companyId: session.companyId,
-            paymentNo,
-            direction: "IN",
-            contactId: targetContactId,
-            cashAccountId,
-            paymentDate: now,
-            amount: finalGrandTotal,
-            method: paymentMethod,
-            journalEntryId: journal.id,
-            allocations: {
-              create: {
-                targetType: "SALES_INVOICE",
-                targetId: invoice.id,
-                allocatedAmount: finalGrandTotal,
+        // Satu baris Payment + alokasi per kaki (gabungan) atau satu
+        // baris penuh (cara lama) — keduanya teralokasi ke faktur sama.
+        if (resolvedPayments) {
+          for (const leg of resolvedPayments) {
+            const legPaymentNo = await getNextDocNumber(session.companyId, "PAY", tx);
+            await tx.payment.create({
+              data: {
+                companyId: session.companyId,
+                paymentNo: legPaymentNo,
+                direction: "IN",
+                contactId: targetContactId,
+                cashAccountId: leg.cashAccountId,
+                paymentDate: now,
+                amount: leg.amount,
+                method: leg.method,
+                journalEntryId: journal.id,
+                allocations: {
+                  create: {
+                    targetType: "SALES_INVOICE",
+                    targetId: invoice.id,
+                    allocatedAmount: leg.amount,
+                  },
+                },
+              },
+            });
+          }
+        } else {
+          await tx.payment.create({
+            data: {
+              companyId: session.companyId,
+              paymentNo,
+              direction: "IN",
+              contactId: targetContactId,
+              cashAccountId,
+              paymentDate: now,
+              amount: finalGrandTotal,
+              method: paymentMethod,
+              journalEntryId: journal.id,
+              allocations: {
+                create: {
+                  targetType: "SALES_INVOICE",
+                  targetId: invoice.id,
+                  allocatedAmount: finalGrandTotal,
+                },
               },
             },
-          },
-        });
+          });
+        }
 
         txInvoiceId = invoice.id;
         txInvoiceNo = invoice.invoiceNo;
@@ -714,7 +909,7 @@ export async function POST(req: Request) {
           companyId: session.companyId,
           transactionNo: txOrderNo,
           invoiceId: txInvoiceId,
-          shiftId: activeShift.id,
+          shiftId: activeShift?.id ?? null,
           cashierId: session.userId,
           cashierName: session.name,
           channelId,
@@ -750,7 +945,19 @@ export async function POST(req: Request) {
       targetInvoiceCreatedAt,
     } = transactionResult;
 
-    const changeAmount = Math.max(0, (Number(tenderedAmount) || 0) - finalGrandTotal);
+    // Kembalian hanya dari kaki Tunai (uang diterima − nominal Tunai).
+    // Tanpa kaki Tunai (mis. QRIS + Transfer) tidak ada kembalian.
+    const responseTunaiLeg = resolvedPayments?.find((l) => l.method === "Tunai");
+    const responseTendered = resolvedPayments
+      ? responseTunaiLeg
+        ? Math.max(responseTunaiLeg.tenderedAmount ?? responseTunaiLeg.amount, 0)
+        : finalGrandTotal
+      : Number(tenderedAmount) || finalGrandTotal;
+    const changeAmount = resolvedPayments
+      ? responseTunaiLeg
+        ? Math.max(0, (responseTunaiLeg.tenderedAmount ?? responseTunaiLeg.amount) - responseTunaiLeg.amount)
+        : 0
+      : Math.max(0, (Number(tenderedAmount) || 0) - finalGrandTotal);
 
     return NextResponse.json({
       success: true,
@@ -765,7 +972,22 @@ export async function POST(req: Request) {
         commissionAmount,
         fixedFeeAmount,
         paymentMethod,
-        tenderedAmount: Number(tenderedAmount) || finalGrandTotal,
+        ...(resolvedPayments
+          ? {
+              payments: resolvedPayments.map((l) => ({
+                method: l.method,
+                amount: l.amount,
+                cashAccountId: l.cashAccountId,
+                ...(l.method === "Tunai"
+                  ? {
+                      tenderedAmount: l.tenderedAmount ?? l.amount,
+                      changeAmount: Math.max(0, (l.tenderedAmount ?? l.amount) - l.amount),
+                    }
+                  : {}),
+              })),
+            }
+          : {}),
+        tenderedAmount: responseTendered,
         changeAmount,
         createdAt: targetInvoiceCreatedAt,
       },

@@ -5,37 +5,42 @@ import { createBalancedJournal, getNextDocNumber } from "@/lib/accounting";
 import { getChannelSettings } from "@/lib/channel-settings-server";
 
 export async function GET(req: Request) {
-  const session = await getSession();
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  try {
+    const session = await getSession();
+    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  // ?mine=true (dipakai APK): kasir hanya melihat faktur yang ia buat
-  // sendiri. Owner tetap melihat semua.
-  const { searchParams } = new URL(req.url);
-  const mineOnly = searchParams.get("mine") === "true";
-  const where: { companyId: string; createdById?: string } = { companyId: session.companyId };
-  if (mineOnly) {
-    const membership = await prisma.companyUser.findUnique({
-      where: { companyId_userId: { companyId: session.companyId, userId: session.userId } },
-      select: { role: { select: { name: true } } },
-    });
-    const isOwner = membership?.role.name === "Owner";
-    if (!isOwner) where.createdById = session.userId;
-  }
+    // ?mine=true (dipakai APK): kasir hanya melihat faktur yang ia buat
+    // sendiri. Owner tetap melihat semua.
+    const { searchParams } = new URL(req.url);
+    const mineOnly = searchParams.get("mine") === "true";
+    const where: { companyId: string; createdById?: string } = { companyId: session.companyId };
 
-  const invoices = await prisma.purchaseInvoice.findMany({
-    where,
-    include: {
-      contact: { select: { id: true, name: true } },
-      items: {
-        include: {
-          product: { select: { id: true, name: true, sku: true } },
-        },
+    if (mineOnly) {
+      // Role sudah dibaca sekali di getSession (P1-5): tanpa query ulang.
+      const isOwner = session.roleName === "Owner";
+      if (!isOwner) where.createdById = session.userId;
+    }
+
+    // Daftar hanya butuh ringkasan faktur + JUMLAH item (teks N item di
+    // kartu daftar) — rincian item dipakai detail lewat GET /[id].
+    // Dulu include items+product TANPA LIMIT, kini _count + 100
+    // faktur terbaru. (Sebelumnya _count tidak pernah dikirim server
+    // sehingga teks jumlah item tidak pernah tampil.)
+    const invoices = await prisma.purchaseInvoice.findMany({
+      where,
+      include: {
+        contact: { select: { id: true, name: true } },
+        _count: { select: { items: true } },
       },
-    },
-    orderBy: [{ transDate: "desc" }, { createdAt: "desc" }],
-  });
+      orderBy: [{ transDate: "desc" }, { createdAt: "desc" }],
+      take: 100,
+    });
 
-  return NextResponse.json({ invoices });
+    return NextResponse.json({ invoices });
+  } catch (err) {
+    console.error("[GET /api/purchases/invoices]", err);
+    return NextResponse.json({ error: "Gagal mengambil data pembelian." }, { status: 500 });
+  }
 }
 
 export async function POST(req: Request) {

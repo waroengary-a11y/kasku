@@ -4,18 +4,23 @@ import { prisma } from "@/lib/prisma";
 import { getNextDocNumber } from "@/lib/accounting";
 
 export async function GET() {
-  const session = await getSession();
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  try {
+    const session = await getSession();
+    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const quotes = await prisma.salesQuote.findMany({
-    where: { companyId: session.companyId },
-    include: {
-      contact: { select: { id: true, name: true } },
-    },
-    orderBy: [{ transDate: "desc" }, { createdAt: "desc" }],
-  });
+    const quotes = await prisma.salesQuote.findMany({
+      where: { companyId: session.companyId },
+      include: {
+        contact: { select: { id: true, name: true } },
+      },
+      orderBy: [{ transDate: "desc" }, { createdAt: "desc" }],
+    });
 
-  return NextResponse.json({ quotes });
+    return NextResponse.json({ quotes });
+  } catch (err) {
+    console.error("[GET /api/sales/quotes]", err);
+    return NextResponse.json({ error: "Gagal mengambil data penawaran." }, { status: 500 });
+  }
 }
 
 export async function POST(req: Request) {

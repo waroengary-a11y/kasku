@@ -3,14 +3,19 @@ import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
 export async function GET() {
-  const session = await getSession();
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  try {
+    const session = await getSession();
+    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const warehouses = await prisma.warehouse.findMany({
-    where: { companyId: session.companyId },
-    orderBy: [{ isDefault: "desc" }, { name: "asc" }],
-  });
-  return NextResponse.json({ warehouses });
+    const warehouses = await prisma.warehouse.findMany({
+      where: { companyId: session.companyId },
+      orderBy: [{ isDefault: "desc" }, { name: "asc" }],
+    });
+    return NextResponse.json({ warehouses });
+  } catch (err) {
+    console.error("[GET /api/warehouses]", err);
+    return NextResponse.json({ error: "Gagal mengambil data gudang." }, { status: 500 });
+  }
 }
 
 export async function POST(req: Request) {

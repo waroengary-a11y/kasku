@@ -4,14 +4,20 @@ import { prisma } from "@/lib/prisma";
 import { createBalancedJournal, getNextDocNumber } from "@/lib/accounting";
 
 export async function GET() {
-  const session = await getSession();
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  try {
+    const session = await getSession();
+    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const transfers = await prisma.cashTransfer.findMany({
-    where: { companyId: session.companyId },
-    orderBy: { createdAt: "desc" },
-  });
-  return NextResponse.json({ transfers });
+    const transfers = await prisma.cashTransfer.findMany({
+      where: { companyId: session.companyId },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+    });
+    return NextResponse.json({ transfers });
+  } catch (err) {
+    console.error("[GET /api/cash-transfers]", err);
+    return NextResponse.json({ error: "Gagal mengambil data transfer kas." }, { status: 500 });
+  }
 }
 
 export async function POST(req: Request) {

@@ -4,6 +4,21 @@ import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { deleteInvoicesSafely } from "@/lib/invoice-delete";
 
+// Kasir hanya boleh membuka/mengubah/menghapus faktur penjualan yang ia buat
+// sendiri; owner boleh semua. Pembelian/Biaya TIDAK punya guard seperti ini
+// (route [id] mereka hanya cek companyId), jadi guard ini khusus Penjualan.
+// Faktur lama (createdById NULL — dibuat sebelum kolom ini ada) pemiliknya
+// tidak tercatat, sehingga tetap bisa dibuka siapa pun di perusahaan itu.
+async function assertOwnSalesInvoice(
+  session: { companyId: string; userId: string; roleName: string },
+  invoice: { createdById: string | null },
+): Promise<NextResponse | null> {
+  if (!invoice.createdById || invoice.createdById === session.userId) return null;
+  // Role sudah dibaca sekali di getSession (P1-5): tanpa query ulang.
+  if (session.roleName === "Owner") return null;
+  return NextResponse.json({ error: "Faktur penjualan ini dibuat oleh kasir lain." }, { status: 403 });
+}
+
 interface EditItemInput {
   productId?: string | null;
   description: string;
@@ -14,7 +29,8 @@ interface EditItemInput {
 }
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const session = await getSession();
+  try {
+    const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { id } = await params;
 
@@ -26,6 +42,9 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     },
   });
   if (!invoice) return NextResponse.json({ error: "Tagihan tidak ditemukan." }, { status: 404 });
+
+  const forbidden = await assertOwnSalesInvoice(session, invoice);
+  if (forbidden) return forbidden;
 
   const payments = await prisma.paymentAllocation.findMany({
     where: { targetType: "SALES_INVOICE", targetId: id },
@@ -50,6 +69,10 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     },
     payments,
   });
+  } catch (err) {
+    console.error("[GET /api/sales/invoices/[id]]", err);
+    return NextResponse.json({ error: "Gagal mengambil data penjualan." }, { status: 500 });
+  }
 }
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -62,6 +85,9 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     where: { id, companyId: session.companyId },
   });
   if (!existing) return NextResponse.json({ error: "Tagihan tidak ditemukan." }, { status: 404 });
+
+  const forbidden = await assertOwnSalesInvoice(session, existing);
+  if (forbidden) return forbidden;
 
   if (body.action === "void") {
     if (existing.journalEntryId) {
@@ -245,6 +271,12 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { id } = await params;
   try {
+    const invoice = await prisma.salesInvoice.findFirst({
+      where: { id, companyId: session.companyId },
+    });
+    if (!invoice) return NextResponse.json({ error: "Tagihan tidak ditemukan." }, { status: 404 });
+    const forbidden = await assertOwnSalesInvoice(session, invoice);
+    if (forbidden) return forbidden;
     const result = await deleteInvoicesSafely({ kind: "sales", ids: [id], companyId: session.companyId });
     return NextResponse.json({ ok: true, ...result });
   } catch (error) {

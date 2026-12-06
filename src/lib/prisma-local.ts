@@ -59,6 +59,18 @@ function ensureSqliteInitialized(
       db.exec('ALTER TABLE "Expense" ADD COLUMN "createdById" TEXT');
       db.exec('CREATE INDEX IF NOT EXISTS "Expense_companyId_createdById_idx" ON "Expense"("companyId", "createdById")');
     }
+    // Pencatat pembuat faktur penjualan (filter "punya saya" di APK): sama seperti pembelian/biaya.
+    const salesColumns = db.prepare('PRAGMA table_info("SalesInvoice")').all() as Array<{ name: string }>;
+    if (salesColumns.length && !salesColumns.some((column) => column.name === "createdById")) {
+      db.exec('ALTER TABLE "SalesInvoice" ADD COLUMN "createdById" TEXT');
+      db.exec('CREATE INDEX IF NOT EXISTS "SalesInvoice_companyId_createdById_idx" ON "SalesInvoice"("companyId", "createdById")');
+    }
+    // Versi sesi untuk logout semua perangkat (lihat src/lib/auth.ts):
+    // tambah kolom kalau dev.db lama belum punya.
+    const userColumns = db.prepare('PRAGMA table_info("User")').all() as Array<{ name: string }>;
+    if (userColumns.length && !userColumns.some((column) => column.name === "sessionVersion")) {
+      db.exec('ALTER TABLE "User" ADD COLUMN "sessionVersion" INTEGER NOT NULL DEFAULT 0');
+    }
   } finally {
     db.close();
   }

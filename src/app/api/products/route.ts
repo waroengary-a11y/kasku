@@ -3,16 +3,22 @@ import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
 export async function GET() {
-  const session = await getSession();
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  try {
+    const session = await getSession();
+    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const products = await prisma.product.findMany({
-    where: { companyId: session.companyId },
-    orderBy: { name: "asc" },
-    include: { category: true },
-  });
+    const products = await prisma.product.findMany({
+      where: { companyId: session.companyId },
+      orderBy: { name: "asc" },
+      take: 500,
+      include: { category: { select: { id: true, name: true } } },
+    });
 
-  return NextResponse.json({ products: products.map(p => ({ ...p, buyPrice: Number(p.buyPrice), sellPrice: Number(p.sellPrice) })) });
+    return NextResponse.json({ products: products.map(p => ({ ...p, buyPrice: Number(p.buyPrice), sellPrice: Number(p.sellPrice) })) });
+  } catch (err) {
+    console.error("[GET /api/products]", err);
+    return NextResponse.json({ error: "Gagal mengambil data produk." }, { status: 500 });
+  }
 }
 
 export async function POST(req: Request) {

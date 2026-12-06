@@ -3,30 +3,32 @@ import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { hasPagePermission } from "@/lib/permissions";
 
-// Riwayat kehadiran KHUSUS kasir yang login (dipakai menu Hadir di APK).
+// Riwayat kehadiran/shift (dipakai menu Hadir + Riwayat Shift di APK).
 // Jam masuk = saat membuka shift Kasir POS, jam pulang = saat shift ditutup
 // (sama seperti modul Kehadiran di web).
 //
-// PENTING: hanya shift milik akun yang login yang dikembalikan
-// (cashierId === session.userId). Shift karyawan lain tidak pernah
-// dikirim ke APK, jadi data kehadiran tiap akun tetap privat.
+// PENTING: kasir hanya mendapat shift miliknya sendiri
+// (cashierId === session.userId) — data kehadiran tiap kasir tetap privat.
+// Owner mendapat SEMUA shift perusahaan (4 Des 2026): Riwayat Shift adalah
+// alat pengawasan owner atas shift para kasir. Owner sendiri tidak pernah
+// membuka shift, jadi daftarnya berisi shift-shift kasir.
 export async function GET() {
-  const session = await getSession();
+  try {
+    const session = await getSession();
   if (!session) return NextResponse.json({ error: "Sesi tidak valid." }, { status: 401 });
 
-  const membership = await prisma.companyUser.findUnique({
-    where: { companyId_userId: { companyId: session.companyId, userId: session.userId } },
-    select: { isActive: true, role: { select: { name: true, permissions: true } } },
-  });
-  if (!membership?.isActive) return NextResponse.json({ error: "Akun tidak aktif." }, { status: 403 });
+  // Role + permissions sudah dibaca sekali di getSession (P1-5): tanpa query ulang.
+  if (!session.isActive) return NextResponse.json({ error: "Akun tidak aktif." }, { status: 403 });
 
-  const isOwner = membership.role.name === "Owner";
-  if (!isOwner && !hasPagePermission(membership.role.permissions, "pos")) {
+  const isOwner = session.roleName === "Owner";
+  if (!isOwner && !hasPagePermission(session.permissions, "pos")) {
     return NextResponse.json({ error: "Akun ini tidak memiliki akses Kasir POS." }, { status: 403 });
   }
 
   const shifts = await prisma.cashierShift.findMany({
-    where: { companyId: session.companyId, cashierId: session.userId },
+    where: isOwner
+      ? { companyId: session.companyId }
+      : { companyId: session.companyId, cashierId: session.userId },
     orderBy: { openedAt: "desc" },
     take: 100,
     select: {
@@ -57,4 +59,8 @@ export async function GET() {
       closedAt: shift.closedAt?.toISOString() ?? null,
     })),
   });
+  } catch (err) {
+    console.error("[GET /api/pos/shift/history]", err);
+    return NextResponse.json({ error: "Gagal mengambil riwayat shift." }, { status: 500 });
+  }
 }

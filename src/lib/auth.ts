@@ -12,6 +12,10 @@ export interface SessionPayload {
   companyId: string;
   email: string;
   name: string;
+  // Versi sesi (User.sessionVersion) saat token dibuat. Token lama yang
+  // belum membawa field ini dianggap versi 0 — sama dengan nilai awal
+  // semua akun — jadi tidak ada yang mendadak terlempar saat deploy.
+  sv?: number;
 }
 
 export async function createSessionToken(payload: SessionPayload) {
@@ -34,21 +38,48 @@ export async function readSessionCookie(): Promise<SessionPayload | null> {
       companyId: String(payload.companyId),
       email: String(payload.email),
       name: String(payload.name),
+      sv: typeof payload.sv === "number" ? payload.sv : 0,
     };
   } catch {
     return null;
   }
 }
 
-export async function getSession(): Promise<SessionPayload | null> {
+// Sesi terotentikasi + keanggotaan perusahaan, diambil SEKALI di
+// getSession: roleName/permissions/isActive ikut dibaca dari query
+// companyUser yang sudah ada, supaya route tidak mengulang
+// companyUser.findUnique hanya untuk cek role (dedup P1-5).
+// permissions adalah JSON string seperti di Role.permissions.
+export interface AuthSession extends SessionPayload {
+  roleName: string;
+  permissions: string;
+  isActive: boolean;
+}
+
+export async function getSession(): Promise<AuthSession | null> {
   const session = await readSessionCookie();
   if (!session) return null;
 
   const membership = await prisma.companyUser.findUnique({
     where: { companyId_userId: { companyId: session.companyId, userId: session.userId } },
-    select: { isActive: true },
+    select: { isActive: true, role: { select: { name: true, permissions: true } } },
   });
-  return membership?.isActive ? session : null;
+  if (!membership?.isActive) return null;
+
+  // Logout semua sesi: bila versi token tidak sama dengan versi di DB,
+  // pemilik akun sudah logout-all dari perangkat lain — sesi ini mati.
+  const user = await prisma.user.findUnique({
+    where: { id: session.userId },
+    select: { sessionVersion: true },
+  });
+  if (!user || (session.sv ?? 0) !== user.sessionVersion) return null;
+
+  return {
+    ...session,
+    roleName: membership.role.name,
+    permissions: membership.role.permissions,
+    isActive: membership.isActive,
+  };
 }
 
 export async function setSessionCookie(payload: SessionPayload) {

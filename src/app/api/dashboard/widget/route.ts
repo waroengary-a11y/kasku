@@ -35,30 +35,39 @@ function getRange(period: string, startStr?: string | null, endStr?: string | nu
 }
 
 export async function GET(req: Request) {
-  const session = await getSession();
+  try {
+    const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { searchParams } = new URL(req.url);
   const widget = searchParams.get("widget") || "expense";
   const period = searchParams.get("period") || "this_month";
   const { start, end } = getRange(period, searchParams.get("start"), searchParams.get("end"));
+  const startIso = start.toISOString();
+  const endIso = end.toISOString();
 
   if (widget === "expense") {
-    const lines = await prisma.journalLine.findMany({
-      where: {
-        account: { companyId: session.companyId, category: "expense" },
-        journalEntry: { companyId: session.companyId, status: "POSTED", transDate: { gte: start, lte: end } },
-      },
-      include: { account: { select: { name: true } } },
-    });
-
-    const map = new Map<string, number>();
-    for (const l of lines) {
-      const val = Number(l.debit) - Number(l.credit);
-      if (val > 0) map.set(l.account.name, (map.get(l.account.name) || 0) + val);
-    }
-    const slices = Array.from(map.entries())
-      .map(([name, value]) => ({ name, value }))
+    // Agregasi di SQL, dikelompokkan per nama akun seperti semula.
+    // CASE hanya menjumlah baris dengan neto positif per baris
+    // (debit - credit > 0), sama seperti filter `if (val > 0)` di kode lama.
+    const expenseRows = await prisma.$queryRaw<Array<{ name: string; value: number }>>`
+      SELECT
+        a."name" AS "name",
+        COALESCE(SUM(CASE WHEN CAST(jl."debit" AS REAL) - CAST(jl."credit" AS REAL) > 0 THEN CAST(jl."debit" AS REAL) - CAST(jl."credit" AS REAL) ELSE 0 END), 0) AS "value"
+      FROM "JournalLine" jl
+      JOIN "Account" a ON a."id" = jl."accountId"
+      JOIN "JournalEntry" je ON je."id" = jl."journalEntryId"
+      WHERE a."companyId" = ${session.companyId}
+        AND a."category" = 'expense'
+        AND je."companyId" = ${session.companyId}
+        AND je."status" = 'POSTED'
+        AND je."transDate" >= ${startIso}
+        AND je."transDate" <= ${endIso}
+      GROUP BY a."name"
+    `;
+    const slices = expenseRows
+      .map((r) => ({ name: r.name, value: Number(r.value) }))
+      .filter((s) => s.value > 0)
       .sort((a, b) => b.value - a.value);
 
     return NextResponse.json({
@@ -76,23 +85,45 @@ export async function GET(req: Request) {
     cursor.setMonth(cursor.getMonth() + 1);
   }
 
-  const lines = await prisma.journalLine.findMany({
-    where: {
-      journalEntry: { companyId: session.companyId, status: "POSTED", transDate: { gte: start, lte: end } },
-    },
-    include: { journalEntry: { select: { transDate: true } }, account: true },
+  // Agregasi di SQL per (akun, bulan), pola yang sama seperti
+  // dashboard/route.ts (monthlyAgg): strftime('%Y-%m', transDate)
+  // setara getFullYear()/getMonth() JS di worker (keduanya UTC).
+  // Select akun sempit: hanya id, category, isCashBank.
+  const monthKeyOf = (m: { year: number; month: number }) =>
+    `${m.year}-${String(m.month + 1).padStart(2, "0")}`;
+  const monthlyRows = await prisma.$queryRaw<
+    Array<{ accountId: string; monthKey: string; debit: number; credit: number }>
+  >`
+    SELECT
+      jl."accountId" AS "accountId",
+      strftime('%Y-%m', je."transDate") AS "monthKey",
+      COALESCE(SUM(CAST(jl."debit" AS REAL)), 0) AS "debit",
+      COALESCE(SUM(CAST(jl."credit" AS REAL)), 0) AS "credit"
+    FROM "JournalLine" jl
+    JOIN "JournalEntry" je ON je."id" = jl."journalEntryId"
+    WHERE je."companyId" = ${session.companyId}
+      AND je."status" = 'POSTED'
+      AND je."transDate" >= ${startIso}
+      AND je."transDate" <= ${endIso}
+    GROUP BY jl."accountId", strftime('%Y-%m', je."transDate")
+  `;
+  const widgetAccounts = await prisma.account.findMany({
+    where: { companyId: session.companyId },
+    select: { id: true, category: true, isCashBank: true },
   });
+  const accountById = new Map(widgetAccounts.map((a) => [a.id, a] as const));
 
   if (widget === "cashflow") {
     const series = months.map((m) => {
+      const key = monthKeyOf(m);
       let inVal = 0;
       let outVal = 0;
-      for (const l of lines) {
-        const d = new Date(l.journalEntry.transDate);
-        if (d.getFullYear() === m.year && d.getMonth() === m.month && l.account.isCashBank) {
-          inVal += Number(l.debit);
-          outVal += Number(l.credit);
-        }
+      for (const row of monthlyRows) {
+        if (row.monthKey !== key) continue;
+        const acc = accountById.get(row.accountId);
+        if (!acc?.isCashBank) continue;
+        inVal += Number(row.debit);
+        outVal += Number(row.credit);
       }
       return { label: m.label, inVal, outVal, net: inVal - outVal };
     });
@@ -101,15 +132,17 @@ export async function GET(req: Request) {
 
   if (widget === "pl") {
     const series = months.map((m) => {
+      const key = monthKeyOf(m);
       let rev = 0;
       let cogs = 0;
       let exp = 0;
-      for (const l of lines) {
-        const d = new Date(l.journalEntry.transDate);
-        if (d.getFullYear() !== m.year || d.getMonth() !== m.month) continue;
-        if (l.account.category === "revenue") rev += Number(l.credit) - Number(l.debit);
-        if (l.account.category === "cogs") cogs += Number(l.debit) - Number(l.credit);
-        if (l.account.category === "expense") exp += Number(l.debit) - Number(l.credit);
+      for (const row of monthlyRows) {
+        if (row.monthKey !== key) continue;
+        const acc = accountById.get(row.accountId);
+        if (!acc) continue;
+        if (acc.category === "revenue") rev += Number(row.credit) - Number(row.debit);
+        if (acc.category === "cogs") cogs += Number(row.debit) - Number(row.credit);
+        if (acc.category === "expense") exp += Number(row.debit) - Number(row.credit);
       }
       return { label: m.label, gross: rev - cogs, net: rev - cogs - exp };
     });
@@ -118,25 +151,37 @@ export async function GET(req: Request) {
   }
 
   if (widget === "sales") {
-    const invoices = await prisma.salesInvoice.findMany({
-      where: { companyId: session.companyId, status: { not: "VOID" }, transDate: { gte: start, lte: end } },
-      select: { transDate: true, grandTotal: true },
-    });
+    // Agregasi di SQL per bulan: tanpa batas baris, count/total tetap
+    // exact seperti semula (tidak ada take yang memotong angka).
+    const salesRows = await prisma.$queryRaw<
+      Array<{ monthKey: string; count: number; total: number }>
+    >`
+      SELECT
+        strftime('%Y-%m', "transDate") AS "monthKey",
+        COUNT(*) AS "count",
+        COALESCE(SUM(CAST("grandTotal" AS REAL)), 0) AS "total"
+      FROM "SalesInvoice"
+      WHERE "companyId" = ${session.companyId}
+        AND "status" <> 'VOID'
+        AND "transDate" >= ${startIso}
+        AND "transDate" <= ${endIso}
+      GROUP BY strftime('%Y-%m', "transDate")
+    `;
+    const salesByMonth = new Map(salesRows.map((r) => [r.monthKey, r] as const));
     const series = months.map((m) => {
-      const val = invoices
-        .filter((i) => {
-          const d = new Date(i.transDate);
-          return d.getFullYear() === m.year && d.getMonth() === m.month;
-        })
-        .reduce((s, i) => s + Number(i.grandTotal), 0);
-      return { label: m.label, value: val };
+      const row = salesByMonth.get(monthKeyOf(m));
+      return { label: m.label, value: row ? Number(row.total) : 0 };
     });
     return NextResponse.json({
       series,
-      count: invoices.length,
-      total: invoices.reduce((s, i) => s + Number(i.grandTotal), 0),
+      count: salesRows.reduce((s, r) => s + Number(r.count), 0),
+      total: salesRows.reduce((s, r) => s + Number(r.total), 0),
     });
   }
 
   return NextResponse.json({ error: "Widget tidak dikenal" }, { status: 400 });
+  } catch (err) {
+    console.error("[GET /api/dashboard/widget]", err);
+    return NextResponse.json({ error: "Gagal memuat widget dashboard." }, { status: 500 });
+  }
 }

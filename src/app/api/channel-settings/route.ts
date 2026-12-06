@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { getChannelSettings, saveChannelSettings, ChannelSettingsPayload } from "@/lib/channel-settings-server";
+import { getChannelSettings, saveChannelSettings, ChannelSettingsPayload, DEFAULT_CHANNEL_SETTINGS } from "@/lib/channel-settings-server";
 
 const PAYMENT_METHODS = ["Tunai", "QRIS", "Transfer Bank", "Kartu Debit"] as const;
 
@@ -65,10 +65,19 @@ async function rescaleInventoryForConversions(
 }
 
 export async function GET() {
-  const session = await getSession();
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const settings = await getChannelSettings(session.companyId);
-  return NextResponse.json({ settings });
+  try {
+    const session = await getSession();
+    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const settings = await getChannelSettings(session.companyId);
+    return NextResponse.json({ settings });
+  } catch (err) {
+    // Kegagalan tak terduga (mis. gangguan D1 sesaat pada getSession /
+    // query company) JANGAN jadi 500 kosong: helper getChannelSettings
+    // memang dirancang mengembalikan default supaya Kasir tidak 500 —
+    // kembalikan default di sini. 401 tanpa sesi tetap 401 di atas.
+    console.error("[GET /api/channel-settings]", err);
+    return NextResponse.json({ settings: DEFAULT_CHANNEL_SETTINGS });
+  }
 }
 
 export async function POST(req: Request) {

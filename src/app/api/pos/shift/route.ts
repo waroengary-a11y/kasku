@@ -19,21 +19,19 @@ async function getCashierAccess() {
   const session = await getSession();
   if (!session) return { response: NextResponse.json({ error: "Sesi tidak valid." }, { status: 401 }) };
 
-  const membership = await prisma.companyUser.findUnique({
-    where: { companyId_userId: { companyId: session.companyId, userId: session.userId } },
-    select: { isActive: true, role: { select: { name: true, permissions: true } } },
-  });
-  if (!membership?.isActive) return { response: NextResponse.json({ error: "Akun tidak aktif." }, { status: 403 }) };
+  // Role + permissions sudah dibaca sekali di getSession (P1-5): tanpa query ulang.
+  if (!session.isActive) return { response: NextResponse.json({ error: "Akun tidak aktif." }, { status: 403 }) };
 
-  const isOwner = membership.role.name === "Owner";
-  if (!isOwner && !hasPagePermission(membership.role.permissions, "pos")) {
+  const isOwner = session.roleName === "Owner";
+  if (!isOwner && !hasPagePermission(session.permissions, "pos")) {
     return { response: NextResponse.json({ error: "Akun ini tidak memiliki akses Kasir POS." }, { status: 403 }) };
   }
   return { session, isOwner };
 }
 
 export async function GET() {
-  const access = await getCashierAccess();
+  try {
+    const access = await getCashierAccess();
   if ("response" in access) return access.response;
   const { session, isOwner } = access;
 
@@ -68,6 +66,10 @@ export async function GET() {
     canClose: shift.status === "OPEN",
     activeShift: serializeShiftAmounts(shift, cashSummary),
   });
+  } catch (err) {
+    console.error("[GET /api/pos/shift]", err);
+    return NextResponse.json({ error: "Gagal memuat shift." }, { status: 500 });
+  }
 }
 
 export async function POST(req: Request) {
@@ -83,6 +85,14 @@ export async function POST(req: Request) {
     const body = payload as Record<string, unknown>;
 
     if (body.action === "open") {
+      // Aturan Owner vs Kasir (4 Des 2026): owner TIDAK membuka shift
+      // dan tidak mencatat kehadiran / menginput kas awal. Owner yang
+      // mau jualan memakai jalur checkout tanpa shift; shift hanya
+      // untuk kasir. Menutup shift kasir lain tetap boleh untuk owner
+      // (cabang "close" di bawah tidak berubah).
+      if (isOwner) {
+        return NextResponse.json({ error: "Owner tidak membuka shift. Owner berjualan tanpa shift." }, { status: 403 });
+      }
       const cashAccountId = body.cashAccountId;
       const openingCash = parseShiftCash(body.openingCash);
       if (typeof cashAccountId !== "string" || !cashAccountId || openingCash === null) {

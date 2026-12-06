@@ -21,6 +21,7 @@ CREATE TABLE "User" (
     "name" TEXT NOT NULL,
     "email" TEXT NOT NULL,
     "passwordHash" TEXT NOT NULL,
+    "sessionVersion" INTEGER NOT NULL DEFAULT 0,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" DATETIME NOT NULL
 );
@@ -248,6 +249,7 @@ CREATE TABLE "SalesInvoice" (
     "paidAmount" DECIMAL NOT NULL DEFAULT 0,
     "balanceDue" DECIMAL NOT NULL DEFAULT 0,
     "journalEntryId" TEXT,
+    "createdById" TEXT,
     "notes" TEXT,
     "isDemoData" BOOLEAN NOT NULL DEFAULT false,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,

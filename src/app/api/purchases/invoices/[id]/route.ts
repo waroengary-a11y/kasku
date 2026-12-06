@@ -14,42 +14,47 @@ interface EditPurchaseItemInput {
 }
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const session = await getSession();
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const { id } = await params;
+  try {
+    const session = await getSession();
+    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const { id } = await params;
 
-  const invoice = await prisma.purchaseInvoice.findFirst({
-    where: { id, companyId: session.companyId },
-    include: {
-      contact: true,
-      items: { include: { product: { select: { id: true, name: true, sku: true } } } },
-    },
-  });
-  if (!invoice) return NextResponse.json({ error: "Tagihan tidak ditemukan." }, { status: 404 });
+    const invoice = await prisma.purchaseInvoice.findFirst({
+      where: { id, companyId: session.companyId },
+      include: {
+        contact: true,
+        items: { include: { product: { select: { id: true, name: true, sku: true } } } },
+      },
+    });
+    if (!invoice) return NextResponse.json({ error: "Tagihan tidak ditemukan." }, { status: 404 });
 
-  const payments = await prisma.paymentAllocation.findMany({
-    where: { targetType: "PURCHASE_INVOICE", targetId: id },
-    include: { payment: true },
-  });
+    const payments = await prisma.paymentAllocation.findMany({
+      where: { targetType: "PURCHASE_INVOICE", targetId: id },
+      include: { payment: true },
+    });
 
-  return NextResponse.json({
-    invoice: {
-      ...invoice,
-      subtotal: Number(invoice.subtotal),
-      taxTotal: Number(invoice.taxTotal),
-      grandTotal: Number(invoice.grandTotal),
-      paidAmount: Number(invoice.paidAmount),
-      balanceDue: Number(invoice.balanceDue),
-      items: invoice.items.map((it) => ({
-        ...it,
-        qty: Number(it.qty),
-        unitCost: Number(it.unitCost),
-        taxRate: Number(it.taxRate),
-        lineTotal: Number(it.lineTotal),
-      })),
-    },
-    payments,
-  });
+    return NextResponse.json({
+      invoice: {
+        ...invoice,
+        subtotal: Number(invoice.subtotal),
+        taxTotal: Number(invoice.taxTotal),
+        grandTotal: Number(invoice.grandTotal),
+        paidAmount: Number(invoice.paidAmount),
+        balanceDue: Number(invoice.balanceDue),
+        items: invoice.items.map((it) => ({
+          ...it,
+          qty: Number(it.qty),
+          unitCost: Number(it.unitCost),
+          taxRate: Number(it.taxRate),
+          lineTotal: Number(it.lineTotal),
+        })),
+      },
+      payments,
+    });
+  } catch (err) {
+    console.error("[GET /api/purchases/invoices/[id]]", err);
+    return NextResponse.json({ error: "Gagal mengambil data pembelian." }, { status: 500 });
+  }
 }
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {

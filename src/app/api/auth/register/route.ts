@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { setSessionCookie } from "@/lib/auth";
+import { hashPassword } from "@/lib/password";
 import { provisionCompanyDefaults } from "@/lib/seed-company";
 
 export async function POST(req: Request) {
@@ -20,7 +20,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Email sudah terdaftar." }, { status: 409 });
     }
 
-    const passwordHash = await bcrypt.hash(password, 10);
+    const passwordHash = await hashPassword(password);
 
     const user = await prisma.user.create({
       data: { name, email: normalizedEmail, passwordHash },
@@ -49,6 +49,7 @@ export async function POST(req: Request) {
       companyId: company.id,
       email: user.email,
       name: user.name,
+      sv: user.sessionVersion,
     });
 
     return NextResponse.json({ user: { id: user.id, name: user.name, email: user.email }, company }, { status: 201 });

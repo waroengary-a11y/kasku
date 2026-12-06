@@ -4,16 +4,21 @@ import { prisma } from "@/lib/prisma";
 import { createBalancedJournal } from "@/lib/accounting";
 
 export async function GET() {
-  const session = await getSession();
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  try {
+    const session = await getSession();
+    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const entry = await prisma.journalEntry.findFirst({
-    where: { companyId: session.companyId, sourceType: "OPENING_BALANCE", status: "POSTED" },
-    orderBy: { createdAt: "desc" },
-    include: { lines: { include: { account: true } } },
-  });
+    const entry = await prisma.journalEntry.findFirst({
+      where: { companyId: session.companyId, sourceType: "OPENING_BALANCE", status: "POSTED" },
+      orderBy: { createdAt: "desc" },
+      include: { lines: { include: { account: true } } },
+    });
 
-  return NextResponse.json({ openingEntry: entry });
+    return NextResponse.json({ openingEntry: entry });
+  } catch (err) {
+    console.error("[GET /api/opening-balance]", err);
+    return NextResponse.json({ error: "Gagal mengambil data saldo awal." }, { status: 500 });
+  }
 }
 
 export async function POST(req: Request) {

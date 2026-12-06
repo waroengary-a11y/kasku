@@ -4,31 +4,34 @@ import { prisma } from "@/lib/prisma";
 import { createBalancedJournal, getNextDocNumber } from "@/lib/accounting";
 
 export async function GET(req: Request) {
-  const session = await getSession();
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
-  // ?mine=true: kasir hanya melihat biaya yang dibuatnya sendiri
-  // (owner tetap melihat semua). Dipakai menu Biaya di APK.
-  const mine = new URL(req.url).searchParams.get("mine") === "true";
-  let where: { companyId: string; createdById?: string } = { companyId: session.companyId };
-  if (mine) {
-    const membership = await prisma.companyUser.findUnique({
-      where: { companyId_userId: { companyId: session.companyId, userId: session.userId } },
-      select: { role: { select: { name: true } } },
-    });
-    if (membership?.role.name !== "Owner") {
-      where = { ...where, createdById: session.userId };
-    }
-  }
-
   try {
+    const session = await getSession();
+    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+    // ?mine=true: kasir hanya melihat biaya yang dibuatnya sendiri
+    // (owner tetap melihat semua). Dipakai menu Biaya di APK.
+    const mine = new URL(req.url).searchParams.get("mine") === "true";
+    let where: { companyId: string; createdById?: string } = { companyId: session.companyId };
+    if (mine) {
+      // Role sudah dibaca sekali di getSession (P1-5): tanpa query ulang.
+      if (session.roleName !== "Owner") {
+        where = { ...where, createdById: session.userId };
+      }
+    }
+
+    // Daftar hanya butuh JUMLAH item (itemCount), bukan rincian item —
+    // rincian item hanya dipakai di detail (GET /api/expenses/[id]).
+    // Dulu include items menarik SEMUA baris item semua biaya tanpa
+    // batas: query terberat saat cold start worker → 500 di buka
+    // pertama, hilang saat reload. Kini _count + take 100.
     const expenses = await prisma.expense.findMany({
       where,
       include: {
         contact: { select: { id: true, name: true } },
-        items: { include: { expense: false } },
+        _count: { select: { items: true } },
       },
       orderBy: { transDate: "desc" },
+      take: 100,
     });
 
     const result = expenses.map((e) => ({
@@ -41,7 +44,7 @@ export async function GET(req: Request) {
       paidAmount: Number(e.paidAmount),
       balanceDue: Number(e.grandTotal) - Number(e.paidAmount),
       contact: e.contact,
-      itemCount: e.items.length,
+      itemCount: e._count.items,
       createdAt: e.createdAt,
     }));
 

@@ -4,25 +4,30 @@ import { prisma } from "@/lib/prisma";
 import { provisionCompanyDefaults } from "@/lib/seed-company";
 
 export async function GET() {
-  const session = await getSession();
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  try {
+    const session = await getSession();
+    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const memberships = await prisma.companyUser.findMany({
-    where: { userId: session.userId, isActive: true },
-    include: {
-      company: { select: { id: true, name: true, isDemo: true, createdAt: true } },
-      role: { select: { name: true } },
-    },
-    orderBy: { createdAt: "asc" },
-  });
+    const memberships = await prisma.companyUser.findMany({
+      where: { userId: session.userId, isActive: true },
+      include: {
+        company: { select: { id: true, name: true, isDemo: true, createdAt: true } },
+        role: { select: { name: true } },
+      },
+      orderBy: { createdAt: "asc" },
+    });
 
-  return NextResponse.json({
-    currentCompanyId: session.companyId,
-    companies: memberships.map((m) => ({
-      ...m.company,
-      roleName: m.role?.name || "Administrator",
-    })),
-  });
+    return NextResponse.json({
+      currentCompanyId: session.companyId,
+      companies: memberships.map((m) => ({
+        ...m.company,
+        roleName: m.role?.name || "Administrator",
+      })),
+    });
+  } catch (err) {
+    console.error("[GET /api/companies]", err);
+    return NextResponse.json({ error: "Gagal mengambil data perusahaan." }, { status: 500 });
+  }
 }
 
 export async function POST(req: Request) {
@@ -47,6 +52,7 @@ export async function POST(req: Request) {
         companyId: membership.companyId,
         email: session.email,
         name: session.name,
+        sv: session.sv ?? 0,
       });
       return NextResponse.json({ ok: true, company: membership.company });
     }
@@ -69,6 +75,7 @@ export async function POST(req: Request) {
         companyId: company.id,
         email: session.email,
         name: session.name,
+        sv: session.sv ?? 0,
       });
       return NextResponse.json({ ok: true, company }, { status: 201 });
     }
@@ -102,6 +109,7 @@ export async function POST(req: Request) {
           companyId: fallback.companyId,
           email: session.email,
           name: session.name,
+          sv: session.sv ?? 0,
         });
       }
 

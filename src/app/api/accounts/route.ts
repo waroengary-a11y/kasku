@@ -4,11 +4,16 @@ import { prisma } from "@/lib/prisma";
 import { getTrialBalance } from "@/lib/accounting";
 
 export async function GET() {
-  const session = await getSession();
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  try {
+    const session = await getSession();
+    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const tb = await getTrialBalance(session.companyId);
-  return NextResponse.json({ accounts: tb.rows });
+    const tb = await getTrialBalance(session.companyId);
+    return NextResponse.json({ accounts: tb.rows });
+  } catch (err) {
+    console.error("[GET /api/accounts]", err);
+    return NextResponse.json({ error: "Gagal mengambil data akun." }, { status: 500 });
+  }
 }
 
 export async function POST(req: Request) {

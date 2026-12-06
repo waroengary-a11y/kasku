@@ -226,7 +226,7 @@ export function BillDetailClient({
           </div>
         </div>
 
-        <table className="w-full text-sm">
+        <table className="w-full text-sm hidden sm:table">
           <thead className="bg-slate-50 border-b border-slate-200 text-left text-xs text-slate-500">
             <tr>
               <th className="px-4 py-2.5">Produk / Deskripsi</th>
@@ -253,6 +253,26 @@ export function BillDetailClient({
             </tr>
           </tbody>
         </table>
+
+        {/* Daftar item versi HP: kartu, bukan tabel — isinya 100% sama dengan tabel desktop. */}
+        <div className="sm:hidden divide-y divide-slate-100">
+          {bill.items.map((it) => (
+            <div key={it.id} className="py-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="text-blue-600 font-medium text-sm">{it.description}</div>
+                <div className="font-semibold text-sm whitespace-nowrap">{numFmt(it.lineTotal)}</div>
+              </div>
+              <div className="text-xs text-slate-500 mt-1">
+                {it.qty} × {numFmt(it.unitCost)}
+                {it.taxRate > 0 ? ` · Pajak ${it.taxRate}%` : ""}
+              </div>
+            </div>
+          ))}
+          <div className="flex justify-between py-2.5 text-sm font-semibold text-slate-800">
+            <span>Total Kuantitas</span>
+            <span>{totalQty}</span>
+          </div>
+        </div>
 
         <div className="flex justify-end">
           <div className="w-full max-w-sm space-y-2 text-sm">
@@ -393,7 +413,8 @@ export function BillDetailClient({
         {payments.length === 0 ? (
           <p className="text-sm text-slate-500">Belum ada pembayaran untuk tagihan pembelian ini.</p>
         ) : (
-          <table className="w-full text-sm">
+          <>
+          <table className="w-full text-sm hidden sm:table">
             <thead className="bg-slate-50 border-b border-slate-200 text-left text-xs text-slate-500 uppercase">
               <tr>
                 <th className="px-4 py-2">No. Pembayaran</th>
@@ -417,6 +438,26 @@ export function BillDetailClient({
               ))}
             </tbody>
           </table>
+
+          {/* Riwayat pembayaran versi HP: kartu — isi 100% sama dengan tabel desktop. */}
+          <div className="sm:hidden divide-y divide-slate-100">
+            {payments.map((p) => (
+              <div key={p.id} className="py-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="font-mono text-xs text-blue-700">{p.payment.paymentNo}</div>
+                    <div className="text-xs text-slate-500 mt-0.5">
+                      {new Date(p.payment.paymentDate).toLocaleDateString("id-ID")} · {p.payment.method}
+                    </div>
+                  </div>
+                  <div className="font-semibold text-sm text-emerald-600 whitespace-nowrap">
+                    {money(p.allocatedAmount)}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+          </>
         )}
       </div>
 
