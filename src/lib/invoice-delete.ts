@@ -1,5 +1,6 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { isDatabaseAvailable, prisma } from "@/lib/prisma";
+import { replayStockAvgCosts, stockCostKey } from "@/lib/stock-cost";
 
 type InvoiceKind = "sales" | "purchase";
 type D1Statement = { bind: (...values: unknown[]) => D1Statement };
@@ -192,31 +193,12 @@ export async function deleteInvoicesSafely(input: {
       select: { id: true, warehouseId: true, productId: true, sourceId: true, sourceType: true, qtyIn: true, qtyOut: true, unitCost: true, movementDate: true },
     });
     const removedIds = new Set(movements.map((movement) => movement.id));
-    const states = new Map<string, { qty: number; avgCost: number }>();
-    for (const movement of allMovements) {
-      if (removedIds.has(movement.id)) continue;
-      const key = `${movement.warehouseId}\u0000${movement.productId}`;
-      const state = states.get(key) ?? { qty: 0, avgCost: 0 };
-      const qtyIn = Number(movement.qtyIn);
-      const qtyOut = Number(movement.qtyOut);
-      const unitCost = Number(movement.unitCost);
-      if (qtyIn > 0) {
-        const newQty = state.qty + qtyIn;
-        if (movement.sourceType === "ADJUSTMENT") {
-          state.avgCost = unitCost;
-        } else if (movement.sourceType === "PURCHASE") {
-          state.avgCost = newQty > 0 ? (state.qty * state.avgCost + qtyIn * unitCost) / newQty : unitCost;
-        } else if (movement.sourceType === "TRANSFER" && state.qty <= 0) {
-          state.avgCost = unitCost;
-        }
-        state.qty = newQty;
-      }
-      if (movement.sourceType === "ADJUSTMENT" && qtyOut > 0) state.avgCost = unitCost;
-      if (qtyOut > 0) state.qty -= qtyOut;
-      states.set(key, state);
-    }
+    // Replay bersama dari @/lib/stock-cost: semua movement masuk
+    // (PURCHASE/TRANSFER/ADJUSTMENT) memakai weighted average yang sama
+    // seperti pembelian, dan movement keluar tidak mengubah avgCost.
+    const states = replayStockAvgCosts(allMovements, removedIds);
     for (const group of stockGroups) {
-      const key = `${group.warehouseId}\u0000${group.productId}`;
+      const key = stockCostKey(group.warehouseId, group.productId);
       const state = states.get(key);
       const currentStock = stockByKey.get(key);
       const qtyAfterDelete = Number(currentStock?.qtyOnHand ?? 0) - group.qty;

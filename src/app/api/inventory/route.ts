@@ -137,9 +137,25 @@ export async function POST(req: Request) {
         create: { warehouseId: fromWarehouseId, productId, qtyOnHand: -transferQty, avgCost: unitCost },
       });
 
+      // avgCost tujuan dihitung ulang secara weighted average dengan
+      // stok yang sudah ada di tujuan — bukan dipertahankan apa adanya:
+      // (qtyTujuanLama*avgTujuanLama + qtyTransfer*avgAsal) / total.
+      // Bila total akhir <= 0 (stok tujuan habis/negatif), pakai avgAsal
+      // sebagai nilai baris berikutnya, meniru pola pembelian.
+      const destStock = await prisma.warehouseStock.findUnique({
+        where: { warehouseId_productId: { warehouseId: toWarehouseId, productId } },
+      });
+      const destQty = destStock ? Number(destStock.qtyOnHand) : 0;
+      const destAvgCost = destStock ? Number(destStock.avgCost) : 0;
+      const newDestQty = destQty + transferQty;
+      const newDestAvgCost =
+        newDestQty > 0
+          ? (destQty * destAvgCost + transferQty * unitCost) / newDestQty
+          : unitCost;
+
       await prisma.warehouseStock.upsert({
         where: { warehouseId_productId: { warehouseId: toWarehouseId, productId } },
-        update: { qtyOnHand: { increment: transferQty } },
+        update: { qtyOnHand: { increment: transferQty }, avgCost: newDestAvgCost },
         create: { warehouseId: toWarehouseId, productId, qtyOnHand: transferQty, avgCost: unitCost },
       });
 
@@ -171,13 +187,30 @@ export async function POST(req: Request) {
     }
 
     const product = await prisma.product.findUnique({ where: { id: productId } });
-    const cost = Number(unitCost) || (existing ? Number(existing.avgCost) : Number(product?.buyPrice || 0));
+    const prevAvgCost = existing ? Number(existing.avgCost) : 0;
+    // `cost` adalah biaya valuasi untuk selisih opname ini saja (jurnal
+    // dan unitCost movement), BUKAN avgCost baru untuk seluruh stok.
+    const cost = Number(unitCost) || (existing ? prevAvgCost : Number(product?.buyPrice || 0));
     const valueChange = Math.abs(diff) * cost;
+
+    // avgCost baru:
+    // - Stok bertambah (diff > 0): weighted average antara stok lama dan
+    //   qty masuk pada `cost` — (qtyLama*avgLama + diff*cost) / qtyBaru.
+    // - Stok berkurang (diff < 0): avgCost tetap avg lama; `cost` hanya
+    //   dipakai untuk valuasi jurnal selisih di bawah.
+    const newAvgCost =
+      diff > 0
+        ? targetQty > 0
+          ? (currentQty * prevAvgCost + diff * cost) / targetQty
+          : cost
+        : existing
+          ? prevAvgCost
+          : cost;
 
     await prisma.warehouseStock.upsert({
       where: { warehouseId_productId: { warehouseId, productId } },
-      update: { qtyOnHand: targetQty, avgCost: cost },
-      create: { warehouseId, productId, qtyOnHand: targetQty, avgCost: cost },
+      update: { qtyOnHand: targetQty, avgCost: newAvgCost },
+      create: { warehouseId, productId, qtyOnHand: targetQty, avgCost: newAvgCost },
     });
 
     await prisma.stockMovement.create({

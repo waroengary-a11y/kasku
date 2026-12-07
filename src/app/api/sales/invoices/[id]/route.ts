@@ -2,6 +2,7 @@ import { getSaleStockItems } from "@/lib/sale-stock-items";
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { createBalancedJournal } from "@/lib/accounting";
 import { deleteInvoicesSafely } from "@/lib/invoice-delete";
 
 // Kasir hanya boleh membuka/mengubah/menghapus faktur penjualan yang ia buat
@@ -159,6 +160,23 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   }
   await prisma.stockMovement.deleteMany({ where: { sourceType: "SALE", sourceId: id } });
 
+  // Hapus jurnal HPP lama milik faktur ini agar tidak double-count.
+  // Saat dibuat (POST /api/sales/invoices), jurnal HPP per item ditulis
+  // sebagai JournalEntry terpisah dengan sourceType SALES_INVOICE,
+  // sourceId = id faktur, dan memo "HPP Penjualan ..." — pola yang sama
+  // yang dikenali invoice-delete (semua jurnal SALES_INVOICE + sourceId
+  // faktur dihapus saat faktur dihapus). Jurnal penjualan utama TIDAK
+  // dihapus: ia diperbarui in-place di bawah (id-nya existing.journalEntryId).
+  await prisma.journalEntry.deleteMany({
+    where: {
+      companyId: session.companyId,
+      sourceType: "SALES_INVOICE",
+      sourceId: id,
+      memo: { startsWith: "HPP Penjualan" },
+      ...(existing.journalEntryId ? { id: { not: existing.journalEntryId } } : {}),
+    },
+  });
+
   // Get account mappings
   const getMapped = async (key: string) => {
     const m = await prisma.accountMapping.findUnique({
@@ -169,6 +187,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const arAccountId = await getMapped("default_ar");
   const salesAccountId = await getMapped("default_sales");
   const taxOutAccountId = await getMapped("default_tax_out");
+  const cogsAccountId = await getMapped("default_cogs");
+  const inventoryAccountId = await getMapped("default_inventory");
 
   if (existing.journalEntryId && arAccountId && salesAccountId) {
     const newLines: Array<{
@@ -212,7 +232,11 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       const stock = await prisma.warehouseStock.findUnique({
         where: { warehouseId_productId: { warehouseId: warehouse.id, productId: it.productId } },
       });
-      const unitCost = stock ? Number(stock.avgCost) : it.unitCost;
+      // Fallback ke buyPrice (it.unitCost dari getSaleStockItems, sudah
+      // memperhitungkan konversi satuan) bila baris stok belum ada ATAU
+      // avgCost-nya masih 0 — agar HPP tidak tercatat 0 diam-diam.
+      const stockAvgCost = stock ? Number(stock.avgCost) : 0;
+      const unitCost = stockAvgCost > 0 ? stockAvgCost : it.unitCost;
       await prisma.warehouseStock.upsert({
         where: { warehouseId_productId: { warehouseId: warehouse.id, productId: it.productId } },
         update: { qtyOnHand: { decrement: qty } },
@@ -226,8 +250,36 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
           sourceId: id,
           qtyOut: qty,
           unitCost: unitCost,
+          movementDate: new Date(transDate),
         },
       });
+
+      // Buat ulang jurnal HPP untuk movement baru ini, meniru persis
+      // jurnal per item saat faktur dibuat (POST /api/sales/invoices).
+      const cogsAmount = qty * unitCost;
+      if (cogsAmount > 0 && cogsAccountId && inventoryAccountId) {
+        await createBalancedJournal({
+          companyId: session.companyId,
+          transDate: new Date(transDate),
+          memo: `HPP Penjualan ${existing.invoiceNo} - ${it.description}`,
+          sourceType: "SALES_INVOICE",
+          sourceId: id,
+          lines: [
+            {
+              accountId: cogsAccountId,
+              debit: cogsAmount,
+              credit: 0,
+              description: `HPP - ${it.description}`,
+            },
+            {
+              accountId: inventoryAccountId,
+              debit: 0,
+              credit: cogsAmount,
+              description: `Persediaan keluar - ${it.description}`,
+            },
+          ],
+        });
+      }
     }
   }
 

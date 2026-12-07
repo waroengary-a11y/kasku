@@ -278,7 +278,11 @@ export async function POST(req: Request) {
           // Get current stock
           const stock = stockMap.get(item.productId);
 
-          const avgCost = stock ? Number(stock.avgCost) : item.unitCost;
+          // Fallback ke buyPrice (item.unitCost dari getSaleStockItems,
+          // sudah memperhitungkan konversi satuan) bila baris stok belum
+          // ada ATAU avgCost-nya masih 0 — agar HPP tidak tercatat 0.
+          const stockAvgCost = stock ? Number(stock.avgCost) : 0;
+          const avgCost = stockAvgCost > 0 ? stockAvgCost : item.unitCost;
           const qty = Number(item.qty);
           const cogsAmount = qty * avgCost;
 

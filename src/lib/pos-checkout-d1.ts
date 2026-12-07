@@ -177,7 +177,10 @@ export async function createPosCheckoutWithD1Batch(
         const fallbackUnitCost = conversion && conversion.conversionFactor > 0
           ? Number(product.buyPrice) / conversion.conversionFactor
           : Number(product.buyPrice);
-        const unitCost = stockCostMap.get(productId) ?? fallbackUnitCost;
+        // Sama seperti POS route: avgCost 0 juga fallback ke buyPrice,
+        // bukan hanya baris stok yang tidak ada.
+        const stockAvgCost = stockCostMap.get(productId);
+        const unitCost = stockAvgCost && stockAvgCost > 0 ? stockAvgCost : fallbackUnitCost;
         totalCogsAmount += qtyOut * unitCost;
         stockWrites.push({ productId, qtyOut, unitCost });
       }

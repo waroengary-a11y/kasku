@@ -853,7 +853,11 @@ export async function POST(req: Request) {
               conv && conv.conversionFactor > 0
                 ? Number(prodInfo.buyPrice) / conv.conversionFactor
                 : Number(prodInfo.buyPrice);
-            const unitCost = stockCostMap.get(prodId) ?? fallbackUnitCost;
+            // avgCost 0 (baris stok ada tapi belum pernah ada pembelian
+            // berharga) juga harus fallback ke buyPrice — `??` saja lolos
+            // karena 0 bukan nullish, sehingga HPP tercatat 0 diam-diam.
+            const stockAvgCost = stockCostMap.get(prodId);
+            const unitCost = stockAvgCost && stockAvgCost > 0 ? stockAvgCost : fallbackUnitCost;
             totalCogsAmount += qtyOut * unitCost;
 
             await tx.warehouseStock.upsert({

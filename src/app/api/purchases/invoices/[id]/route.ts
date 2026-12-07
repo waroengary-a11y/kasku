@@ -3,6 +3,7 @@ import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getChannelSettings } from "@/lib/channel-settings-server";
 import { deleteInvoicesSafely } from "@/lib/invoice-delete";
+import { rebuildWarehouseStockAvgCosts } from "@/lib/stock-cost";
 
 interface EditPurchaseItemInput {
   productId?: string | null;
@@ -108,10 +109,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const netCost = Math.max(0, subtotal - extraDiscount - withholding + extraCharges);
   const grandTotal = netCost + taxTotal;
 
-  // Reverse old stock movements
+  // Reverse old stock movements. Kelompok gudang+produk yang terdampak
+  // dicatat agar avgCost-nya bisa dibangun ulang dari riwayat movement
+  // setelah movement baru diterapkan (lihat rebuild di bawah).
   const oldMovements = await prisma.stockMovement.findMany({
     where: { sourceType: "PURCHASE", sourceId: id },
   });
+  const affectedStockGroups: Array<{ warehouseId: string; productId: string }> =
+    oldMovements.map((m) => ({ warehouseId: m.warehouseId, productId: m.productId }));
   for (const m of oldMovements) {
     await prisma.warehouseStock.updateMany({
       where: { warehouseId: m.warehouseId, productId: m.productId },
@@ -203,11 +208,17 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       const factor = !alreadyInStockUnit && conv && conv.conversionFactor > 0 ? conv.conversionFactor : 1;
       const qty = Number(it.qty) * factor;
       const unitCost = Number(it.unitCost) / factor;
+      // avgCost TIDAK ditulis langsung dari unitCost item ini: nilai
+      // akhirnya dibangun ulang secara weighted average dari seluruh
+      // riwayat StockMovement (rebuild di bawah), sama seperti mekanisme
+      // penghapusan faktur di invoice-delete. Di sini qty saja yang
+      // digerakkan; create hanya mengisi avgCost awal baris stok baru.
       await prisma.warehouseStock.upsert({
         where: { warehouseId_productId: { warehouseId: warehouse.id, productId: it.productId } },
-        update: { qtyOnHand: { increment: qty }, avgCost: unitCost },
+        update: { qtyOnHand: { increment: qty } },
         create: { warehouseId: warehouse.id, productId: it.productId, qtyOnHand: qty, avgCost: unitCost },
       });
+      affectedStockGroups.push({ warehouseId: warehouse.id, productId: it.productId });
       await prisma.stockMovement.create({
         data: {
           warehouseId: warehouse.id,
@@ -216,9 +227,17 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
           sourceId: id,
           qtyIn: qty,
           unitCost,
+          movementDate: new Date(transDate),
         },
       });
     }
+  }
+
+  // Bangun ulang avgCost (weighted average) untuk semua produk yang
+  // terdampak edit ini — termasuk produk yang dihapus dari faktur —
+  // dari riwayat movement yang masih ada + movement baru di atas.
+  if (affectedStockGroups.length) {
+    await rebuildWarehouseStockAvgCosts(affectedStockGroups);
   }
 
   const existingPaid = Number(existing.paidAmount) || 0;
