@@ -7,6 +7,8 @@ import { CHANNEL_IDS, type ChannelId } from "@/lib/channel-settings";
 import { hasPagePermission, parseEmployeeSalesChannels } from "@/lib/permissions";
 import { executeD1Statement, getD1Database, type D1BatchDatabase } from "@/lib/d1-batch";
 import { createPosCheckoutWithD1Batch } from "@/lib/pos-checkout-d1";
+import { expandRecipeItems, resolveStockUnitCost } from "@/lib/recipe-expansion";
+import { pickLatestPurchaseCosts } from "@/lib/stock-cost";
 
 interface PosItemInput {
   productId: string;
@@ -811,21 +813,11 @@ export async function POST(req: Request) {
         const recipes = channelSettings.recipes ?? {};
         const unitConversions = channelSettings.unitConversions ?? {};
 
-        // Kumpulkan total pengurangan per productId agar 1 bahan yang dipakai beberapa menu terakumulasi rapi
-        const deductions = new Map<string, number>();
-        for (const item of processedItems) {
-          const recipe = recipes[item.productId];
-          if (recipe && recipe.length > 0) {
-            for (const ing of recipe) {
-              const deductQty = item.qty * (Number(ing.qtyPerPortion) || 0);
-              if (ing.ingredientProductId && deductQty > 0) {
-                deductions.set(ing.ingredientProductId, (deductions.get(ing.ingredientProductId) || 0) + deductQty);
-              }
-            }
-          } else if (item.trackInventory) {
-            deductions.set(item.productId, (deductions.get(item.productId) || 0) + item.qty);
-          }
-        }
+        // Kumpulkan total pengurangan per productId DAUN agar 1 bahan
+        // yang dipakai beberapa menu terakumulasi rapi. Resep diurai
+        // bertingkat (paket -> menu -> bahan baku) lewat helper bersama;
+        // daun yang trackInventory=false disaring di bawah seperti dulu.
+        const deductions = expandRecipeItems(processedItems, recipes);
 
         if (deductions.size > 0) {
           const deductIds = Array.from(deductions.keys());
@@ -841,6 +833,18 @@ export async function POST(req: Request) {
           ]);
           const deductProdMap = new Map(deductProducts.map((p) => [p.id, p]));
           const stockCostMap = new Map(existingStocks.map((s) => [s.productId, Number(s.avgCost)]));
+          // Fallback biaya lapis kedua: harga pembelian terakhir di
+          // gudang ini (per satuan stok), sebelum master buyPrice.
+          const latestPurchaseMovements = await tx.stockMovement.findMany({
+            where: {
+              warehouseId: defaultWarehouse.id,
+              productId: { in: deductIds },
+              sourceType: "PURCHASE",
+            },
+            orderBy: [{ movementDate: "desc" }, { id: "desc" }],
+            select: { productId: true, unitCost: true },
+          });
+          const latestPurchaseMap = pickLatestPurchaseCosts(latestPurchaseMovements);
 
           let totalCogsAmount = 0;
 
@@ -849,15 +853,17 @@ export async function POST(req: Request) {
             if (!prodInfo || !prodInfo.trackInventory) continue;
 
             const conv = unitConversions[prodId];
-            const fallbackUnitCost =
-              conv && conv.conversionFactor > 0
-                ? Number(prodInfo.buyPrice) / conv.conversionFactor
-                : Number(prodInfo.buyPrice);
-            // avgCost 0 (baris stok ada tapi belum pernah ada pembelian
-            // berharga) juga harus fallback ke buyPrice — `??` saja lolos
-            // karena 0 bukan nullish, sehingga HPP tercatat 0 diam-diam.
-            const stockAvgCost = stockCostMap.get(prodId);
-            const unitCost = stockAvgCost && stockAvgCost > 0 ? stockAvgCost : fallbackUnitCost;
+            // Prioritas biaya per satuan stok: avgCost > harga pembelian
+            // terakhir > buyPrice master (terkonversi). avgCost 0 (baris
+            // stok ada tapi belum pernah ada pembelian berharga) juga
+            // harus fallback — `??` saja lolos karena 0 bukan nullish,
+            // sehingga HPP tercatat 0 diam-diam.
+            const unitCost = resolveStockUnitCost({
+              avgCost: stockCostMap.get(prodId),
+              latestPurchaseCost: latestPurchaseMap.get(prodId),
+              buyPrice: Number(prodInfo.buyPrice),
+              conversionFactor: conv?.conversionFactor,
+            });
             totalCogsAmount += qtyOut * unitCost;
 
             await tx.warehouseStock.upsert({

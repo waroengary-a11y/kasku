@@ -52,6 +52,45 @@ export function replayStockAvgCosts(
 }
 
 /**
+ * Dari daftar movement PURCHASE yang SUDAH terurut terbaru -> terlama,
+ * ambil unitCost > 0 pertama per productId (harga pembelian terakhir
+ * yang berharga, per satuan stok).
+ */
+export function pickLatestPurchaseCosts(
+  movements: ReadonlyArray<{ productId: string; unitCost: unknown }>,
+): Map<string, number> {
+  const result = new Map<string, number>();
+  for (const movement of movements) {
+    if (result.has(movement.productId)) continue;
+    const cost = Number(movement.unitCost) || 0;
+    if (cost > 0) result.set(movement.productId, cost);
+  }
+  return result;
+}
+
+/**
+ * Harga pembelian terakhir (unitCost StockMovement PURCHASE, per satuan
+ * stok) untuk produk-produk di satu gudang. Dipakai sebagai fallback
+ * biaya HPP di antara avgCost dan master buyPrice.
+ */
+export async function getLatestPurchaseCosts(
+  warehouseId: string,
+  productIds: ReadonlyArray<string>,
+): Promise<Map<string, number>> {
+  if (!warehouseId || productIds.length === 0) return new Map();
+  const movements = await prisma.stockMovement.findMany({
+    where: {
+      warehouseId,
+      productId: { in: [...productIds] },
+      sourceType: "PURCHASE",
+    },
+    orderBy: [{ movementDate: "desc" }, { id: "desc" }],
+    select: { productId: true, unitCost: true },
+  });
+  return pickLatestPurchaseCosts(movements);
+}
+
+/**
  * Bangun ulang WarehouseStock.avgCost untuk kelompok gudang+produk yang
  * diberikan dari seluruh riwayat StockMovement yang masih ada, lalu
  * simpan hasilnya. Qty tidak diubah — hanya avgCost.

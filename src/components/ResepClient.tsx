@@ -3,6 +3,7 @@
 import { useState, useMemo } from "react";
 import { ChefHat, Plus, Trash2, Search, ChevronDown, ChevronUp, Save, Info } from "lucide-react";
 import type { ProductUnitConversion, RecipeIngredient } from "@/lib/channel-settings";
+import { estimateProductCost, resolveStockUnitCost } from "@/lib/recipe-expansion";
 
 // ─── Types ───────────────────────────────────────────────────────
 interface ProductItem {
@@ -51,10 +52,15 @@ export function ResepClient({
     [initialProducts, search]
   );
 
-  // Bahan baku = produk yang dibeli atau dilacak stoknya
+  // Komponen resep = bahan baku (dibeli / dilacak stoknya) ATAU menu /
+  // paket lain yang punya resep — paket bertingkat: komponen berupa
+  // menu akan diurai lagi sampai bahan baku.
   const ingredientOptions = useMemo(
-    () => initialProducts.filter((p) => p.isPurchased || p.trackInventory),
-    [initialProducts]
+    () =>
+      initialProducts.filter(
+        (p) => p.isPurchased || p.trackInventory || (recipes[p.id]?.length ?? 0) > 0
+      ),
+    [initialProducts, recipes]
   );
 
   function getIngredientUnit(ingId: string): string {
@@ -63,22 +69,27 @@ export function ResepClient({
     return conv?.stockUnit?.trim() || ing?.unit || "unit";
   }
 
-  function getIngredientUnitCost(ingId: string): number {
+  // Biaya daun per satuan STOK — prioritas: avgCost stok (sudah per
+  // satuan stok, TIDAK dibagi faktor konversi lagi) > harga pembelian
+  // terakhir (juga per satuan stok) > buyPrice master / faktor konversi.
+  // Urutan ini berlaku juga untuk bahan berkonversi (mis. Ayam): dulu
+  // cabang konversi langsung memakai buyPrice sehingga HPP bisa 0
+  // padahal bahan sudah pernah dibeli.
+  function leafUnitCost(ingId: string): number {
     const ing = initialProducts.find((p) => p.id === ingId);
-    if (!ing) return 0;
-    const conv = unitConversions[ingId];
-    if (conv && conv.conversionFactor > 0) {
-      // buyPrice is stored in the purchase unit. Always convert it here so
-      // recipes remain correct even when the conversion was added later.
-      return ing.buyPrice / conv.conversionFactor;
-    }
-    // Without a conversion, prefer the actual weighted stock cost and then
-    // the latest purchase cost before falling back to the product master.
-    const avg = stockAvgCosts[ingId] ?? 0;
-    if (avg > 0) return avg;
-    const latestPurchase = latestPurchaseCosts[ingId] ?? 0;
-    if (latestPurchase > 0) return latestPurchase;
-    return ing.buyPrice;
+    return resolveStockUnitCost({
+      avgCost: stockAvgCosts[ingId],
+      latestPurchaseCost: latestPurchaseCosts[ingId],
+      buyPrice: ing?.buyPrice,
+      conversionFactor: unitConversions[ingId]?.conversionFactor,
+    });
+  }
+
+  // Biaya 1 unit komponen: bila komponen adalah menu/paket beresep,
+  // hitung rekursif dari total HPP resepnya; daun memakai leafUnitCost.
+  function getIngredientUnitCost(ingId: string): number {
+    if (!initialProducts.some((p) => p.id === ingId)) return 0;
+    return estimateProductCost(ingId, recipes, leafUnitCost);
   }
 
   function getDraft(menuId: string): RecipeIngredient[] {
@@ -157,7 +168,8 @@ export function ResepClient({
         <Info className="w-4 h-4 shrink-0 mt-0.5" />
         <p>
           Saat menu terjual di Kasir POS, stok bahan baku di resep ini otomatis terpotong.
-          HPP dihitung dari harga beli bahan baku (dengan memperhitungkan konversi satuan beli jika ada).
+          Komponen boleh berupa menu/paket lain — sistem mengurai bertingkat sampai bahan baku.
+          HPP bahan dihitung dari biaya stok rata-rata tertimbang, lalu harga pembelian terakhir, lalu harga beli master (terkonversi bila ada konversi satuan).
         </p>
       </div>
 
@@ -295,7 +307,7 @@ export function ResepClient({
                               }
                               className="flex-1 min-w-[150px] px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-medium"
                             >
-                              <option value="">-- Pilih Bahan Baku --</option>
+                              <option value="">-- Pilih Bahan / Menu --</option>
                               {ingredientOptions
                                 .filter((opt) => opt.id !== menu.id)
                                 .map((opt) => (

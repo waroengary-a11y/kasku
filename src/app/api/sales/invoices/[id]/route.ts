@@ -227,14 +227,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     where: { companyId: session.companyId, isDefault: true },
   });
   if (warehouse) {
-    for (const it of await getSaleStockItems(session.companyId, computedItems)) {
+    for (const it of await getSaleStockItems(session.companyId, computedItems, warehouse.id)) {
       const qty = it.qty;
       const stock = await prisma.warehouseStock.findUnique({
         where: { warehouseId_productId: { warehouseId: warehouse.id, productId: it.productId } },
       });
-      // Fallback ke buyPrice (it.unitCost dari getSaleStockItems, sudah
-      // memperhitungkan konversi satuan) bila baris stok belum ada ATAU
-      // avgCost-nya masih 0 — agar HPP tidak tercatat 0 diam-diam.
+      // Fallback berlapis (it.unitCost dari getSaleStockItems:
+      // pembelian terakhir, lalu buyPrice terkonversi) bila baris stok
+      // belum ada ATAU avgCost-nya masih 0 — agar HPP tidak tercatat 0.
       const stockAvgCost = stock ? Number(stock.avgCost) : 0;
       const unitCost = stockAvgCost > 0 ? stockAvgCost : it.unitCost;
       await prisma.warehouseStock.upsert({

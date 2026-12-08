@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Plus, Pencil, Search, Trash2, Tag, UtensilsCrossed, Image as ImageIcon } from "lucide-react";
 import { CurrencyInput } from "@/components/CurrencyInput";
 import type { ProductUnitConversion, RecipeIngredient } from "@/lib/channel-settings";
+import { estimateProductCost, resolveStockUnitCost } from "@/lib/recipe-expansion";
 
 interface Category {
   id: string;
@@ -53,12 +54,16 @@ export function ProductsClient({
   accounts = [],
   initialUnitConversions = {},
   initialRecipes = {},
+  stockAvgCosts = {},
+  latestPurchaseCosts = {},
 }: {
   initialProducts: ProductItem[];
   initialCategories: Category[];
   accounts?: AccountOpt[];
   initialUnitConversions?: Record<string, ProductUnitConversion>;
   initialRecipes?: Record<string, RecipeIngredient[]>;
+  stockAvgCosts?: Record<string, number>;
+  latestPurchaseCosts?: Record<string, number>;
 }) {
   const [products, setProducts] = useState<ProductItem[]>(initialProducts);
   const [categories, setCategories] = useState<Category[]>(initialCategories);
@@ -249,14 +254,24 @@ export function ProductsClient({
     setImageFile(null);
   }
 
-  function getIngredientUnitCost(ingId: string): number {
+  // Biaya daun per satuan STOK — prioritas sama seperti halaman Resep:
+  // avgCost stok > harga pembelian terakhir > buyPrice master
+  // (terkonversi bila ada konversi satuan).
+  function leafUnitCost(ingId: string): number {
     const ing = products.find((p) => p.id === ingId);
-    if (!ing) return 0;
-    const conv = unitConversions[ingId];
-    if (conv && conv.conversionFactor > 0) {
-      return ing.buyPrice / conv.conversionFactor;
-    }
-    return ing.buyPrice;
+    return resolveStockUnitCost({
+      avgCost: stockAvgCosts[ingId],
+      latestPurchaseCost: latestPurchaseCosts[ingId],
+      buyPrice: ing?.buyPrice,
+      conversionFactor: unitConversions[ingId]?.conversionFactor,
+    });
+  }
+
+  // Biaya 1 unit komponen: menu/paket beresep dihitung rekursif dari
+  // total HPP resepnya (paket bertingkat), daun memakai leafUnitCost.
+  function getIngredientUnitCost(ingId: string): number {
+    if (!products.some((p) => p.id === ingId)) return 0;
+    return estimateProductCost(ingId, recipes, leafUnitCost);
   }
 
   function openRecipeModal(p: ProductItem) {
@@ -962,7 +977,7 @@ export function ProductsClient({
 
       {/* Modal Resep Menu (BOM) */}
       {recipeModalProduct && (() => {
-        const ingredientOptions = products.filter((x) => x.id !== recipeModalProduct.id && (x.isPurchased || x.trackInventory));
+        const ingredientOptions = products.filter((x) => x.id !== recipeModalProduct.id && (x.isPurchased || x.trackInventory || (recipes[x.id]?.length ?? 0) > 0));
         const totalModal = recipeDraft.reduce((s, r) => s + getIngredientUnitCost(r.ingredientProductId) * (Number(r.qtyPerPortion) || 0), 0);
         const margin = recipeModalProduct.sellPrice - totalModal;
 
@@ -976,7 +991,7 @@ export function ProductsClient({
                     Resep Menu (BOM) — {recipeModalProduct.name}
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Setiap 1 porsi menu ini terjual di Kasir POS, stok bahan baku di bawah ini otomatis terpotong.
+                    Setiap 1 porsi menu ini terjual di Kasir POS, stok bahan baku di bawah ini otomatis terpotong. Komponen boleh berupa menu/paket lain — akan diurai bertingkat sampai bahan baku.
                   </p>
                 </div>
               </div>

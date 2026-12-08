@@ -263,7 +263,7 @@ export async function POST(req: Request) {
 
       if (warehouse) {
         const warehouseId = warehouse.id;
-        const saleStockItems = await getSaleStockItems(session.companyId, invoice.items);
+        const saleStockItems = await getSaleStockItems(session.companyId, invoice.items, warehouseId);
         const itemProductIds = Array.from(new Set(saleStockItems.map((i) => i.productId)));
 
         const existingStocks = await prisma.warehouseStock.findMany({
@@ -278,9 +278,9 @@ export async function POST(req: Request) {
           // Get current stock
           const stock = stockMap.get(item.productId);
 
-          // Fallback ke buyPrice (item.unitCost dari getSaleStockItems,
-          // sudah memperhitungkan konversi satuan) bila baris stok belum
-          // ada ATAU avgCost-nya masih 0 — agar HPP tidak tercatat 0.
+          // Fallback berlapis (item.unitCost dari getSaleStockItems:
+          // pembelian terakhir, lalu buyPrice terkonversi) bila baris
+          // stok belum ada ATAU avgCost-nya masih 0 — agar HPP tidak 0.
           const stockAvgCost = stock ? Number(stock.avgCost) : 0;
           const avgCost = stockAvgCost > 0 ? stockAvgCost : item.unitCost;
           const qty = Number(item.qty);

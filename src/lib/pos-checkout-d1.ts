@@ -1,5 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { executeD1Batch, getNextD1DocNumber, prepareD1Statement, type D1BatchDatabase, type D1PreparedStatement } from "@/lib/d1-batch";
+import { expandRecipeItems, resolveStockUnitCost } from "@/lib/recipe-expansion";
+import { getLatestPurchaseCosts } from "@/lib/stock-cost";
 import type { ChannelSettingsPayload } from "@/lib/channel-settings";
 
 interface CheckoutItem {
@@ -118,21 +120,9 @@ export async function createPosCheckoutWithD1Batch(
     const wibDate = new Date(now.getTime() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
     const recapTag = `[REKAP:${channelId}:${wibDate}]`;
 
-    const deductions = new Map<string, number>();
-    const recipes = channelSettings.recipes ?? {};
-    for (const item of items) {
-      const recipe = recipes[item.productId];
-      if (recipe?.length) {
-        for (const ingredient of recipe) {
-          const quantity = item.qty * (Number(ingredient.qtyPerPortion) || 0);
-          if (ingredient.ingredientProductId && quantity > 0) {
-            deductions.set(ingredient.ingredientProductId, (deductions.get(ingredient.ingredientProductId) ?? 0) + quantity);
-          }
-        }
-      } else if (item.trackInventory) {
-        deductions.set(item.productId, (deductions.get(item.productId) ?? 0) + item.qty);
-      }
-    }
+    // Urai resep bertingkat (paket -> menu -> bahan baku) sampai daun
+    // lewat helper bersama; daun trackInventory=false disaring di bawah.
+    const deductions = expandRecipeItems(items, channelSettings.recipes ?? {});
 
     const [company, transactionContact, defaultWarehouse, existingRecap] = await Promise.all([
       prisma.company.findUnique({ where: { id: companyId }, select: { lockDate: true } }),
@@ -166,6 +156,11 @@ export async function createPosCheckoutWithD1Batch(
 
     const deductionProductMap = new Map(deductionProducts.map((product) => [product.id, product]));
     const stockCostMap = new Map(existingStocks.map((stock) => [stock.productId, Number(stock.avgCost)]));
+    // Fallback biaya lapis kedua: harga pembelian terakhir di gudang
+    // ini (per satuan stok), sebelum master buyPrice.
+    const latestPurchaseCosts = defaultWarehouse && deductionIds.length
+      ? await getLatestPurchaseCosts(defaultWarehouse.id, deductionIds)
+      : new Map<string, number>();
     const stockWrites: Array<{ productId: string; qtyOut: number; unitCost: number }> = [];
     let totalCogsAmount = 0;
 
@@ -174,13 +169,14 @@ export async function createPosCheckoutWithD1Batch(
         const product = deductionProductMap.get(productId);
         if (!product?.trackInventory) continue;
         const conversion = channelSettings.unitConversions?.[productId];
-        const fallbackUnitCost = conversion && conversion.conversionFactor > 0
-          ? Number(product.buyPrice) / conversion.conversionFactor
-          : Number(product.buyPrice);
-        // Sama seperti POS route: avgCost 0 juga fallback ke buyPrice,
-        // bukan hanya baris stok yang tidak ada.
-        const stockAvgCost = stockCostMap.get(productId);
-        const unitCost = stockAvgCost && stockAvgCost > 0 ? stockAvgCost : fallbackUnitCost;
+        // Sama seperti POS route — prioritas biaya per satuan stok:
+        // avgCost > harga pembelian terakhir > buyPrice (terkonversi).
+        const unitCost = resolveStockUnitCost({
+          avgCost: stockCostMap.get(productId),
+          latestPurchaseCost: latestPurchaseCosts.get(productId),
+          buyPrice: Number(product.buyPrice),
+          conversionFactor: conversion?.conversionFactor,
+        });
         totalCogsAmount += qtyOut * unitCost;
         stockWrites.push({ productId, qtyOut, unitCost });
       }

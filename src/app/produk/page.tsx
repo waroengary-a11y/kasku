@@ -7,7 +7,7 @@ import { getChannelSettings } from "@/lib/channel-settings-server";
 export default async function ProductsPage() {
   const { session, company } = await requirePageSession("products");
 
-  const [products, categories, accounts, channelSettings] = await Promise.all([
+  const [products, categories, accounts, channelSettings, stocks, latestPurchases] = await Promise.all([
     prisma.product.findMany({
       where: { companyId: company.id },
       include: { category: true },
@@ -23,7 +23,33 @@ export default async function ProductsPage() {
       orderBy: { code: "asc" },
     }),
     getChannelSettings(company.id),
+    // Untuk estimasi HPP resep (meniru halaman Resep): avgCost stok +
+    // harga pembelian terakhir per produk.
+    prisma.warehouseStock.findMany({
+      where: { warehouse: { companyId: company.id } },
+      select: { productId: true, avgCost: true, qtyOnHand: true },
+    }),
+    prisma.stockMovement.findMany({
+      where: { sourceType: "PURCHASE", product: { companyId: company.id } },
+      orderBy: { movementDate: "desc" },
+      select: { productId: true, unitCost: true },
+    }),
   ]);
+
+  const stockAvgCosts: Record<string, number> = {};
+  for (const s of stocks) {
+    const avg = Number(s.avgCost);
+    if (avg > 0 && (!stockAvgCosts[s.productId] || Number(s.qtyOnHand) > 0)) {
+      stockAvgCosts[s.productId] = avg;
+    }
+  }
+
+  const latestPurchaseCosts: Record<string, number> = {};
+  for (const movement of latestPurchases) {
+    if (!(movement.productId in latestPurchaseCosts)) {
+      latestPurchaseCosts[movement.productId] = Number(movement.unitCost);
+    }
+  }
 
   return (
     <AppShell companyName={company.name} userName={session.name} isDemo={company.isDemo}>
@@ -50,6 +76,8 @@ export default async function ProductsPage() {
         accounts={accounts}
         initialUnitConversions={channelSettings.unitConversions ?? {}}
         initialRecipes={channelSettings.recipes ?? {}}
+        stockAvgCosts={stockAvgCosts}
+        latestPurchaseCosts={latestPurchaseCosts}
       />
     </AppShell>
   );

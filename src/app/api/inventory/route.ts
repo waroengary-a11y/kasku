@@ -3,6 +3,7 @@ import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { createBalancedJournal, getNextDocNumber } from "@/lib/accounting";
 import { getChannelSettings } from "@/lib/channel-settings-server";
+import { stockCostKey } from "@/lib/stock-cost";
 
 export async function GET() {
   try {
@@ -10,7 +11,7 @@ export async function GET() {
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const companyId = session.companyId;
 
-  const [stocks, movements, channelSettings, warehouse, products] = await Promise.all([
+  const [stocks, movements, channelSettings, warehouse, products, latestPurchases] = await Promise.all([
     prisma.warehouseStock.findMany({
       where: { warehouse: { companyId }, product: { isPurchased: true } },
       include: {
@@ -41,7 +42,24 @@ export async function GET() {
       orderBy: { name: "asc" },
       take: 200,
     }),
+    // Harga pembelian terakhir per gudang+produk (per satuan stok) —
+    // biaya TURUNAN tampilan bila avgCost baris stok 0; DB tidak diubah.
+    prisma.stockMovement.findMany({
+      where: { sourceType: "PURCHASE", warehouse: { companyId } },
+      orderBy: [{ movementDate: "desc" }, { id: "desc" }],
+      select: { warehouseId: true, productId: true, unitCost: true },
+    }),
   ]);
+
+  const latestPurchaseByStock = new Map<string, number>();
+  for (const m of latestPurchases) {
+    const key = stockCostKey(m.warehouseId, m.productId);
+    if (latestPurchaseByStock.has(key)) continue;
+    const cost = Number(m.unitCost) || 0;
+    if (cost > 0) latestPurchaseByStock.set(key, cost);
+  }
+  const displayAvgCost = (warehouseId: string, productId: string, avgCost: number) =>
+    avgCost > 0 ? avgCost : (latestPurchaseByStock.get(stockCostKey(warehouseId, productId)) ?? 0);
 
   const recipes = channelSettings.recipes ?? {};
   const recipeProductIds = new Set(
@@ -54,7 +72,10 @@ export async function GET() {
   if (warehouse) {
     for (const s of stocks) {
       if (s.warehouseId === warehouse.id) {
-        stockMap.set(s.productId, { qtyOnHand: Number(s.qtyOnHand), avgCost: Number(s.avgCost) });
+        stockMap.set(s.productId, {
+          qtyOnHand: Number(s.qtyOnHand),
+          avgCost: displayAvgCost(s.warehouseId, s.productId, Number(s.avgCost)),
+        });
       }
     }
   }
@@ -83,7 +104,7 @@ export async function GET() {
       warehouseId: s.warehouseId,
       productId: s.productId,
       qtyOnHand: Number(s.qtyOnHand),
-      avgCost: Number(s.avgCost),
+      avgCost: displayAvgCost(s.warehouseId, s.productId, Number(s.avgCost)),
       warehouse: s.warehouse,
       product: { ...s.product, buyPrice: Number(s.product.buyPrice), sellPrice: Number(s.product.sellPrice) },
     })),
