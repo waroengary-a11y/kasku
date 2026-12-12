@@ -23,7 +23,15 @@ interface UserInfo {
   email: string;
 }
 
-export function SettingsClient({ company, user }: { company: CompanyInfo; user: UserInfo }) {
+export function SettingsClient({
+  company,
+  user,
+  isOwner,
+}: {
+  company: CompanyInfo;
+  user: UserInfo;
+  isOwner: boolean;
+}) {
   const router = useRouter();
   const [name, setName] = useState(company.name);
   const [npwp, setNpwp] = useState(company.npwp || "");
@@ -43,6 +51,12 @@ export function SettingsClient({ company, user }: { company: CompanyInfo; user: 
   const [savingAccount, setSavingAccount] = useState(false);
   const [accountSaved, setAccountSaved] = useState(false);
   const [accountError, setAccountError] = useState("");
+
+  const [resetConfirmation, setResetConfirmation] = useState("");
+  const [resetPassword, setResetPassword] = useState("");
+  const [resetting, setResetting] = useState(false);
+  const [resetError, setResetError] = useState("");
+  const [resetDone, setResetDone] = useState("");
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
@@ -105,6 +119,50 @@ export function SettingsClient({ company, user }: { company: CompanyInfo; user: 
       setAccountError("Terjadi kesalahan jaringan.");
     } finally {
       setSavingAccount(false);
+    }
+  }
+
+  async function handleResetTransactions(e: React.FormEvent) {
+    e.preventDefault();
+    setResetError("");
+    setResetDone("");
+
+    if (
+      !window.confirm(
+        "Seluruh data penjualan, pembelian, dan biaya akan dihapus permanen dan stok dinolkan. Lanjutkan?"
+      )
+    ) {
+      return;
+    }
+
+    setResetting(true);
+    try {
+      const res = await fetch("/api/company/reset-transactions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          confirmation: resetConfirmation,
+          password: resetPassword,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setResetError(data.error || "Gagal mereset data transaksi.");
+        return;
+      }
+      const d = data.deleted || {};
+      setResetDone(
+        `Data transaksi berhasil direset: ${d.salesInvoices ?? 0} faktur penjualan, ` +
+          `${d.posTransactions ?? 0} transaksi POS, ${d.purchaseInvoices ?? 0} faktur pembelian, ` +
+          `${d.expenses ?? 0} biaya, dan ${d.payments ?? 0} pembayaran dihapus. Stok sudah dinolkan.`
+      );
+      setResetConfirmation("");
+      setResetPassword("");
+      router.refresh();
+    } catch {
+      setResetError("Terjadi kesalahan jaringan.");
+    } finally {
+      setResetting(false);
     }
   }
 
@@ -362,6 +420,70 @@ export function SettingsClient({ company, user }: { company: CompanyInfo; user: 
           </div>
         </div>
       </div>
+
+      {isOwner && (
+        <form
+          onSubmit={handleResetTransactions}
+          className="bg-rose-50 rounded-xl border border-rose-200 p-6 space-y-4"
+        >
+          <div>
+            <h2 className="font-semibold text-rose-900">Reset Data Transaksi</h2>
+            <p className="text-xs text-rose-700 mt-0.5">
+              Khusus owner. Menghapus permanen seluruh penjualan (faktur + transaksi
+              kasir/POS), pembelian, dan biaya — beserta pembayaran dan jurnal
+              terkait — lalu menolkan stok dan mengulang penomoran dokumen dari 1.
+              Produk, resep, kontak, akun, gudang, dan karyawan tidak dihapus.
+              Tindakan ini tidak bisa dibatalkan.
+            </p>
+          </div>
+          {resetDone && (
+            <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-700">
+              {resetDone}
+            </div>
+          )}
+          {resetError && (
+            <div className="p-3 rounded-lg bg-white border border-rose-300 text-xs text-rose-700">
+              {resetError}
+            </div>
+          )}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-rose-900 mb-1">
+                Ketik RESET untuk konfirmasi
+              </label>
+              <input
+                value={resetConfirmation}
+                onChange={(e) => setResetConfirmation(e.target.value)}
+                placeholder="RESET"
+                autoComplete="off"
+                className="w-full px-3 py-2 border border-rose-300 rounded-lg text-sm bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-rose-900 mb-1">
+                Password Owner
+              </label>
+              <input
+                type="password"
+                value={resetPassword}
+                onChange={(e) => setResetPassword(e.target.value)}
+                placeholder="Password akun owner"
+                autoComplete="current-password"
+                className="w-full px-3 py-2 border border-rose-300 rounded-lg text-sm bg-white"
+              />
+            </div>
+          </div>
+          <button
+            type="submit"
+            disabled={
+              resetting || resetConfirmation.trim() !== "RESET" || !resetPassword
+            }
+            className="px-4 py-2 rounded-lg bg-rose-600 text-white text-sm font-medium hover:bg-rose-700 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {resetting ? "Mereset..." : "Reset Seluruh Data Transaksi"}
+          </button>
+        </form>
+      )}
     </div>
   );
 }
