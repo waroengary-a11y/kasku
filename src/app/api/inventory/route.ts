@@ -3,7 +3,8 @@ import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { createBalancedJournal, getNextDocNumber } from "@/lib/accounting";
 import { getChannelSettings } from "@/lib/channel-settings-server";
-import { stockCostKey } from "@/lib/stock-cost";
+import { getLatestPurchaseCosts, stockCostKey } from "@/lib/stock-cost";
+import { resolveStockUnitCost } from "@/lib/recipe-expansion";
 
 export async function GET() {
   try {
@@ -58,8 +59,23 @@ export async function GET() {
     const cost = Number(m.unitCost) || 0;
     if (cost > 0) latestPurchaseByStock.set(key, cost);
   }
-  const displayAvgCost = (warehouseId: string, productId: string, avgCost: number) =>
-    avgCost > 0 ? avgCost : (latestPurchaseByStock.get(stockCostKey(warehouseId, productId)) ?? 0);
+  const unitConversions = channelSettings.unitConversions ?? {};
+  // Biaya tampil generik untuk SEMUA produk — prioritas yang sama dengan
+  // jalur transaksi: avgCost stok > harga pembelian terakhir di gudang
+  // tsb > buyPrice master (terkonversi). DB tidak diubah; 0 hanya bila
+  // tidak ada sumber biaya sama sekali.
+  const displayAvgCost = (
+    warehouseId: string,
+    productId: string,
+    avgCost: number,
+    buyPrice?: number | null,
+  ) =>
+    resolveStockUnitCost({
+      avgCost,
+      latestPurchaseCost: latestPurchaseByStock.get(stockCostKey(warehouseId, productId)),
+      buyPrice,
+      conversionFactor: unitConversions[productId]?.conversionFactor,
+    });
 
   const recipes = channelSettings.recipes ?? {};
   const recipeProductIds = new Set(
@@ -74,13 +90,12 @@ export async function GET() {
       if (s.warehouseId === warehouse.id) {
         stockMap.set(s.productId, {
           qtyOnHand: Number(s.qtyOnHand),
-          avgCost: displayAvgCost(s.warehouseId, s.productId, Number(s.avgCost)),
+          avgCost: displayAvgCost(s.warehouseId, s.productId, Number(s.avgCost), Number(s.product.buyPrice)),
         });
       }
     }
   }
 
-  const unitConversions = channelSettings.unitConversions ?? {};
   const minStocks = channelSettings.minStocks ?? {};
   const items = products
     .filter((p) => !recipeProductIds.has(p.id))
@@ -93,7 +108,17 @@ export async function GET() {
         sku: p.sku,
         unit: conv?.stockUnit || p.unit,
         qtyOnHand: stock ? stock.qtyOnHand : 0,
-        avgCost: stock ? stock.avgCost : Number(p.buyPrice),
+        // Tanpa baris stok di gudang utama pun biaya mengikuti prioritas
+        // generik (pembelian terakhir di gudang utama, lalu buyPrice
+        // terkonversi) — bukan buyPrice mentah.
+        avgCost: stock
+          ? stock.avgCost
+          : warehouse
+            ? displayAvgCost(warehouse.id, p.id, 0, Number(p.buyPrice))
+            : resolveStockUnitCost({
+                buyPrice: Number(p.buyPrice),
+                conversionFactor: conv?.conversionFactor,
+              }),
         minStock: minStocks[p.id] ?? 0,
       };
     });
@@ -104,7 +129,7 @@ export async function GET() {
       warehouseId: s.warehouseId,
       productId: s.productId,
       qtyOnHand: Number(s.qtyOnHand),
-      avgCost: displayAvgCost(s.warehouseId, s.productId, Number(s.avgCost)),
+      avgCost: displayAvgCost(s.warehouseId, s.productId, Number(s.avgCost), Number(s.product.buyPrice)),
       warehouse: s.warehouse,
       product: { ...s.product, buyPrice: Number(s.product.buyPrice), sellPrice: Number(s.product.sellPrice) },
     })),
@@ -150,7 +175,22 @@ export async function POST(req: Request) {
       const sourceStock = await prisma.warehouseStock.findUnique({
         where: { warehouseId_productId: { warehouseId: fromWarehouseId, productId } },
       });
-      const unitCost = sourceStock ? Number(sourceStock.avgCost) : 0;
+      let unitCost = sourceStock ? Number(sourceStock.avgCost) : 0;
+      if (!(unitCost > 0)) {
+        // avgCost asal 0/kosong: jangan pindahkan biaya 0 — pakai
+        // prioritas generik (pembelian terakhir di gudang asal, lalu
+        // buyPrice master terkonversi) untuk produk apa pun.
+        const [product, latestMap, chSettings] = await Promise.all([
+          prisma.product.findUnique({ where: { id: productId }, select: { buyPrice: true } }),
+          getLatestPurchaseCosts(fromWarehouseId, [productId]),
+          getChannelSettings(session.companyId),
+        ]);
+        unitCost = resolveStockUnitCost({
+          latestPurchaseCost: latestMap.get(productId),
+          buyPrice: product ? Number(product.buyPrice) : undefined,
+          conversionFactor: chSettings.unitConversions?.[productId]?.conversionFactor,
+        });
+      }
 
       await prisma.warehouseStock.upsert({
         where: { warehouseId_productId: { warehouseId: fromWarehouseId, productId } },
@@ -211,7 +251,22 @@ export async function POST(req: Request) {
     const prevAvgCost = existing ? Number(existing.avgCost) : 0;
     // `cost` adalah biaya valuasi untuk selisih opname ini saja (jurnal
     // dan unitCost movement), BUKAN avgCost baru untuk seluruh stok.
-    const cost = Number(unitCost) || (existing ? prevAvgCost : Number(product?.buyPrice || 0));
+    // Bila user tidak mengisi biaya, pakai prioritas generik untuk
+    // produk apa pun: avgCost lama > pembelian terakhir di gudang ini >
+    // buyPrice master terkonversi (dulu: buyPrice mentah / 0).
+    let cost = Number(unitCost) || 0;
+    if (!(cost > 0)) {
+      const [latestMap, chSettings] = await Promise.all([
+        getLatestPurchaseCosts(warehouseId, [productId]),
+        getChannelSettings(session.companyId),
+      ]);
+      cost = resolveStockUnitCost({
+        avgCost: prevAvgCost,
+        latestPurchaseCost: latestMap.get(productId),
+        buyPrice: product ? Number(product.buyPrice) : undefined,
+        conversionFactor: chSettings.unitConversions?.[productId]?.conversionFactor,
+      });
+    }
     const valueChange = Math.abs(diff) * cost;
 
     // avgCost baru:

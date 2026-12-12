@@ -3,6 +3,7 @@ import { ResepClient } from "@/components/ResepClient";
 import { requirePageSession } from "@/lib/require-page-session";
 import { prisma } from "@/lib/prisma";
 import { getChannelSettings } from "@/lib/channel-settings-server";
+import { pickLatestPurchaseCosts } from "@/lib/stock-cost";
 
 export default async function ResepPage() {
   const { session, company } = await requirePageSession("recipes");
@@ -19,7 +20,7 @@ export default async function ResepPage() {
     }),
     prisma.stockMovement.findMany({
       where: { sourceType: "PURCHASE", product: { companyId: company.id } },
-      orderBy: { movementDate: "desc" },
+      orderBy: [{ movementDate: "desc" }, { id: "desc" }],
       select: { productId: true, unitCost: true },
     }),
   ]);
@@ -32,12 +33,12 @@ export default async function ResepPage() {
     }
   }
 
-  const latestPurchaseCosts: Record<string, number> = {};
-  for (const movement of latestPurchases) {
-    if (!(movement.productId in latestPurchaseCosts)) {
-      latestPurchaseCosts[movement.productId] = Number(movement.unitCost);
-    }
-  }
+  // Harga pembelian terakhir yang BERHARGA per produk (helper bersama):
+  // movement terbaru ber-unitCost 0 tidak boleh menutupi pembelian
+  // sebelumnya yang berharga.
+  const latestPurchaseCosts: Record<string, number> = Object.fromEntries(
+    pickLatestPurchaseCosts(latestPurchases),
+  );
 
   return (
     <AppShell companyName={company.name} userName={session.name} isDemo={company.isDemo}>

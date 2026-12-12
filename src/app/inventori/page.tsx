@@ -4,6 +4,7 @@ import { requirePageSession } from "@/lib/require-page-session";
 import { prisma } from "@/lib/prisma";
 import { getChannelSettings } from "@/lib/channel-settings-server";
 import { stockCostKey } from "@/lib/stock-cost";
+import { resolveStockUnitCost } from "@/lib/recipe-expansion";
 
 export default async function InventoryPage() {
   const { session, company } = await requirePageSession("inventory");
@@ -38,7 +39,8 @@ export default async function InventoryPage() {
     }),
     getChannelSettings(company.id),
     // Harga pembelian terakhir per gudang+produk (per satuan stok) —
-    // hanya untuk biaya TURUNAN tampilan bila avgCost baris stok 0.
+    // lapis kedua biaya TURUNAN tampilan (setelah avgCost, sebelum
+    // buyPrice terkonversi) bila avgCost baris stok 0.
     prisma.stockMovement.findMany({
       where: { sourceType: "PURCHASE", warehouse: { companyId: company.id } },
       orderBy: [{ movementDate: "desc" }, { id: "desc" }],
@@ -53,10 +55,22 @@ export default async function InventoryPage() {
     const cost = Number(m.unitCost) || 0;
     if (cost > 0) latestPurchaseByStock.set(key, cost);
   }
-  // avgCost tampil: nilai DB bila > 0; bila 0 pakai pembelian terakhir
-  // di gudang tsb; produk yang belum pernah dibeli tetap 0. DB tidak diubah.
-  const displayAvgCost = (warehouseId: string, productId: string, avgCost: number) =>
-    avgCost > 0 ? avgCost : (latestPurchaseByStock.get(stockCostKey(warehouseId, productId)) ?? 0);
+  // avgCost tampil: prioritas generik yang sama dengan jalur transaksi
+  // untuk SEMUA produk — avgCost DB > pembelian terakhir di gudang tsb >
+  // buyPrice master terkonversi; 0 hanya bila tidak ada sumber biaya
+  // sama sekali. DB tidak diubah.
+  const displayAvgCost = (
+    warehouseId: string,
+    productId: string,
+    avgCost: number,
+    buyPrice?: number | null,
+  ) =>
+    resolveStockUnitCost({
+      avgCost,
+      latestPurchaseCost: latestPurchaseByStock.get(stockCostKey(warehouseId, productId)),
+      buyPrice,
+      conversionFactor: channelSettings.unitConversions?.[productId]?.conversionFactor,
+    });
 
   const recipeProductIds = new Set(
     Object.keys(channelSettings.recipes ?? {}).filter(
@@ -74,7 +88,7 @@ export default async function InventoryPage() {
           warehouseId: s.warehouseId,
           productId: s.productId,
           qtyOnHand: Number(s.qtyOnHand),
-          avgCost: displayAvgCost(s.warehouseId, s.productId, Number(s.avgCost)),
+          avgCost: displayAvgCost(s.warehouseId, s.productId, Number(s.avgCost), Number(s.product.buyPrice)),
           warehouse: s.warehouse,
           product: {
             ...s.product,

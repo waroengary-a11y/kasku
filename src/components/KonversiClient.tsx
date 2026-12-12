@@ -3,6 +3,7 @@
 import { useState, useMemo } from "react";
 import { ArrowRightLeft, Trash2, Save, Search, Info, Check } from "lucide-react";
 import type { ProductUnitConversion } from "@/lib/channel-settings";
+import { resolveStockUnitCost } from "@/lib/recipe-expansion";
 
 // ─── Types ───────────────────────────────────────────────────────
 interface ProductItem {
@@ -17,6 +18,10 @@ interface ProductItem {
 interface KonversiClientProps {
   initialProducts: ProductItem[];
   initialUnitConversions: Record<string, ProductUnitConversion>;
+  // Untuk tampilan "HPP per satuan stok" mengikuti prioritas generik:
+  // avgCost stok > harga pembelian terakhir > buyPrice terkonversi.
+  stockAvgCosts?: Record<string, number>;
+  latestPurchaseCosts?: Record<string, number>;
 }
 
 interface DraftConversion {
@@ -31,7 +36,12 @@ function money(n: number) {
 
 const UNIT_SUGGESTIONS = ["Kg", "Gram", "Liter", "Ml", "Pcs", "Potong", "Lusin", "Dus", "Sak", "Karung", "Botol", "Pack"];
 
-export function KonversiClient({ initialProducts, initialUnitConversions }: KonversiClientProps) {
+export function KonversiClient({
+  initialProducts,
+  initialUnitConversions,
+  stockAvgCosts = {},
+  latestPurchaseCosts = {},
+}: KonversiClientProps) {
   const [conversions, setConversions] = useState<Record<string, ProductUnitConversion>>(initialUnitConversions);
   const [drafts, setDrafts] = useState<Record<string, DraftConversion>>({});
   const [saving, setSaving] = useState<string | null>(null);
@@ -240,6 +250,24 @@ export function KonversiClient({ initialProducts, initialUnitConversions }: Konv
             const hasConversion = !!saved;
             const targetUnit = draft.stockUnit.trim() || prod.unit;
             const savedTargetUnit = saved?.stockUnit?.trim() || prod.unit;
+            // HPP per satuan stok mengikuti prioritas generik (avgCost >
+            // pembelian terakhir > buyPrice/faktor) — bukan buyPrice saja,
+            // jadi tetap tampil benar walau buyPrice master 0. avgCost &
+            // pembelian terakhir hanya sebanding bila faktor draft sama
+            // dengan faktor tersimpan; saat faktor sedang diubah, tampil
+            // simulasi dari buyPrice/faktor draft (avg akan diskala ulang
+            // oleh server saat konversi disimpan).
+            const hppPerUnit =
+              saved && saved.conversionFactor === factor
+                ? resolveStockUnitCost({
+                    avgCost: stockAvgCosts[prod.id],
+                    latestPurchaseCost: latestPurchaseCosts[prod.id],
+                    buyPrice: prod.buyPrice,
+                    conversionFactor: factor,
+                  })
+                : factor > 0
+                  ? prod.buyPrice / factor
+                  : prod.buyPrice;
 
             return (
               <div
@@ -400,7 +428,14 @@ export function KonversiClient({ initialProducts, initialUnitConversions }: Konv
                       <div>
                         Beli 1 {draft.purchaseUnit} @ {money(prod.buyPrice)}
                         {" → "}masuk stok <strong>{factor} {targetUnit}</strong>
-                        {" • "}HPP per {targetUnit} = <strong>{money(Math.round(prod.buyPrice / factor))}</strong>
+                      </div>
+                    )}
+                    {hppPerUnit > 0 && (
+                      <div>
+                        HPP per {targetUnit} = <strong>{money(Math.round(hppPerUnit))}</strong>{" "}
+                        <span className="text-purple-500">
+                          (biaya stok rata-rata / pembelian terakhir / harga beli master)
+                        </span>
                       </div>
                     )}
                   </div>
