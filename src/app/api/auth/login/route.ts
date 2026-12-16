@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { setSessionCookie } from "@/lib/auth";
 import { hasPagePermission } from "@/lib/permissions";
+import { getShiftCashSummary } from "@/lib/pos-shift";
 import { hashPassword, needsRehash, verifyPassword } from "@/lib/password";
 // Catatan: @/lib/seed-company TIDAK diimpor di atas file — hanya dipakai
 // cabang demo@kasku.id lewat import dinamis di bawah, supaya cold start
@@ -73,17 +74,89 @@ export async function POST(req: Request) {
     }
 
     const isOwner = companyUser.role.name === "Owner";
+    let sessionVersion = user.sessionVersion;
     if (!isOwner && hasPagePermission(companyUser.role.permissions, "pos")) {
+      // Satu kasir aktif per toko (17 Des 2026): kasir yang login
+      // menendang kasir aktif sebelumnya. Shift kasir lama yang masih
+      // terbuka ditutup otomatis oleh sistem dengan uang tutup =
+      // angka seharusnya (selisih 0, tanpa hitung fisik), lalu sesi
+      // semua kasir lain dimatikan lewat kenaikan sessionVersion.
+      // Owner tidak menendang dan tidak tertendang.
       const activeShift = await prisma.cashierShift.findUnique({
         where: { registerLockKey: companyUser.companyId },
-        select: { cashierId: true, cashierName: true, status: true },
       });
       if (activeShift && activeShift.status !== "CLOSED" && activeShift.cashierId !== user.id) {
-        return NextResponse.json(
-          { error: `Kasir POS sedang digunakan oleh ${activeShift.cashierName}. Coba login setelah shift ditutup.` },
-          { status: 409 },
+        const now = new Date();
+        const checkoutBusy =
+          activeShift.checkoutLeaseId && activeShift.checkoutLeaseUntil && activeShift.checkoutLeaseUntil > now;
+        const closingBusy =
+          activeShift.status === "CLOSING" && activeShift.closingLeaseUntil && activeShift.closingLeaseUntil > now;
+        if (checkoutBusy || closingBusy) {
+          return NextResponse.json(
+            { error: `Transaksi ${activeShift.cashierName} masih diproses. Coba login lagi sebentar.` },
+            { status: 409 },
+          );
+        }
+        const cashSummary = await getShiftCashSummary(
+          companyUser.companyId,
+          activeShift.id,
+          activeShift.cashAccountId,
+          activeShift.openedAt,
+          now,
         );
+        const expectedCash = Math.round(Number(activeShift.openingCash) + cashSummary.cashMovement);
+        const closed = await prisma.cashierShift.updateMany({
+          where: { id: activeShift.id, companyId: companyUser.companyId, registerLockKey: companyUser.companyId },
+          data: {
+            status: "CLOSED",
+            expectedCash,
+            closingCash: expectedCash,
+            cashDifference: 0,
+            closedAt: now,
+            closedById: user.id,
+            closedByName: `Sistem (tertendang login ${user.name})`,
+            registerLockKey: null,
+            checkoutLeaseId: null,
+            checkoutLeaseUntil: null,
+            closingToken: null,
+            closingLeaseUntil: null,
+          },
+        });
+        if (closed.count !== 1) {
+          return NextResponse.json(
+            { error: "Shift kasir sebelumnya berubah saat diproses. Coba login lagi." },
+            { status: 409 },
+          );
+        }
       }
+
+      // Matikan sesi kasir lain di toko ini + sesi lama akun ini di
+      // perangkat lain, supaya hanya login terbaru yang berlaku.
+      const members = await prisma.companyUser.findMany({
+        where: { companyId: companyUser.companyId, isActive: true },
+        select: { userId: true, role: { select: { name: true, permissions: true } } },
+      });
+      type MemberRow = { userId: string; role: { name: string; permissions: string } };
+      const kickedIds = (members as MemberRow[])
+        .filter(
+          (m) =>
+            m.userId !== user.id &&
+            m.role.name !== "Owner" &&
+            hasPagePermission(m.role.permissions, "pos"),
+        )
+        .map((m) => m.userId);
+      if (kickedIds.length) {
+        await prisma.user.updateMany({
+          where: { id: { in: kickedIds } },
+          data: { sessionVersion: { increment: 1 } },
+        });
+      }
+      const bumped = await prisma.user.update({
+        where: { id: user.id },
+        data: { sessionVersion: { increment: 1 } },
+        select: { sessionVersion: true },
+      });
+      sessionVersion = bumped.sessionVersion;
     }
 
     await setSessionCookie({
@@ -91,7 +164,7 @@ export async function POST(req: Request) {
       companyId: companyUser.companyId,
       email: user.email,
       name: user.name,
-      sv: user.sessionVersion,
+      sv: sessionVersion,
     });
 
     return NextResponse.json({
