@@ -3,7 +3,6 @@
 import { useState, useMemo } from "react";
 import { ChefHat, Plus, Trash2, Search, ChevronDown, ChevronUp, Save, Info } from "lucide-react";
 import type { ProductUnitConversion, RecipeIngredient } from "@/lib/channel-settings";
-import { estimateProductCost, resolveStockUnitCost } from "@/lib/recipe-expansion";
 
 // ─── Types ───────────────────────────────────────────────────────
 interface ProductItem {
@@ -46,50 +45,78 @@ export function ResepClient({
   const [saving, setSaving] = useState<string | null>(null);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
 
-  // Menu items = produk yang dijual (isSold=true)
+  // Menu items = produk yang dijual + resep dasar (tidak dijual, tapi punya
+  // resep dan dipakai sebagai bahan sub-resep, mis. AYAM GEPREK POLOS)
   const menuItems = useMemo(
-    () => initialProducts.filter((p) => p.isSold).filter((p) => p.name.toLowerCase().includes(search.toLowerCase())),
-    [initialProducts, search]
+    () =>
+      initialProducts
+        .filter((p) => p.isSold || hasSavedRecipe(p.id))
+        .filter((p) => p.name.toLowerCase().includes(search.toLowerCase())),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [initialProducts, search, recipes]
   );
 
-  // Komponen resep = bahan baku (dibeli / dilacak stoknya) ATAU menu /
-  // paket lain yang punya resep — paket bertingkat: komponen berupa
-  // menu akan diurai lagi sampai bahan baku.
+  // Resep bertingkat: produk yang punya resep sendiri boleh jadi bahan
+  // (sub-resep, mis. AYAM GEPREK di dalam paket). HPP-nya dihitung dari
+  // resepnya; kemasan khas tiap paket tetap bahan terpisah di paket itu.
+  function hasSavedRecipe(id: string): boolean {
+    return (recipes[id]?.length ?? 0) > 0;
+  }
+
+  // Cegah lingkaran: resep kandidat tidak boleh memuat menu ini,
+  // langsung maupun tidak langsung.
+  function recipeContains(rootId: string, targetId: string, seen: Set<string> = new Set()): boolean {
+    if (seen.has(rootId)) return false;
+    seen.add(rootId);
+    for (const r of recipes[rootId] ?? []) {
+      if (r.ingredientProductId === targetId) return true;
+      if (recipeContains(r.ingredientProductId, targetId, seen)) return true;
+    }
+    return false;
+  }
+
+  // Bahan baku = produk yang dibeli, dilacak stoknya, atau punya resep (sub-resep)
   const ingredientOptions = useMemo(
-    () =>
-      initialProducts.filter(
-        (p) => p.isPurchased || p.trackInventory || (recipes[p.id]?.length ?? 0) > 0
-      ),
+    () => initialProducts.filter((p) => p.isPurchased || p.trackInventory || hasSavedRecipe(p.id)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [initialProducts, recipes]
   );
 
   function getIngredientUnit(ingId: string): string {
+    if (hasSavedRecipe(ingId)) return "Porsi";
     const ing = initialProducts.find((p) => p.id === ingId);
     const conv = unitConversions[ingId];
-    return conv?.stockUnit?.trim() || ing?.unit || "unit";
+    return ing?.unit || conv?.stockUnit?.trim() || "unit";
   }
 
-  // Biaya daun per satuan STOK — prioritas: avgCost stok (sudah per
-  // satuan stok, TIDAK dibagi faktor konversi lagi) > harga pembelian
-  // terakhir (juga per satuan stok) > buyPrice master / faktor konversi.
-  // Urutan ini berlaku juga untuk bahan berkonversi (mis. Ayam): dulu
-  // cabang konversi langsung memakai buyPrice sehingga HPP bisa 0
-  // padahal bahan sudah pernah dibeli.
-  function leafUnitCost(ingId: string): number {
+  function getRecipeHpp(menuId: string, seen: Set<string>): number {
+    if (seen.has(menuId)) return 0;
+    const recipe = recipes[menuId];
+    if (!recipe || recipe.length === 0) return 0;
+    const nextSeen = new Set(seen).add(menuId);
+    return recipe.reduce(
+      (s, r) => s + getIngredientUnitCost(r.ingredientProductId, nextSeen) * (Number(r.qtyPerPortion) || 0),
+      0
+    );
+  }
+
+  function getIngredientUnitCost(ingId: string, seen: Set<string> = new Set()): number {
+    if (hasSavedRecipe(ingId)) return getRecipeHpp(ingId, seen);
     const ing = initialProducts.find((p) => p.id === ingId);
-    return resolveStockUnitCost({
-      avgCost: stockAvgCosts[ingId],
-      latestPurchaseCost: latestPurchaseCosts[ingId],
-      buyPrice: ing?.buyPrice,
-      conversionFactor: unitConversions[ingId]?.conversionFactor,
-    });
-  }
-
-  // Biaya 1 unit komponen: bila komponen adalah menu/paket beresep,
-  // hitung rekursif dari total HPP resepnya; daun memakai leafUnitCost.
-  function getIngredientUnitCost(ingId: string): number {
-    if (!initialProducts.some((p) => p.id === ingId)) return 0;
-    return estimateProductCost(ingId, recipes, leafUnitCost);
+    if (!ing) return 0;
+    const conv = unitConversions[ingId];
+    if (conv && conv.conversionFactor > 0) {
+      // buyPrice is stored in the purchase unit. Always convert it here so
+      // recipes remain correct even when the conversion was added later.
+      return ing.buyPrice / conv.conversionFactor;
+    }
+    // Without a conversion, prefer the actual weighted stock cost and then
+    // the latest purchase cost before falling back to the product master.
+    const avg = stockAvgCosts[ingId] ?? 0;
+    if (avg > 0) return avg;
+    const latestPurchase = latestPurchaseCosts[ingId] ?? 0;
+    if (latestPurchase > 0) return latestPurchase;
+    return ing.buyPrice;
   }
 
   function getDraft(menuId: string): RecipeIngredient[] {
@@ -168,8 +195,7 @@ export function ResepClient({
         <Info className="w-4 h-4 shrink-0 mt-0.5" />
         <p>
           Saat menu terjual di Kasir POS, stok bahan baku di resep ini otomatis terpotong.
-          Komponen boleh berupa menu/paket lain — sistem mengurai bertingkat sampai bahan baku.
-          HPP bahan dihitung dari biaya stok rata-rata tertimbang, lalu harga pembelian terakhir, lalu harga beli master (terkonversi bila ada konversi satuan).
+          HPP dihitung dari harga beli bahan baku (dengan memperhitungkan konversi satuan beli jika ada).
         </p>
       </div>
 
@@ -258,13 +284,19 @@ export function ResepClient({
                       )}
                     </div>
                     <div className="flex items-center gap-3 mt-0.5 text-xs text-slate-500">
-                      <span>Harga jual: {money(menu.sellPrice)}</span>
+                      {menu.isSold ? (
+                        <span>Harga jual: {money(menu.sellPrice)}</span>
+                      ) : (
+                        <span className="font-semibold text-amber-700">Resep dasar</span>
+                      )}
                       {hasRecipe && (
                         <>
                           <span>HPP: {money(Math.round(totalHPP))}</span>
-                          <span className={margin >= 0 ? "text-emerald-600 font-semibold" : "text-rose-600 font-semibold"}>
-                            Laba: {money(Math.round(margin))}
-                          </span>
+                          {menu.isSold && (
+                            <span className={margin >= 0 ? "text-emerald-600 font-semibold" : "text-rose-600 font-semibold"}>
+                              Laba: {money(Math.round(margin))}
+                            </span>
+                          )}
                         </>
                       )}
                       {!hasRecipe && (
@@ -307,12 +339,12 @@ export function ResepClient({
                               }
                               className="flex-1 min-w-[150px] px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-medium"
                             >
-                              <option value="">-- Pilih Bahan / Menu --</option>
+                              <option value="">-- Pilih Bahan Baku --</option>
                               {ingredientOptions
-                                .filter((opt) => opt.id !== menu.id)
+                                .filter((opt) => opt.id !== menu.id && !recipeContains(opt.id, menu.id))
                                 .map((opt) => (
                                   <option key={opt.id} value={opt.id}>
-                                    {opt.name} ({getIngredientUnit(opt.id)})
+                                    {opt.name} ({hasSavedRecipe(opt.id) ? "Resep" : getIngredientUnit(opt.id)})
                                   </option>
                                 ))}
                             </select>
@@ -343,7 +375,7 @@ export function ResepClient({
                             {/* Line cost + konversi info */}
                             <div className="text-right text-xs space-y-0.5 min-w-[90px]">
                               <div className="font-semibold text-slate-700">{money(Math.round(lineCost))}</div>
-                              {conv && ing && (
+                              {(conv || (ing && hasSavedRecipe(ing.id))) && ing && (
                                 <div className="text-[10px] text-purple-600">
                                   HPP/{getIngredientUnit(ing.id)}: {money(Math.round(unitCost))}
                                 </div>
@@ -404,11 +436,13 @@ export function ResepClient({
                             )}
                           </span>
                         </div>
-                        <div className="flex justify-between text-slate-300">
-                          <span>Harga Jual Normal</span>
-                          <span className="font-bold text-white">{money(menu.sellPrice)}</span>
-                        </div>
-                        <div className="flex justify-between pt-1.5 border-t border-slate-700 font-bold text-sm">
+                        {menu.isSold ? (
+                          <>
+                            <div className="flex justify-between text-slate-300">
+                              <span>Harga Jual Normal</span>
+                              <span className="font-bold text-white">{money(menu.sellPrice)}</span>
+                            </div>
+                            <div className="flex justify-between pt-1.5 border-t border-slate-700 font-bold text-sm">
                           <span>Estimasi Laba Kotor</span>
                           <span
                             className={
@@ -433,7 +467,13 @@ export function ResepClient({
                               )
                             )}
                           </span>
-                        </div>
+                            </div>
+                          </>
+                        ) : (
+                          <div className="pt-1.5 border-t border-slate-700 text-slate-400">
+                            Resep dasar — tidak dijual, dipakai sebagai bahan di menu/paket lain.
+                          </div>
+                        )}
                       </div>
                     )}
 

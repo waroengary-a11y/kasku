@@ -77,6 +77,7 @@ const navItems = [
   { href: "/produk", label: "Produk", Icon: IconProduk, permission: "products" },
   { href: "/inventori", label: "Inventori", Icon: IconInventori, permission: "inventory" },
   { href: "/resep", label: "Resep Menu", Icon: IconProduk, permission: "recipes" },
+  { href: "/pusat-harga", label: "Pusat Harga", Icon: Tag, permission: "products" },
   { href: "/konversi", label: "Konversi Satuan", Icon: IconInventori, permission: "conversions" },
   { href: "/pengaturan/promo", label: "Pengaturan Promo", Icon: IconPromo, permission: "channelSettings" },
   { href: "/laporan", label: "Laporan", Icon: IconLaporan, permission: "reports" },
@@ -110,6 +111,7 @@ function getBreadcrumbLabel(pathname: string) {
   if (pathname.startsWith("/produk")) return "Produk";
   if (pathname.startsWith("/inventori")) return "Inventori";
   if (pathname.startsWith("/resep")) return "Resep Menu";
+  if (pathname.startsWith("/pusat-harga")) return "Pusat Harga";
   if (pathname.startsWith("/konversi")) return "Konversi Satuan";
   if (pathname.startsWith("/kas-bank")) return "Kas & Bank";
   if (pathname.startsWith("/akun")) return "Akun / COA";
@@ -581,6 +583,20 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
               >
                 <ChefHat size={19} className={pathname.startsWith("/resep") ? "text-yellow-300" : "text-white"} />
                 <span>Resep Menu</span>
+              </Link>
+
+              {/* Pusat Harga */}
+              <Link
+                href="/pusat-harga"
+                onClick={() => setMobileOpen(false)}
+                className={`${canAccess("products") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
+                  pathname.startsWith("/pusat-harga")
+                    ? "text-yellow-300 font-bold"
+                    : "text-white/90 hover:text-white hover:bg-white/10"
+                }`}
+              >
+                <Tag size={19} className={pathname.startsWith("/pusat-harga") ? "text-yellow-300" : "text-white"} />
+                <span>Pusat Harga</span>
               </Link>
 
               {/* Konversi Satuan */}

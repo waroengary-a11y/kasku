@@ -7,8 +7,6 @@ import { CHANNEL_IDS, type ChannelId } from "@/lib/channel-settings";
 import { hasPagePermission, parseEmployeeSalesChannels } from "@/lib/permissions";
 import { executeD1Statement, getD1Database, type D1BatchDatabase } from "@/lib/d1-batch";
 import { createPosCheckoutWithD1Batch } from "@/lib/pos-checkout-d1";
-import { expandRecipeItems, resolveStockUnitCost } from "@/lib/recipe-expansion";
-import { pickLatestPurchaseCosts } from "@/lib/stock-cost";
 
 interface PosItemInput {
   productId: string;
@@ -813,11 +811,34 @@ export async function POST(req: Request) {
         const recipes = channelSettings.recipes ?? {};
         const unitConversions = channelSettings.unitConversions ?? {};
 
-        // Kumpulkan total pengurangan per productId DAUN agar 1 bahan
-        // yang dipakai beberapa menu terakumulasi rapi. Resep diurai
-        // bertingkat (paket -> menu -> bahan baku) lewat helper bersama;
-        // daun yang trackInventory=false disaring di bawah seperti dulu.
-        const deductions = expandRecipeItems(processedItems, recipes);
+        // Kumpulkan total pengurangan per productId agar 1 bahan yang dipakai beberapa menu terakumulasi rapi.
+        // Resep bertingkat: bahan yang punya resep sendiri (sub-resep, mis.
+        // AYAM GEPREK di dalam paket) ditembus sampai bahan baku aslinya;
+        // kemasan/nasi/teh khas paket tetap terpotong sebagai bahan biasa.
+        // Set "seen" mencegah lingkaran resep berputar tanpa henti.
+        const deductions = new Map<string, number>();
+        const expandRecipe = (productId: string, qty: number, seen: Set<string>) => {
+          const recipe = recipes[productId];
+          if (recipe && recipe.length > 0 && !seen.has(productId)) {
+            const nextSeen = new Set(seen).add(productId);
+            for (const ing of recipe) {
+              const deductQty = qty * (Number(ing.qtyPerPortion) || 0);
+              if (ing.ingredientProductId && deductQty > 0) {
+                expandRecipe(ing.ingredientProductId, deductQty, nextSeen);
+              }
+            }
+          } else {
+            deductions.set(productId, (deductions.get(productId) || 0) + qty);
+          }
+        };
+        for (const item of processedItems) {
+          const recipe = recipes[item.productId];
+          if (recipe && recipe.length > 0) {
+            expandRecipe(item.productId, item.qty, new Set());
+          } else if (item.trackInventory) {
+            deductions.set(item.productId, (deductions.get(item.productId) || 0) + item.qty);
+          }
+        }
 
         if (deductions.size > 0) {
           const deductIds = Array.from(deductions.keys());
@@ -833,18 +854,6 @@ export async function POST(req: Request) {
           ]);
           const deductProdMap = new Map(deductProducts.map((p) => [p.id, p]));
           const stockCostMap = new Map(existingStocks.map((s) => [s.productId, Number(s.avgCost)]));
-          // Fallback biaya lapis kedua: harga pembelian terakhir di
-          // gudang ini (per satuan stok), sebelum master buyPrice.
-          const latestPurchaseMovements = await tx.stockMovement.findMany({
-            where: {
-              warehouseId: defaultWarehouse.id,
-              productId: { in: deductIds },
-              sourceType: "PURCHASE",
-            },
-            orderBy: [{ movementDate: "desc" }, { id: "desc" }],
-            select: { productId: true, unitCost: true },
-          });
-          const latestPurchaseMap = pickLatestPurchaseCosts(latestPurchaseMovements);
 
           let totalCogsAmount = 0;
 
@@ -853,17 +862,11 @@ export async function POST(req: Request) {
             if (!prodInfo || !prodInfo.trackInventory) continue;
 
             const conv = unitConversions[prodId];
-            // Prioritas biaya per satuan stok: avgCost > harga pembelian
-            // terakhir > buyPrice master (terkonversi). avgCost 0 (baris
-            // stok ada tapi belum pernah ada pembelian berharga) juga
-            // harus fallback — `??` saja lolos karena 0 bukan nullish,
-            // sehingga HPP tercatat 0 diam-diam.
-            const unitCost = resolveStockUnitCost({
-              avgCost: stockCostMap.get(prodId),
-              latestPurchaseCost: latestPurchaseMap.get(prodId),
-              buyPrice: Number(prodInfo.buyPrice),
-              conversionFactor: conv?.conversionFactor,
-            });
+            const fallbackUnitCost =
+              conv && conv.conversionFactor > 0
+                ? Number(prodInfo.buyPrice) / conv.conversionFactor
+                : Number(prodInfo.buyPrice);
+            const unitCost = stockCostMap.get(prodId) ?? fallbackUnitCost;
             totalCogsAmount += qtyOut * unitCost;
 
             await tx.warehouseStock.upsert({

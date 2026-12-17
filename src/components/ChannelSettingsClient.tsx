@@ -10,7 +10,6 @@ import {
   ChannelSettingsPayload, ChannelCommission, CalcScheme, PromoStep,
   PromoStepType, ChannelId, CHANNEL_IDS, CHANNEL_META, MenuVariantGroup,
   calculateNetRevenue, DEFAULT_CHANNEL_SETTINGS, DEFAULT_SCHEMES,
-  getProductPriceForChannel,
 } from "@/lib/channel-settings";
 import { ChannelLogo } from "@/components/ChannelLogo";
 
@@ -21,8 +20,6 @@ interface ProductRow {
 
 const fmtIDR = (n: number) =>
   new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n || 0);
-
-const fmtPct = (n: number) => `${n >= 0 ? "+" : ""}${n.toFixed(2)}%`;
 
 const STEP_TYPE_OPTIONS: { value: PromoStepType; label: string; desc: string }[] = [
   { value: "diskon_merchant",  label: "Diskon Merchant",    desc: "Diskon ditanggung merchant, mengurangi penerimaan" },
@@ -154,13 +151,6 @@ export function ChannelSettingsClient({
     setSettings({ ...settings, productPrices: next });
   }
 
-  function getProductPrice(productId: string, channelId: ChannelId): number {
-    const pp = settings.productPrices.find(
-      (p) => p.productId === productId && p.channelId === channelId
-    );
-    return pp?.price ?? 0;
-  }
-
   function getProductFixedComm(productId: string, channelId: ChannelId): number {
     const pp = settings.productPrices.find(
       (p) => p.productId === productId && p.channelId === channelId
@@ -196,8 +186,8 @@ export function ChannelSettingsClient({
   }, [products, searchProduct]);
 
   const TABS = [
-    { id: "channels",  label: "Komisi & Markup",   icon: <Settings2 className="w-4 h-4" /> },
-    { id: "prices",    label: "Harga Per Channel", icon: <Tag className="w-4 h-4" /> },
+    { id: "channels",  label: "Komisi Channel",    icon: <Settings2 className="w-4 h-4" /> },
+    { id: "prices",    label: "Harga & Pot. Tetap", icon: <Tag className="w-4 h-4" /> },
     { id: "variants",  label: "Variasi Menu",      icon: <Layers className="w-4 h-4" /> },
     { id: "schemes",   label: "Skema Perhitungan", icon: <Zap className="w-4 h-4" /> },
     { id: "promo",     label: "Diskon & Promo",    icon: <Sparkles className="w-4 h-4" /> },
@@ -216,7 +206,7 @@ export function ChannelSettingsClient({
             <h1 className="text-2xl font-bold text-slate-900">Pengaturan Penjualan & Channel</h1>
           </div>
           <p className="text-sm text-slate-500 mt-1 ml-8">
-            Harga per platform, komisi, skema perhitungan, program promo, dan simulasi keuntungan.
+            Komisi platform, skema perhitungan, program promo, dan simulasi keuntungan. Harga Dasar & Harga UP diatur di Pusat Harga.
           </p>
         </div>
         <button
@@ -284,18 +274,13 @@ export function ChannelSettingsClient({
                       className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-bold"
                     />
                   </div>
-                  {/* Markup Global % */}
+                  {/* Harga online: Pusat Harga */}
                   <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">Markup Harga (%)</label>
-                    <div className="relative">
-                      <input type="number" min="0" max="200" step="0.1"
-                        value={ch.markupPct}
-                        onChange={(e) => updateChannel(idx, { markupPct: parseFloat(e.target.value) || 0 })}
-                        className="w-full pr-8 pl-3 py-2 border border-slate-300 rounded-lg text-sm font-bold text-right"
-                      />
-                      <Percent className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">Harga Online</label>
+                    <div className="px-3 py-2 border border-dashed border-slate-300 rounded-lg text-xs text-slate-500 bg-slate-50">
+                      Diatur di <Link href="/pusat-harga" className="font-bold text-blue-600 hover:underline">Pusat Harga</Link> (Harga UP)
                     </div>
-                    <span className="text-[10px] text-slate-400">Default jika harga khusus belum ada</span>
+                    <span className="text-[10px] text-slate-400">Markup % lama tidak lagi dipakai</span>
                   </div>
                   {/* Dasar Komisi */}
                   <div>
@@ -339,14 +324,16 @@ export function ChannelSettingsClient({
       )}
 
       {/* ═══════════════════════════════════════════════════════════
-          TAB 2: HARGA PER CHANNEL PER PRODUK
+          TAB 2: HARGA DASAR/UP (read-only) + POTONGAN TETAP PER PORSI
       ═══════════════════════════════════════════════════════════ */}
       {activeTab === "prices" && (
         <div className="space-y-4">
           <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 flex gap-2 text-xs text-blue-700">
             <Info className="w-4 h-4 flex-shrink-0 mt-0.5" />
             <span>
-              <strong>Harga:</strong> kosongkan untuk pakai harga dasar + markup global.{" "}
+              <strong>Harga Dasar & Harga UP</strong> diatur di{" "}
+              <Link href="/pusat-harga" className="font-bold underline">Pusat Harga</Link> — offline pelanggan
+              membayar Harga Dasar (UP didiskon otomatis), di GoFood/GrabFood/ShopeeFood berlaku Harga UP penuh.{" "}
               <strong>Pot. Tetap (Rp):</strong> isi jika produk ini memiliki potongan tetap per porsi (misal Rp 2.000) yang menggantikan komisi % global channel.
             </span>
           </div>
@@ -364,12 +351,14 @@ export function ChannelSettingsClient({
           <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
             {/* Header */}
             <div className="grid text-[11px] font-bold text-slate-500 uppercase tracking-wide bg-slate-50 px-4 py-2.5 border-b border-slate-200"
-              style={{ gridTemplateColumns: "1fr repeat(4, 120px)" }}>
+              style={{ gridTemplateColumns: "1fr repeat(2, 110px) repeat(3, 120px)" }}>
               <div>Produk</div>
-              {CHANNEL_IDS.map((cid) => (
+              <div className="text-center">Harga Dasar</div>
+              <div className="text-center">Harga UP</div>
+              {CHANNEL_IDS.filter((cid) => cid !== "offline").map((cid) => (
                 <div key={cid} className="flex items-center justify-center gap-1.5">
                   <ChannelLogo channelId={cid} size={15} />
-                  <span>{CHANNEL_META[cid].badge}</span>
+                  <span>Pot. {CHANNEL_META[cid].badge}</span>
                 </div>
               ))}
             </div>
@@ -381,46 +370,27 @@ export function ChannelSettingsClient({
             {filteredProducts.map((p) => (
               <div key={p.id}
                 className="grid items-center gap-2 px-4 py-3 border-b border-slate-100 last:border-0 hover:bg-slate-50/50 transition"
-                style={{ gridTemplateColumns: "1fr repeat(4, 120px)" }}>
+                style={{ gridTemplateColumns: "1fr repeat(2, 110px) repeat(3, 120px)" }}>
                 <div>
                   <div className="font-semibold text-slate-900 text-sm truncate">{p.name}</div>
-                  <div className="text-xs text-slate-400 font-mono">{p.sku} · Normal: <span className="font-sans font-semibold text-slate-600">{fmtIDR(p.sellPrice)}</span></div>
+                  <div className="text-xs text-slate-400 font-mono">{p.sku}</div>
                 </div>
-                {CHANNEL_IDS.map((cid) => {
-                  const val = getProductPrice(p.id, cid);
+                <div className="text-center text-sm font-bold text-slate-700">{fmtIDR(p.sellPrice)}</div>
+                <div className="text-center text-sm font-bold text-purple-600">
+                  {(settings.upPrices?.[p.id] ?? 0) > 0 ? fmtIDR(settings.upPrices?.[p.id] ?? 0) : <span className="text-slate-300">—</span>}
+                </div>
+                {CHANNEL_IDS.filter((cid) => cid !== "offline").map((cid) => {
                   const fixedComm = getProductFixedComm(p.id, cid);
-                  const effective = getProductPriceForChannel(p.sellPrice, p.id, cid, settings);
-                  const ch = settings.channels.find((c) => c.channelId === cid);
                   return (
                     <div key={cid} className="text-center space-y-1">
                       <input
                         type="number" min="0"
-                        value={val || ""}
-                        onChange={(e) => updateProductChannelEntry(p.id, cid, { price: parseInt(e.target.value) || 0 })}
-                        placeholder={String(effective)}
-                        title="Harga Jual Khusus (Rp)"
-                        className="w-full px-2 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-bold text-right focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                        value={fixedComm || ""}
+                        onChange={(e) => updateProductChannelEntry(p.id, cid, { fixedCommissionRp: parseInt(e.target.value) || 0 })}
+                        placeholder="Pot. Rp"
+                        title="Potongan Tetap Khusus per Porsi (Rp) — menggantikan komisi % global"
+                        className="w-full px-2 py-1.5 bg-rose-50/50 border border-rose-200 rounded-lg text-xs font-bold text-right text-rose-700 placeholder:text-rose-300 focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
                       />
-                      {cid !== "offline" && (
-                        <input
-                          type="number" min="0"
-                          value={fixedComm || ""}
-                          onChange={(e) => updateProductChannelEntry(p.id, cid, { fixedCommissionRp: parseInt(e.target.value) || 0 })}
-                          placeholder="Pot. Rp"
-                          title="Potongan Tetap Khusus per Porsi (Rp) — menggantikan komisi % global"
-                          className="w-full px-2 py-1 bg-rose-50/50 border border-rose-200 rounded-lg text-[11px] font-semibold text-right text-rose-700 placeholder:text-rose-300 focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
-                        />
-                      )}
-                      {ch && ch.markupPct > 0 && !val && (
-                        <div className="text-[10px] text-slate-400">
-                          +{ch.markupPct}% → {fmtIDR(effective)}
-                        </div>
-                      )}
-                      {val > 0 && (
-                        <div className={`text-[10px] font-semibold ${val < p.sellPrice ? "text-rose-500" : "text-emerald-600"}`}>
-                          {fmtPct(((val - p.sellPrice) / p.sellPrice) * 100)} dari normal
-                        </div>
-                      )}
                       {fixedComm > 0 && (
                         <div className="text-[10px] font-bold text-rose-600">
                           Pot. tetap {fmtIDR(fixedComm)}/porsi
@@ -547,7 +517,7 @@ export function ChannelSettingsClient({
               <Tag className="w-5 h-5 text-rose-500" />
               <div>
                 <h2 className="font-bold text-slate-900">Harga Coret Per Produk</h2>
-                <p className="text-xs text-slate-500">Harga promo yang ditampilkan di kasir (semua channel).</p>
+                <p className="text-xs text-slate-500">Harga promo yang ditampilkan di kasir (semua channel). Harga coret menang atas Harga UP — menu yang punya keduanya UP-nya tidak jalan.</p>
               </div>
               <span className="ml-auto text-xs font-semibold bg-rose-50 text-rose-700 px-3 py-1 rounded-full border border-rose-200">
                 {Object.keys(settings.strikePromos).length} aktif
@@ -568,7 +538,12 @@ export function ChannelSettingsClient({
                   <div key={p.id} className="p-3.5 flex items-center justify-between gap-3 hover:bg-slate-50/70 transition">
                     <div className="min-w-0">
                       <div className="font-bold text-slate-900 text-sm truncate">{p.name}</div>
-                      <div className="text-xs text-slate-400 font-mono">{p.sku} · Normal: <span className="font-sans font-semibold text-slate-700">{fmtIDR(p.sellPrice)}</span></div>
+                      <div className="text-xs text-slate-400 font-mono">{p.sku} · Dasar: <span className="font-sans font-semibold text-slate-700">{fmtIDR(p.sellPrice)}</span></div>
+                      {hasPromo && (settings.upPrices?.[p.id] ?? 0) > 0 && (
+                        <div className="text-[11px] font-bold text-rose-600 mt-0.5">
+                          ⚠ Menu ini punya Harga UP {fmtIDR(settings.upPrices?.[p.id] ?? 0)} — harga coret mematikan UP di semua channel. Kosongkan harga coret bila UP yang mau dipakai.
+                        </div>
+                      )}
                     </div>
                     <div className="flex items-center gap-2 flex-shrink-0">
                       <span className="text-xs text-slate-500">Harga Promo:</span>

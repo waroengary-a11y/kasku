@@ -45,9 +45,10 @@ export async function POST(req: Request) {
     if (!sku || !name) return NextResponse.json({ error: "SKU dan nama produk wajib diisi." }, { status: 400 });
     const purchased = isPurchased !== false;
     const sold = isSold !== false;
-    if (!purchased && !sold) {
-      return NextResponse.json({ error: "Pilih minimal satu: Saya membeli atau Saya menjual item ini." }, { status: 400 });
-    }
+    // Keduanya mati = resep dasar (mis. AYAM GEPREK POLOS): tidak dibeli,
+    // tidak dijual, hanya jadi bahan sub-resep. Stoknya tidak dilacak —
+    // yang terpotong bahan bakunya lewat resep menu yang memakainya.
+    const isBaseRecipe = !purchased && !sold;
 
     const product = await prisma.product.create({
       data: {
@@ -64,7 +65,7 @@ export async function POST(req: Request) {
         purchaseAccountId: purchased ? purchaseAccountId || null : null,
         salesAccountId: sold ? salesAccountId || null : null,
         categoryId: categoryId || null,
-        trackInventory: trackInventory !== false,
+        trackInventory: isBaseRecipe ? false : trackInventory !== false,
       },
     });
 

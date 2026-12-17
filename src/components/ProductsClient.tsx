@@ -4,7 +4,6 @@ import { useEffect, useMemo, useState } from "react";
 import { Plus, Pencil, Search, Trash2, Tag, UtensilsCrossed, Image as ImageIcon } from "lucide-react";
 import { CurrencyInput } from "@/components/CurrencyInput";
 import type { ProductUnitConversion, RecipeIngredient } from "@/lib/channel-settings";
-import { estimateProductCost, resolveStockUnitCost } from "@/lib/recipe-expansion";
 
 interface Category {
   id: string;
@@ -54,16 +53,14 @@ export function ProductsClient({
   accounts = [],
   initialUnitConversions = {},
   initialRecipes = {},
-  stockAvgCosts = {},
-  latestPurchaseCosts = {},
+  initialUpPrices = {},
 }: {
   initialProducts: ProductItem[];
   initialCategories: Category[];
   accounts?: AccountOpt[];
   initialUnitConversions?: Record<string, ProductUnitConversion>;
   initialRecipes?: Record<string, RecipeIngredient[]>;
-  stockAvgCosts?: Record<string, number>;
-  latestPurchaseCosts?: Record<string, number>;
+  initialUpPrices?: Record<string, number>;
 }) {
   const [products, setProducts] = useState<ProductItem[]>(initialProducts);
   const [categories, setCategories] = useState<Category[]>(initialCategories);
@@ -71,6 +68,9 @@ export function ProductsClient({
   const [recipes, setRecipes] = useState<Record<string, RecipeIngredient[]>>(initialRecipes);
   const [search, setSearch] = useState("");
   const [filterCat, setFilterCat] = useState("all");
+  // Kelompok produk: menu dijual / bahan baku dibeli / resep dasar
+  // (tidak dibeli, tidak dijual — hanya jadi bahan sub-resep).
+  const [filterGroup, setFilterGroup] = useState<"all" | "sold" | "purchased" | "base">("all");
   const [showModal, setShowModal] = useState(false);
   const [showCatModal, setShowCatModal] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
@@ -129,12 +129,14 @@ export function ProductsClient({
     setAddingUnit(false);
     setBuyPrice("0");
     setSellPrice("0");
-    setIsPurchased(true);
-    setIsSold(true);
+    // Ikuti tab yang sedang dibuka supaya saklar Beli/Jual tidak perlu
+    // diutak-atik tiap input produk baru.
+    setIsPurchased(filterGroup === "purchased" || filterGroup === "all");
+    setIsSold(filterGroup === "sold" || filterGroup === "all");
     setPurchaseAccountId("");
     setSalesAccountId("");
     setCategoryId("");
-    setTrackInventory(true);
+    setTrackInventory(filterGroup !== "base");
     setPurchaseUnit("");
     setConversionFactor("");
     setImageKey(null);
@@ -170,10 +172,8 @@ export function ProductsClient({
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
     setError("");
-    if (!isPurchased && !isSold) {
-      setError("Pilih minimal satu: Saya membeli item ini atau Saya menjual item ini.");
-      return;
-    }
+    // Keduanya mati boleh: itu resep dasar (tidak dibeli, tidak dijual,
+    // hanya jadi bahan sub-resep, mis. AYAM GEPREK POLOS).
     const payload = {
       sku,
       barcode: barcode || null,
@@ -224,7 +224,7 @@ export function ProductsClient({
         nextConversions[savedId] = {
           purchaseUnit: pUnit,
           conversionFactor: factor,
-          stockUnit: unitConversions[savedId]?.stockUnit || unit.trim() || undefined,
+          stockUnit: unit.trim() || unitConversions[savedId]?.stockUnit || undefined,
         };
       } else {
         delete nextConversions[savedId];
@@ -254,24 +254,45 @@ export function ProductsClient({
     setImageFile(null);
   }
 
-  // Biaya daun per satuan STOK — prioritas sama seperti halaman Resep:
-  // avgCost stok > harga pembelian terakhir > buyPrice master
-  // (terkonversi bila ada konversi satuan).
-  function leafUnitCost(ingId: string): number {
-    const ing = products.find((p) => p.id === ingId);
-    return resolveStockUnitCost({
-      avgCost: stockAvgCosts[ingId],
-      latestPurchaseCost: latestPurchaseCosts[ingId],
-      buyPrice: ing?.buyPrice,
-      conversionFactor: unitConversions[ingId]?.conversionFactor,
-    });
+  // Resep bertingkat: produk yang punya resep sendiri boleh jadi bahan
+  // (sub-resep, mis. AYAM GEPREK di dalam paket). HPP-nya dihitung dari
+  // resepnya; kemasan khas tiap paket tetap bahan terpisah di paket itu.
+  function hasRecipe(id: string): boolean {
+    return (recipes[id]?.length ?? 0) > 0;
   }
 
-  // Biaya 1 unit komponen: menu/paket beresep dihitung rekursif dari
-  // total HPP resepnya (paket bertingkat), daun memakai leafUnitCost.
-  function getIngredientUnitCost(ingId: string): number {
-    if (!products.some((p) => p.id === ingId)) return 0;
-    return estimateProductCost(ingId, recipes, leafUnitCost);
+  // Cegah lingkaran: resep kandidat tidak boleh memuat menu ini,
+  // langsung maupun tidak langsung.
+  function recipeContains(rootId: string, targetId: string, seen: Set<string> = new Set()): boolean {
+    if (seen.has(rootId)) return false;
+    seen.add(rootId);
+    for (const r of recipes[rootId] ?? []) {
+      if (r.ingredientProductId === targetId) return true;
+      if (recipeContains(r.ingredientProductId, targetId, seen)) return true;
+    }
+    return false;
+  }
+
+  function getRecipeHpp(menuId: string, seen: Set<string>): number {
+    if (seen.has(menuId)) return 0;
+    const recipe = recipes[menuId];
+    if (!recipe || recipe.length === 0) return 0;
+    const nextSeen = new Set(seen).add(menuId);
+    return recipe.reduce(
+      (s, r) => s + getIngredientUnitCost(r.ingredientProductId, nextSeen) * (Number(r.qtyPerPortion) || 0),
+      0
+    );
+  }
+
+  function getIngredientUnitCost(ingId: string, seen: Set<string> = new Set()): number {
+    if (hasRecipe(ingId)) return getRecipeHpp(ingId, seen);
+    const ing = products.find((p) => p.id === ingId);
+    if (!ing) return 0;
+    const conv = unitConversions[ingId];
+    if (conv && conv.conversionFactor > 0) {
+      return ing.buyPrice / conv.conversionFactor;
+    }
+    return ing.buyPrice;
   }
 
   function openRecipeModal(p: ProductItem) {
@@ -330,7 +351,25 @@ export function ProductsClient({
     }
   }
 
+  const groupCounts = {
+    all: products.length,
+    sold: products.filter((p) => p.isSold).length,
+    purchased: products.filter((p) => p.isPurchased).length,
+    base: products.filter((p) => !p.isSold && !p.isPurchased).length,
+  };
+  const groupTabs: { key: typeof filterGroup; label: string }[] = [
+    { key: "all", label: "Semua" },
+    { key: "sold", label: "Menu Dijual" },
+    { key: "purchased", label: "Bahan Baku" },
+    { key: "base", label: "Resep Dasar" },
+  ];
+
   const filtered = products.filter((p) => {
+    const matchGroup =
+      filterGroup === "all" ||
+      (filterGroup === "sold" && p.isSold) ||
+      (filterGroup === "purchased" && p.isPurchased) ||
+      (filterGroup === "base" && !p.isSold && !p.isPurchased);
     const matchCat = filterCat === "all" || p.categoryId === filterCat;
     const q = search.trim().toLowerCase();
     const matchSearch =
@@ -338,7 +377,7 @@ export function ProductsClient({
       p.name.toLowerCase().includes(q) ||
       p.sku.toLowerCase().includes(q) ||
       (p.barcode && p.barcode.toLowerCase().includes(q));
-    return matchCat && matchSearch;
+    return matchGroup && matchCat && matchSearch;
   });
 
   return (
@@ -367,6 +406,24 @@ export function ProductsClient({
           </button>
         </div>
 
+        {/* Group Tabs: Menu Dijual / Bahan Baku / Resep Dasar */}
+        <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
+          {groupTabs.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => setFilterGroup(t.key)}
+              className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap transition ${
+                filterGroup === t.key
+                  ? "bg-slate-900 text-white shadow-xs"
+                  : "bg-white text-slate-600 border border-slate-200"
+              }`}
+            >
+              {t.label} ({groupCounts[t.key]})
+            </button>
+          ))}
+        </div>
+
         {/* Category Pills */}
         <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
           <button
@@ -378,7 +435,7 @@ export function ProductsClient({
                 : "bg-white text-slate-600 border border-slate-200"
             }`}
           >
-            Semua ({products.length})
+            Semua Kategori
           </button>
           {categories.map((c) => (
             <button
@@ -405,13 +462,20 @@ export function ProductsClient({
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="text-sm font-bold text-slate-900 truncate">{p.name}</div>
+                  <div className="text-sm font-bold text-slate-900 truncate">
+                    {p.name}
+                    {!p.isSold && !p.isPurchased && (
+                      <span className="ml-1.5 align-middle text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">
+                        Resep Dasar
+                      </span>
+                    )}
+                  </div>
                   <div className="text-xs text-slate-400 font-mono mt-0.5">
                     {p.sku} · {p.category?.name || "Tanpa Kategori"} · {p.unit}
                   </div>
                 </div>
                 <div className="flex items-center gap-1 flex-shrink-0">
-                  {p.isSold && (
+                  {(p.isSold || !p.isPurchased) && (
                     <button
                       type="button"
                       onClick={() => openRecipeModal(p)}
@@ -453,10 +517,15 @@ export function ProductsClient({
                   </span>
                 </div>
                 <div className="text-right">
-                  <span className="text-slate-400 block text-[10px]">Harga Jual</span>
+                  <span className="text-slate-400 block text-[10px]">Harga Dasar</span>
                   <span className="font-bold text-blue-600">
                     {p.isSold ? money(p.sellPrice) : "—"}
                   </span>
+                  {p.isSold && (initialUpPrices[p.id] ?? 0) > 0 && (
+                    <span className="block text-[10px] font-semibold text-purple-600">
+                      UP {money(initialUpPrices[p.id])}
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
@@ -506,28 +575,58 @@ export function ProductsClient({
         </div>
       </div>
 
-      {/* Stats */}
+      {/* Stats = kelompok produk, klik untuk menyaring daftar */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white p-5 rounded-xl border border-slate-200">
-          <div className="text-xs font-medium text-slate-500 uppercase">Total Produk</div>
-          <div className="mt-1 text-xl font-bold text-slate-900">{products.length}</div>
-        </div>
-        <div className="bg-white p-5 rounded-xl border border-slate-200">
-          <div className="text-xs font-medium text-slate-500 uppercase">Barang (Lacak Stok)</div>
-          <div className="mt-1 text-xl font-bold text-blue-600">
-            {products.filter((p) => p.trackInventory).length}
-          </div>
-        </div>
-        <div className="bg-white p-5 rounded-xl border border-slate-200">
-          <div className="text-xs font-medium text-slate-500 uppercase">Jasa / Non-Stok</div>
-          <div className="mt-1 text-xl font-bold text-emerald-600">
-            {products.filter((p) => !p.trackInventory).length}
-          </div>
-        </div>
+        <button
+          type="button"
+          onClick={() => setFilterGroup(filterGroup === "sold" ? "all" : "sold")}
+          className={`bg-white p-5 rounded-xl border text-left transition ${
+            filterGroup === "sold" ? "border-emerald-500 ring-2 ring-emerald-200" : "border-slate-200 hover:border-emerald-300"
+          }`}
+        >
+          <div className="text-xs font-medium text-slate-500 uppercase">Menu Dijual</div>
+          <div className="mt-1 text-xl font-bold text-emerald-600">{groupCounts.sold}</div>
+        </button>
+        <button
+          type="button"
+          onClick={() => setFilterGroup(filterGroup === "purchased" ? "all" : "purchased")}
+          className={`bg-white p-5 rounded-xl border text-left transition ${
+            filterGroup === "purchased" ? "border-blue-500 ring-2 ring-blue-200" : "border-slate-200 hover:border-blue-300"
+          }`}
+        >
+          <div className="text-xs font-medium text-slate-500 uppercase">Bahan Baku (Dibeli)</div>
+          <div className="mt-1 text-xl font-bold text-blue-600">{groupCounts.purchased}</div>
+        </button>
+        <button
+          type="button"
+          onClick={() => setFilterGroup(filterGroup === "base" ? "all" : "base")}
+          className={`bg-white p-5 rounded-xl border text-left transition ${
+            filterGroup === "base" ? "border-amber-500 ring-2 ring-amber-200" : "border-slate-200 hover:border-amber-300"
+          }`}
+        >
+          <div className="text-xs font-medium text-slate-500 uppercase">Resep Dasar</div>
+          <div className="mt-1 text-xl font-bold text-amber-600">{groupCounts.base}</div>
+        </button>
       </div>
 
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-3">
+        <div className="flex items-center gap-1.5">
+          {groupTabs.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => setFilterGroup(t.key)}
+              className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap transition ${
+                filterGroup === t.key
+                  ? "bg-slate-900 text-white shadow-xs"
+                  : "bg-white text-slate-600 border border-slate-200 hover:border-slate-400"
+              }`}
+            >
+              {t.label} ({groupCounts[t.key]})
+            </button>
+          ))}
+        </div>
         <input
           type="text"
           value={search}
@@ -560,7 +659,7 @@ export function ProductsClient({
               <th className="px-4 py-3">Kategori</th>
               <th className="px-4 py-3">Satuan</th>
               <th className="px-4 py-3 text-right">Harga Beli</th>
-              <th className="px-4 py-3 text-right">Harga Jual</th>
+              <th className="px-4 py-3 text-right">Harga Dasar</th>
               <th className="px-4 py-3 text-right">Aksi</th>
             </tr>
           </thead>
@@ -585,6 +684,11 @@ export function ProductsClient({
                       Jual
                     </span>
                   )}
+                  {!p.isSold && !p.isPurchased && (
+                    <span className="ml-1 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">
+                      Resep Dasar
+                    </span>
+                  )}
                 </td>
                 <td className="px-4 py-3 text-slate-600">{TYPE_LABELS[p.type] || p.type}</td>
                 <td className="px-4 py-3 text-slate-600">{p.category?.name || "—"}</td>
@@ -593,7 +697,7 @@ export function ProductsClient({
                   {unitConversions[p.id] && (
                     <div className="text-[10px] text-purple-600 font-semibold">
                       1 {unitConversions[p.id].purchaseUnit} = {unitConversions[p.id].conversionFactor}{" "}
-                      {unitConversions[p.id].stockUnit?.trim() || p.unit}
+                      {p.unit || unitConversions[p.id].stockUnit?.trim()}
                     </div>
                   )}
                 </td>
@@ -602,9 +706,14 @@ export function ProductsClient({
                 </td>
                 <td className="px-4 py-3 text-right font-semibold text-slate-900">
                   {p.isSold ? money(p.sellPrice) : "—"}
+                  {p.isSold && (initialUpPrices[p.id] ?? 0) > 0 && (
+                    <div className="text-[10px] font-semibold text-purple-600">
+                      UP {money(initialUpPrices[p.id])}
+                    </div>
+                  )}
                 </td>
                 <td className="px-4 py-3 text-right space-x-1 whitespace-nowrap">
-                  {p.isSold && (
+                  {(p.isSold || !p.isPurchased) && (
                     <button
                       type="button"
                       onClick={() => openRecipeModal(p)}
@@ -915,7 +1024,7 @@ export function ProductsClient({
                   {isSold && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
-                        <label className="block text-xs font-medium text-slate-700 mb-1">Harga Jual</label>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">Harga Dasar (Offline)</label>
                         <CurrencyInput
                           value={sellPrice}
                           onValueChange={setSellPrice}
@@ -977,7 +1086,12 @@ export function ProductsClient({
 
       {/* Modal Resep Menu (BOM) */}
       {recipeModalProduct && (() => {
-        const ingredientOptions = products.filter((x) => x.id !== recipeModalProduct.id && (x.isPurchased || x.trackInventory || (recipes[x.id]?.length ?? 0) > 0));
+        const ingredientOptions = products.filter(
+          (x) =>
+            x.id !== recipeModalProduct.id &&
+            (x.isPurchased || x.trackInventory || hasRecipe(x.id)) &&
+            !recipeContains(x.id, recipeModalProduct.id)
+        );
         const totalModal = recipeDraft.reduce((s, r) => s + getIngredientUnitCost(r.ingredientProductId) * (Number(r.qtyPerPortion) || 0), 0);
         const margin = recipeModalProduct.sellPrice - totalModal;
 
@@ -991,7 +1105,9 @@ export function ProductsClient({
                     Resep Menu (BOM) — {recipeModalProduct.name}
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Setiap 1 porsi menu ini terjual di Kasir POS, stok bahan baku di bawah ini otomatis terpotong. Komponen boleh berupa menu/paket lain — akan diurai bertingkat sampai bahan baku.
+                    {recipeModalProduct.isSold
+                      ? "Setiap 1 porsi menu ini terjual di Kasir POS, stok bahan baku di bawah ini otomatis terpotong."
+                      : "Resep dasar: dipakai sebagai bahan di menu/paket lain. Kemasan ditambahkan di menu yang menjualnya."}
                   </p>
                 </div>
               </div>
@@ -1015,7 +1131,7 @@ export function ProductsClient({
                         <option value="">-- Pilih Bahan Baku --</option>
                         {ingredientOptions.map((opt) => (
                           <option key={opt.id} value={opt.id}>
-                            {opt.name} ({opt.unit})
+                            {opt.name} ({hasRecipe(opt.id) ? "Resep" : opt.unit})
                           </option>
                         ))}
                       </select>
@@ -1035,7 +1151,7 @@ export function ProductsClient({
                           className="w-20 px-2 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-bold text-right"
                         />
                         <span className="text-xs text-slate-500 w-14 truncate">
-                          {ing?.unit || "unit"}
+                          {hasRecipe(row.ingredientProductId) ? "Porsi" : ing?.unit || "unit"}
                         </span>
                       </div>
 
@@ -1082,16 +1198,24 @@ export function ProductsClient({
                   <span>Estimasi HPP Modal / Porsi</span>
                   <span className="font-bold text-white">{money(Math.round(totalModal))}</span>
                 </div>
-                <div className="flex justify-between text-slate-300">
-                  <span>Harga Jual Normal</span>
-                  <span className="font-bold text-white">{money(recipeModalProduct.sellPrice)}</span>
-                </div>
-                <div className="flex justify-between pt-1.5 border-t border-slate-700 font-bold text-sm">
-                  <span>Estimasi Laba Kotor</span>
-                  <span className={margin >= 0 ? "text-emerald-400" : "text-rose-400"}>
-                    {money(Math.round(margin))}
-                  </span>
-                </div>
+                {recipeModalProduct.isSold ? (
+                  <>
+                    <div className="flex justify-between text-slate-300">
+                      <span>Harga Dasar (Offline)</span>
+                      <span className="font-bold text-white">{money(recipeModalProduct.sellPrice)}</span>
+                    </div>
+                    <div className="flex justify-between pt-1.5 border-t border-slate-700 font-bold text-sm">
+                      <span>Estimasi Laba Kotor</span>
+                      <span className={margin >= 0 ? "text-emerald-400" : "text-rose-400"}>
+                        {money(Math.round(margin))}
+                      </span>
+                    </div>
+                  </>
+                ) : (
+                  <div className="pt-1.5 border-t border-slate-700 text-slate-400">
+                    Resep dasar — tidak dijual, dipakai sebagai bahan di menu/paket lain.
+                  </div>
+                )}
               </div>
 
               <div className="flex justify-end gap-2 pt-2">

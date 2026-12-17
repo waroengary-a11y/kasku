@@ -94,6 +94,7 @@ export async function POST(req: Request) {
       ...body,
       unitConversions: body.unitConversions ?? existing.unitConversions ?? {},
       recipes: body.recipes ?? existing.recipes ?? {},
+      upPrices: body.upPrices ?? existing.upPrices ?? {},
       minStocks: body.minStocks ?? existing.minStocks ?? {},
       paymentAccountMappings: body.paymentAccountMappings ?? existing.paymentAccountMappings ?? {},
     };

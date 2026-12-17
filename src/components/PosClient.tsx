@@ -23,7 +23,7 @@ import {
 
 import {
   ChannelSettingsPayload, DEFAULT_CHANNEL_SETTINGS, ChannelId,
-  CHANNEL_META, CHANNEL_IDS, getProductPriceForChannel,
+  CHANNEL_META, CHANNEL_IDS, resolveChannelPrice,
   getProductFixedCommission, calculateCartNetRevenue, DEFAULT_SCHEMES,
   getProductVariantGroups,
 } from "@/lib/channel-settings";
@@ -548,17 +548,10 @@ export function PosClient({
   );
   const activeChannelMeta = CHANNEL_META[channel];
 
-  // Fungsi kalkulasi harga produk berdasarkan channel & diskon coret
-  const getProductPriceInfoForChannel = (p: ProductItem, targetChannel: ChannelId) => {
-    const channelPrice = getProductPriceForChannel(p.sellPrice, p.id, targetChannel, channelSettings);
-    const strikePrice = channelSettings.strikePromos[p.id];
-    const hasPromoStrike = typeof strikePrice === "number" && strikePrice > 0;
-    return {
-      price: hasPromoStrike ? strikePrice : channelPrice,
-      originalPrice: channelPrice,
-      hasPromoStrike,
-    };
-  };
+  // Harga per channel termasuk Harga UP (Pusat Harga): offline harga
+  // pasang UP + diskon otomatis ke Harga Dasar; online UP penuh.
+  const getProductPriceInfoForChannel = (p: ProductItem, targetChannel: ChannelId) =>
+    resolveChannelPrice(p.sellPrice, p.id, targetChannel, channelSettings);
 
   const getProductPriceInfo = (p: ProductItem) => getProductPriceInfoForChannel(p, channel);
 
@@ -586,7 +579,7 @@ export function PosClient({
       setVariantError("");
       return;
     }
-    const channelPrice = getProductPrice(p);
+    const priceInfo = getProductPriceInfo(p);
     setCart((prev) => {
       const existing = prev.find((it) => it.cartKey === p.id);
       if (existing) {
@@ -594,7 +587,9 @@ export function PosClient({
           it.cartKey === p.id ? { ...it, qty: it.qty + 1 } : it
         );
       }
-      return [...prev, { cartKey: p.id, product: p, qty: 1, discountRp: 0, customPrice: channelPrice }];
+      // Diskon otomatis Harga UP (offline) langsung terisi; kasir tetap
+      // bisa mengubahnya manual seperti diskon item biasa.
+      return [...prev, { cartKey: p.id, product: p, qty: 1, discountRp: priceInfo.autoDiscountRp, customPrice: priceInfo.price }];
     });
   }
 
@@ -617,6 +612,7 @@ export function PosClient({
     const sortedIds = chosenOptions.map((o) => o.id).sort().join(",");
     const cartKey = sortedIds ? `${p.id}__${sortedIds}` : p.id;
     const unitPrice = getProductPrice(p) + extraPrice;
+    const autoDiscountRp = getProductPriceInfo(p).autoDiscountRp;
 
     setCart((prev) => {
       const existing = prev.find((it) => it.cartKey === cartKey);
@@ -631,7 +627,7 @@ export function PosClient({
           cartKey,
           product: p,
           qty: 1,
-          discountRp: 0,
+          discountRp: autoDiscountRp,
           customPrice: unitPrice,
           variantsLabel: variantsLabel || undefined,
           variantsExtraPrice: extraPrice,
@@ -642,13 +638,18 @@ export function PosClient({
     setVariantSelections({});
   }
 
-  // Jika channel diganti, sesuaikan harga item di keranjang (tetap pertahankan promo coret jika ada)
+  // Jika channel diganti, sesuaikan harga + diskon otomatis Harga UP
+  // item di keranjang mengikuti channel tujuan.
   function handleChannelChange(newChannel: ChannelId) {
     setChannel(newChannel);
     setCart((prev) =>
       prev.map((it) => {
-        const newPrice = getProductPriceInfoForChannel(it.product, newChannel).price + (it.variantsExtraPrice ?? 0);
-        return { ...it, customPrice: newPrice };
+        const info = getProductPriceInfoForChannel(it.product, newChannel);
+        return {
+          ...it,
+          customPrice: info.price + (it.variantsExtraPrice ?? 0),
+          discountRp: info.autoDiscountRp,
+        };
       })
     );
   }
@@ -1277,11 +1278,10 @@ export function PosClient({
         {/* Kolom Kiri: Katalog Menu / Produk */}
         <div className="flex-1 p-3 sm:p-4 lg:p-6 overflow-y-auto space-y-4">
           {/* Channel Info Banner jika channel ojol */}
-          {activeChannelCfg && (activeChannelCfg.commissionPct > 0 || activeChannelCfg.markupPct > 0) && (
+          {activeChannelCfg && activeChannelCfg.commissionPct > 0 && (
             <div className="bg-blue-50 border border-blue-200 text-blue-800 text-xs px-4 py-2.5 rounded-2xl flex items-center justify-between">
               <span className="font-semibold">
                 Mode: <strong>{CHANNEL_META[channel].name}</strong>
-                {activeChannelCfg.markupPct > 0 && ` · Markup +${activeChannelCfg.markupPct}%`}
                 {activeChannelCfg.commissionPct > 0 && ` · Komisi ${activeChannelCfg.commissionPct}%`}
                 {activeChannelCfg.fixedFeePerOrder > 0 && ` + Rp ${activeChannelCfg.fixedFeePerOrder.toLocaleString("id-ID")}/order`}
               </span>
@@ -1376,6 +1376,11 @@ export function PosClient({
                       <span className="block truncate text-[10px] font-semibold text-slate-400">{p.categoryName}</span>
                       <h3 className="mt-0.5 line-clamp-2 text-sm font-bold leading-tight text-slate-900">{p.name}</h3>
                       <span className="mt-1 block text-sm font-extrabold text-blue-600">{fmtIDR(priceInfo.price)}</span>
+                      {priceInfo.autoDiscountRp > 0 && (
+                        <span className="block text-[10px] font-semibold text-emerald-600">
+                          Bayar {fmtIDR(priceInfo.payPrice)} · diskon otomatis
+                        </span>
+                      )}
                     </div>
                     <button
                       type="button"
@@ -1403,9 +1408,9 @@ export function PosClient({
                         <span className="text-[10px] text-slate-400 line-through block">
                           {fmtIDR(priceInfo.originalPrice)}
                         </span>
-                      ) : activeChannelCfg.markupPct > 0 ? (
-                        <span className="text-[10px] text-slate-400 line-through block">
-                          {fmtIDR(p.sellPrice)}
+                      ) : priceInfo.autoDiscountRp > 0 ? (
+                        <span className="text-[10px] font-semibold text-emerald-600 block">
+                          Bayar {fmtIDR(priceInfo.payPrice)} · diskon otomatis
                         </span>
                       ) : null}
                     </div>

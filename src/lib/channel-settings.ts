@@ -115,6 +115,7 @@ export interface ChannelSettingsPayload {
   productPrices: ProductChannelPrice[];  // Harga khusus per produk per channel
   promoPrograms: PromoProgram[];
   strikePromos: Record<string, number>;  // productId -> harga coret global (backward compat)
+  upPrices?: Record<string, number>;     // productId -> Harga UP manual (Pusat Harga): harga pasang offline yang didiskon otomatis ke Harga Dasar, harga penuh di GoFood/GrabFood/ShopeeFood
   variantGroups?: MenuVariantGroup[];    // Grup variasi & tambahan menu
   productVariants?: Record<string, string[]>; // productId -> list of MenuVariantGroup.id
   unitConversions?: Record<string, ProductUnitConversion>; // productId -> konversi satuan beli
@@ -168,6 +169,7 @@ export const DEFAULT_CHANNEL_SETTINGS: ChannelSettingsPayload = {
   productPrices: [],
   promoPrograms: [],
   strikePromos: {},
+  upPrices: {},
   variantGroups: [],
   productVariants: {},
   unitConversions: {},
@@ -279,6 +281,56 @@ export function getProductPriceForChannel(
     return Math.round(basePrice * (1 + ch.markupPct / 100));
   }
   return basePrice;
+}
+
+/**
+ * Harga UP (Pusat Harga) — ditentukan manual per produk oleh owner.
+ * Harga Dasar = sellPrice produk (harga bayar offline + patokan HPP).
+ * - Offline: harga pasang = UP, diskon otomatis UP - Harga Dasar,
+ *   pelanggan tetap membayar Harga Dasar.
+ * - GoFood/GrabFood/ShopeeFood: harga = UP penuh, tanpa diskon otomatis.
+ * Promo coret lama (strikePromos) bila aktif tetap menang seperti semula.
+ */
+export interface ResolvedChannelPrice {
+  price: number;          // Harga pasang per item (masuk keranjang sebagai harga satuan)
+  payPrice: number;       // Harga yang benar-benar dibayar per item setelah diskon otomatis
+  autoDiscountRp: number; // Diskon otomatis per item (offline saja)
+  upPrice: number;        // Harga UP tersimpan (0 = tidak ada)
+  originalPrice: number;  // Harga channel sebelum promo coret (tampilan coret lama)
+  hasPromoStrike: boolean;
+}
+
+export function resolveChannelPrice(
+  basePrice: number,
+  productId: string,
+  channelId: ChannelId,
+  settings: ChannelSettingsPayload
+): ResolvedChannelPrice {
+  // Sejak Pusat Harga, satu-satunya penentu harga adalah Harga Dasar
+  // (sellPrice) dan Harga UP. Harga khusus per channel (productPrices)
+  // dan markup % lama tidak lagi dipakai untuk harga — productPrices
+  // hanya menyisakan potongan tetap per porsi (fixedCommissionRp).
+  const channelPrice = basePrice;
+  const strikePrice = settings.strikePromos?.[productId];
+  const hasPromoStrike = typeof strikePrice === "number" && strikePrice > 0;
+  const upPrice = settings.upPrices?.[productId] ?? 0;
+  if (hasPromoStrike) {
+    return { price: strikePrice, payPrice: strikePrice, autoDiscountRp: 0, upPrice, originalPrice: channelPrice, hasPromoStrike };
+  }
+  if (upPrice > 0 && channelId !== "offline") {
+    return { price: upPrice, payPrice: upPrice, autoDiscountRp: 0, upPrice, originalPrice: channelPrice, hasPromoStrike };
+  }
+  if (upPrice > channelPrice) {
+    return {
+      price: upPrice,
+      payPrice: channelPrice,
+      autoDiscountRp: upPrice - channelPrice,
+      upPrice,
+      originalPrice: channelPrice,
+      hasPromoStrike,
+    };
+  }
+  return { price: channelPrice, payPrice: channelPrice, autoDiscountRp: 0, upPrice, originalPrice: channelPrice, hasPromoStrike };
 }
 
 /** Ambil potongan tetap khusus per porsi untuk produk di channel tertentu (0 = ikut aturan % global) */

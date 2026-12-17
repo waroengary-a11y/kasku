@@ -4,7 +4,6 @@ import { useState } from "react";
 import { AlertTriangle, ArrowRightLeft, ClipboardCheck, Search, Warehouse as WarehouseIcon } from "lucide-react";
 import { CurrencyInput } from "@/components/CurrencyInput";
 import type { ProductUnitConversion } from "@/lib/channel-settings";
-import { resolveStockUnitCost } from "@/lib/recipe-expansion";
 
 interface WarehouseItem {
   id: string;
@@ -87,31 +86,11 @@ export function InventoryClient({
   const [showTransfer, setShowTransfer] = useState(false);
   const [showWarehouse, setShowWarehouse] = useState(false);
 
-  // Biaya default kolom "HPP / Unit" opname — prioritas generik untuk
-  // produk apa pun: avgCost baris stok gudang+produk terpilih (dari
-  // server sudah termasuk fallback pembelian terakhir) > buyPrice
-  // master terkonversi. Dulu hanya buyPrice/faktor, jadi 0/salah bila
-  // buyPrice master kosong padahal riwayat pembelian ada.
-  const defaultAdjCost = (productId: string, warehouseId: string) => {
-    const p = products.find((x) => x.id === productId);
-    if (!p) return 0;
-    const row = stocks.find((s) => s.warehouseId === warehouseId && s.productId === productId);
-    return Math.round(
-      resolveStockUnitCost({
-        avgCost: row?.avgCost,
-        buyPrice: p.buyPrice,
-        conversionFactor: unitConversions[productId]?.conversionFactor,
-      }),
-    );
-  };
-
   // Adjust form
   const [adjWarehouseId, setAdjWarehouseId] = useState(initialWarehouses[0]?.id || "");
   const [adjProductId, setAdjProductId] = useState(products[0]?.id || "");
   const [adjNewQty, setAdjNewQty] = useState("0");
-  const [adjCost, setAdjCost] = useState(() =>
-    String(defaultAdjCost(products[0]?.id || "", initialWarehouses[0]?.id || "")),
-  );
+  const [adjCost, setAdjCost] = useState(String(products[0]?.buyPrice || 0));
   const [adjDate, setAdjDate] = useState(initialDate);
   const [adjMemo, setAdjMemo] = useState("");
 
@@ -209,7 +188,7 @@ export function InventoryClient({
   }
 
   function getStockUnit(productId: string, fallback: string) {
-    return unitConversions[productId]?.stockUnit?.trim() || fallback;
+    return fallback || unitConversions[productId]?.stockUnit?.trim();
   }
 
   function isLowStock(s: StockRow) {
@@ -850,10 +829,7 @@ export function InventoryClient({
                 <label className="block text-xs font-medium text-slate-700 mb-1">Gudang</label>
                 <select
                   value={adjWarehouseId}
-                  onChange={(e) => {
-                    setAdjWarehouseId(e.target.value);
-                    setAdjCost(String(defaultAdjCost(adjProductId, e.target.value)));
-                  }}
+                  onChange={(e) => setAdjWarehouseId(e.target.value)}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
                 >
                   {warehouses.map((w) => (
@@ -869,7 +845,15 @@ export function InventoryClient({
                   value={adjProductId}
                   onChange={(e) => {
                     setAdjProductId(e.target.value);
-                    setAdjCost(String(defaultAdjCost(e.target.value, adjWarehouseId)));
+                    const p = products.find((x) => x.id === e.target.value);
+                    if (p) {
+                      const conv = unitConversions[p.id];
+                      const perUnit =
+                        conv && conv.conversionFactor > 0
+                          ? Math.round(p.buyPrice / conv.conversionFactor)
+                          : p.buyPrice;
+                      setAdjCost(String(perUnit));
+                    }
                   }}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
                 >

@@ -14,9 +14,9 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
   const purchased = body.isPurchased !== undefined ? Boolean(body.isPurchased) : existing.isPurchased;
   const sold = body.isSold !== undefined ? Boolean(body.isSold) : existing.isSold;
-  if (!purchased && !sold) {
-    return NextResponse.json({ error: "Pilih minimal satu: Saya membeli atau Saya menjual item ini." }, { status: 400 });
-  }
+  // Keduanya mati = resep dasar (mis. AYAM GEPREK POLOS): tidak dibeli,
+  // tidak dijual, hanya jadi bahan sub-resep; stoknya tidak dilacak.
+  const isBaseRecipe = !purchased && !sold;
 
   const product = await prisma.product.update({
     where: { id },
@@ -41,7 +41,11 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
           : existing.salesAccountId
         : null,
       categoryId: body.categoryId !== undefined ? body.categoryId || null : existing.categoryId,
-      trackInventory: body.trackInventory !== undefined ? Boolean(body.trackInventory) : existing.trackInventory,
+      trackInventory: isBaseRecipe
+        ? false
+        : body.trackInventory !== undefined
+          ? Boolean(body.trackInventory)
+          : existing.trackInventory,
     },
   });
 

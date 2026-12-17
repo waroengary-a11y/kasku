@@ -120,7 +120,7 @@ export async function POST(req: Request) {
       taxRate: number;
       lineSubtotal: number;
       lineTotal: number;
-      product?: { trackInventory: boolean; name: string; purchaseAccountId: string | null; buyPrice: unknown };
+      product?: { trackInventory: boolean; name: string; unit: string; purchaseAccountId: string | null; buyPrice: unknown };
     }> = [];
 
     // Pre-fetch all products referenced in items to prevent N+1 queries
@@ -131,7 +131,7 @@ export async function POST(req: Request) {
     if (productIds.length > 0) {
       const fetchedProducts = await prisma.product.findMany({
         where: { id: { in: productIds }, companyId: session.companyId },
-        select: { id: true, trackInventory: true, name: true, purchaseAccountId: true, buyPrice: true },
+        select: { id: true, trackInventory: true, name: true, unit: true, purchaseAccountId: true, buyPrice: true },
       });
       for (const p of fetchedProducts) {
         productsMap.set(p.id, p);
@@ -292,7 +292,7 @@ export async function POST(req: Request) {
         if (item.productId && item.product?.trackInventory) {
           const conv = unitConversions[item.productId];
           const itemUnitLower = (item.unit || "").trim().toLowerCase();
-          const stockUnitLower = (conv?.stockUnit || "").trim().toLowerCase();
+          const stockUnitLower = (item.product?.unit || conv?.stockUnit || "").trim().toLowerCase();
           const purchaseUnitLower = (conv?.purchaseUnit || "").trim().toLowerCase();
           const alreadyInStockUnit =
             Boolean(stockUnitLower) &&

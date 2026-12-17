@@ -68,7 +68,6 @@ export function BillFormClient({
   contacts,
   products,
   terms,
-  taxes,
   unitConversions = {},
   onCancel,
 }: {
@@ -370,17 +369,6 @@ export function BillFormClient({
                     onChange={(e) => updateItem(idx, "unit", e.target.value)}
                     className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm bg-white"
                   />
-                  {(() => {
-                    const conv = unitConversions[it.productId];
-                    const p = products.find((x) => x.id === it.productId);
-                    const q = Number(it.qty) || 0;
-                    if (!conv || !p || conv.conversionFactor <= 0 || q <= 0) return null;
-                    return (
-                      <div className="text-[11px] text-purple-600 font-semibold mt-1">
-                        → +{(q * conv.conversionFactor).toLocaleString("id-ID")} {conv.stockUnit?.trim() || p.unit}
-                      </div>
-                    );
-                  })()}
                 </div>
               </div>
 
@@ -394,19 +382,19 @@ export function BillFormClient({
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Pajak</label>
-                  <select
-                    value={it.taxRate}
-                    onChange={(e) => updateItem(idx, "taxRate", e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm bg-white"
-                  >
-                    <option value="0">0%</option>
-                    {taxes.map((tx) => (
-                      <option key={tx.id} value={String(tx.rate)}>
-                        {tx.name}
-                      </option>
-                    ))}
-                  </select>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Masuk Stok</label>
+                  <div className="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm bg-slate-50 text-right font-medium text-slate-700">
+                    {(() => {
+                      const conv = unitConversions[it.productId];
+                      const p = products.find((x) => x.id === it.productId);
+                      const q = Number(it.qty) || 0;
+                      if (q <= 0) return "—";
+                      if (conv && p && conv.conversionFactor > 0) {
+                        return `+${(q * conv.conversionFactor).toLocaleString("id-ID")} ${p.unit || conv.stockUnit?.trim() || ""}`.trim();
+                      }
+                      return `+${q.toLocaleString("id-ID")} ${it.unit || p?.unit || ""}`.trim();
+                    })()}
+                  </div>
                 </div>
               </div>
 
@@ -435,8 +423,8 @@ export function BillFormClient({
                 <th className="px-3 py-3">Deskripsi</th>
                 <th className="px-3 py-3 w-20 text-right">Kuantitas</th>
                 <th className="px-3 py-3 w-24">Satuan</th>
+                <th className="px-3 py-3 w-28 text-right">Masuk Stok</th>
                 <th className="px-3 py-3 w-36 text-right">Harga Beli</th>
-                <th className="px-3 py-3 w-28">Pajak</th>
                 <th className="px-3 py-3 w-36 text-right">Jumlah</th>
                 <th className="px-2 py-3 w-10"></th>
               </tr>
@@ -482,16 +470,17 @@ export function BillFormClient({
                       onChange={(e) => updateItem(idx, "unit", e.target.value)}
                       className="w-full px-2 py-1.5 border border-slate-300 rounded-lg text-xs"
                     />
+                  </td>
+                  <td className="p-2 text-right text-xs font-medium text-slate-700 whitespace-nowrap">
                     {(() => {
                       const conv = unitConversions[it.productId];
                       const p = products.find((x) => x.id === it.productId);
                       const q = Number(it.qty) || 0;
-                      if (!conv || !p || conv.conversionFactor <= 0 || q <= 0) return null;
-                      return (
-                        <div className="text-[10px] text-purple-600 font-semibold mt-0.5 whitespace-nowrap">
-                          → +{(q * conv.conversionFactor).toLocaleString("id-ID")} {conv.stockUnit?.trim() || p.unit}
-                        </div>
-                      );
+                      if (q <= 0) return "—";
+                      if (conv && p && conv.conversionFactor > 0) {
+                        return `+${(q * conv.conversionFactor).toLocaleString("id-ID")} ${p.unit || conv.stockUnit?.trim() || ""}`.trim();
+                      }
+                      return `+${q.toLocaleString("id-ID")} ${it.unit || p?.unit || ""}`.trim();
                     })()}
                   </td>
                   <td className="p-2">
@@ -500,20 +489,6 @@ export function BillFormClient({
                       onValueChange={(v) => updateItem(idx, "unitCost", v)}
                       className="w-full px-2 py-1.5 border border-slate-300 rounded-lg text-xs text-right"
                     />
-                  </td>
-                  <td className="p-2">
-                    <select
-                      value={it.taxRate}
-                      onChange={(e) => updateItem(idx, "taxRate", e.target.value)}
-                      className="w-full px-2 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
-                    >
-                      <option value="0">0%</option>
-                      {taxes.map((tx) => (
-                        <option key={tx.id} value={String(tx.rate)}>
-                          {tx.name}
-                        </option>
-                      ))}
-                    </select>
                   </td>
                   <td className="p-2 text-right font-medium text-slate-900 text-xs">
                     <CurrencyInput
