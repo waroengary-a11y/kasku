@@ -3,7 +3,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { Plus, Pencil, Search, Trash2, Tag, UtensilsCrossed, Image as ImageIcon } from "lucide-react";
 import { CurrencyInput } from "@/components/CurrencyInput";
-import type { ProductUnitConversion, RecipeIngredient } from "@/lib/channel-settings";
+import {
+  formatUpPriceSummary,
+  hasUpPrice,
+  type ProductUnitConversion,
+  type RecipeIngredient,
+  type UpPriceEntry,
+} from "@/lib/channel-settings";
 
 interface Category {
   id: string;
@@ -60,7 +66,7 @@ export function ProductsClient({
   accounts?: AccountOpt[];
   initialUnitConversions?: Record<string, ProductUnitConversion>;
   initialRecipes?: Record<string, RecipeIngredient[]>;
-  initialUpPrices?: Record<string, number>;
+  initialUpPrices?: Record<string, UpPriceEntry>;
 }) {
   const [products, setProducts] = useState<ProductItem[]>(initialProducts);
   const [categories, setCategories] = useState<Category[]>(initialCategories);
@@ -521,9 +527,9 @@ export function ProductsClient({
                   <span className="font-bold text-blue-600">
                     {p.isSold ? money(p.sellPrice) : "—"}
                   </span>
-                  {p.isSold && (initialUpPrices[p.id] ?? 0) > 0 && (
+                  {p.isSold && hasUpPrice(initialUpPrices[p.id]) && (
                     <span className="block text-[10px] font-semibold text-purple-600">
-                      UP {money(initialUpPrices[p.id])}
+                      {formatUpPriceSummary(initialUpPrices[p.id], money)}
                     </span>
                   )}
                 </div>
@@ -706,9 +712,9 @@ export function ProductsClient({
                 </td>
                 <td className="px-4 py-3 text-right font-semibold text-slate-900">
                   {p.isSold ? money(p.sellPrice) : "—"}
-                  {p.isSold && (initialUpPrices[p.id] ?? 0) > 0 && (
+                  {p.isSold && hasUpPrice(initialUpPrices[p.id]) && (
                     <div className="text-[10px] font-semibold text-purple-600">
-                      UP {money(initialUpPrices[p.id])}
+                      {formatUpPriceSummary(initialUpPrices[p.id], money)}
                     </div>
                   )}
                 </td>

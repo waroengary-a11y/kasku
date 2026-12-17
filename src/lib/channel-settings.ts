@@ -108,6 +108,53 @@ export interface RecipeIngredient {
   qtyPerPortion: number;       // Takaran per 1 porsi menu (dalam satuan stok bahan baku)
 }
 
+
+/** Harga UP per channel online. Bentuk lama (number) = UP sama untuk
+ *  ketiga channel online — tetap dibaca demi kompatibilitas. */
+export type OnlineChannelId = "gofood" | "grabfood" | "shopeefood";
+export type UpPricePerChannel = Partial<Record<OnlineChannelId, number>>;
+export type UpPriceEntry = number | UpPricePerChannel;
+export const ONLINE_CHANNEL_IDS: OnlineChannelId[] = ["gofood", "grabfood", "shopeefood"];
+
+export function normalizeUpPriceEntry(entry: UpPriceEntry | undefined): UpPricePerChannel {
+  if (typeof entry === "number") {
+    return entry > 0 ? { gofood: entry, grabfood: entry, shopeefood: entry } : {};
+  }
+  if (!entry || typeof entry !== "object") return {};
+  const out: UpPricePerChannel = {};
+  for (const ch of ONLINE_CHANNEL_IDS) {
+    const v = Number(entry[ch]) || 0;
+    if (v > 0) out[ch] = v;
+  }
+  return out;
+}
+
+/** UP untuk channel tertentu; offline memakai UP tertinggi ketiga channel. */
+export function getUpPriceForChannel(entry: UpPriceEntry | undefined, channelId: ChannelId): number {
+  const per = normalizeUpPriceEntry(entry);
+  if (channelId === "offline") {
+    return Math.max(0, ...ONLINE_CHANNEL_IDS.map((ch) => per[ch] ?? 0));
+  }
+  return per[channelId as OnlineChannelId] ?? 0;
+}
+
+export function hasUpPrice(entry: UpPriceEntry | undefined): boolean {
+  return getUpPriceForChannel(entry, "offline") > 0;
+}
+
+/** Ringkasan UP untuk label daftar produk, mis. "UP Go 25.000 · Grab 24.000 · Shopee 25.000". */
+export function formatUpPriceSummary(
+  entry: UpPriceEntry | undefined,
+  money: (n: number) => string
+): string {
+  const per = normalizeUpPriceEntry(entry);
+  const labels: Record<OnlineChannelId, string> = { gofood: "Go", grabfood: "Grab", shopeefood: "Shopee" };
+  const parts = ONLINE_CHANNEL_IDS.filter((ch) => (per[ch] ?? 0) > 0).map(
+    (ch) => `${labels[ch]} ${money(per[ch]!)}`
+  );
+  return parts.length ? `UP ${parts.join(" · ")}` : "";
+}
+
 // ─── 6. Payload Utama (disimpan di DB) ───────────────────────
 export interface ChannelSettingsPayload {
   channels: ChannelCommission[];
@@ -115,7 +162,7 @@ export interface ChannelSettingsPayload {
   productPrices: ProductChannelPrice[];  // Harga khusus per produk per channel
   promoPrograms: PromoProgram[];
   strikePromos: Record<string, number>;  // productId -> harga coret global (backward compat)
-  upPrices?: Record<string, number>;     // productId -> Harga UP manual (Pusat Harga): harga pasang offline yang didiskon otomatis ke Harga Dasar, harga penuh di GoFood/GrabFood/ShopeeFood
+  upPrices?: Record<string, UpPriceEntry>; // productId -> Harga UP per channel online (Pusat Harga)
   variantGroups?: MenuVariantGroup[];    // Grup variasi & tambahan menu
   productVariants?: Record<string, string[]>; // productId -> list of MenuVariantGroup.id
   unitConversions?: Record<string, ProductUnitConversion>; // productId -> konversi satuan beli
@@ -284,11 +331,12 @@ export function getProductPriceForChannel(
 }
 
 /**
- * Harga UP (Pusat Harga) — ditentukan manual per produk oleh owner.
+ * Harga UP (Pusat Harga) — ditentukan manual per produk PER CHANNEL online.
  * Harga Dasar = sellPrice produk (harga bayar offline + patokan HPP).
- * - Offline: harga pasang = UP, diskon otomatis UP - Harga Dasar,
- *   pelanggan tetap membayar Harga Dasar.
- * - GoFood/GrabFood/ShopeeFood: harga = UP penuh, tanpa diskon otomatis.
+ * - Offline: coret otomatis — tampil UP tertinggi ketiga channel online,
+ *   diskon otomatis sampai Harga Dasar, pelanggan membayar Harga Dasar.
+ * - GoFood/GrabFood/ShopeeFood: harga fix = UP channel itu, tanpa coret;
+ *   UP kosong di satu channel = channel itu memakai Harga Dasar.
  * Promo coret lama (strikePromos) bila aktif tetap menang seperti semula.
  */
 export interface ResolvedChannelPrice {
@@ -313,14 +361,18 @@ export function resolveChannelPrice(
   const channelPrice = basePrice;
   const strikePrice = settings.strikePromos?.[productId];
   const hasPromoStrike = typeof strikePrice === "number" && strikePrice > 0;
-  const upPrice = settings.upPrices?.[productId] ?? 0;
+  // Offline: coret otomatis — tampil UP tertinggi ketiga channel online,
+  // diskon otomatis sampai Harga Dasar. Channel online: harga fix UP
+  // channel itu (kosong = Harga Dasar), tanpa coret/diskon.
+  // Harga coret lama tetap menang HANYA selama belum dimigrasi.
+  const upPrice = getUpPriceForChannel(settings.upPrices?.[productId], channelId);
   if (hasPromoStrike) {
     return { price: strikePrice, payPrice: strikePrice, autoDiscountRp: 0, upPrice, originalPrice: channelPrice, hasPromoStrike };
   }
-  if (upPrice > 0 && channelId !== "offline") {
+  if (channelId !== "offline" && upPrice > 0) {
     return { price: upPrice, payPrice: upPrice, autoDiscountRp: 0, upPrice, originalPrice: channelPrice, hasPromoStrike };
   }
-  if (upPrice > channelPrice) {
+  if (channelId === "offline" && upPrice > channelPrice) {
     return {
       price: upPrice,
       payPrice: channelPrice,

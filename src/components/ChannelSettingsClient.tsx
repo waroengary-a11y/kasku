@@ -10,6 +10,7 @@ import {
   ChannelSettingsPayload, ChannelCommission, CalcScheme, PromoStep,
   PromoStepType, ChannelId, CHANNEL_IDS, CHANNEL_META, MenuVariantGroup,
   calculateNetRevenue, DEFAULT_CHANNEL_SETTINGS, DEFAULT_SCHEMES,
+  formatUpPriceSummary, getUpPriceForChannel, hasUpPrice,
 } from "@/lib/channel-settings";
 import { ChannelLogo } from "@/components/ChannelLogo";
 
@@ -377,7 +378,7 @@ export function ChannelSettingsClient({
                 </div>
                 <div className="text-center text-sm font-bold text-slate-700">{fmtIDR(p.sellPrice)}</div>
                 <div className="text-center text-sm font-bold text-purple-600">
-                  {(settings.upPrices?.[p.id] ?? 0) > 0 ? fmtIDR(settings.upPrices?.[p.id] ?? 0) : <span className="text-slate-300">—</span>}
+                  {hasUpPrice(settings.upPrices?.[p.id]) ? formatUpPriceSummary(settings.upPrices?.[p.id], fmtIDR).replace(/^UP /, "") : <span className="text-slate-300">—</span>}
                 </div>
                 {CHANNEL_IDS.filter((cid) => cid !== "offline").map((cid) => {
                   const fixedComm = getProductFixedComm(p.id, cid);
@@ -539,9 +540,9 @@ export function ChannelSettingsClient({
                     <div className="min-w-0">
                       <div className="font-bold text-slate-900 text-sm truncate">{p.name}</div>
                       <div className="text-xs text-slate-400 font-mono">{p.sku} · Dasar: <span className="font-sans font-semibold text-slate-700">{fmtIDR(p.sellPrice)}</span></div>
-                      {hasPromo && (settings.upPrices?.[p.id] ?? 0) > 0 && (
+                      {hasPromo && hasUpPrice(settings.upPrices?.[p.id]) && (
                         <div className="text-[11px] font-bold text-rose-600 mt-0.5">
-                          ⚠ Menu ini punya Harga UP {fmtIDR(settings.upPrices?.[p.id] ?? 0)} — harga coret mematikan UP di semua channel. Kosongkan harga coret bila UP yang mau dipakai.
+                          ⚠ Menu ini punya {formatUpPriceSummary(settings.upPrices?.[p.id], fmtIDR)} — harga coret mematikan UP di semua channel. Kosongkan harga coret bila UP yang mau dipakai, atau migrasi di Pusat Harga.
                         </div>
                       )}
                     </div>
