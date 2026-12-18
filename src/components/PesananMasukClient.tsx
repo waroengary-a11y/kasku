@@ -6,18 +6,24 @@
 // terima/tolak, pesanan siap, dibayar & diserahkan, WA per tahap.
 
 import { useEffect, useState } from "react";
-import { SelfOrderProvider } from "@/components/SelfOrderPanel";
+import {
+  SelfOrderProvider,
+  type SelfOrderReceiptStore,
+} from "@/components/SelfOrderPanel";
 
 export function PesananMasukClient({
   isOwner,
   cashAccountIds,
   tunaiMappingId,
   qrisCashAccountId,
+  receiptStore,
 }: {
   isOwner: boolean;
   cashAccountIds: string[];
   tunaiMappingId?: string;
   qrisCashAccountId?: string;
+  /** Kop struk thermal dari data company. */
+  receiptStore?: SelfOrderReceiptStore | null;
 }) {
   const fallbackTunaiId =
     tunaiMappingId && cashAccountIds.includes(tunaiMappingId)
@@ -49,6 +55,7 @@ export function PesananMasukClient({
       isOwner={isOwner}
       tunaiCashAccountId={shiftCashAccountId ?? fallbackTunaiId}
       qrisCashAccountId={qrisCashAccountId}
+      receiptStore={receiptStore}
     >
       <></>
     </SelfOrderProvider>

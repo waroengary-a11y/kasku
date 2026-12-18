@@ -21,6 +21,11 @@ export default async function PesananMasukPage() {
           cashAccountIds={cashAccounts.map((a: { id: string }) => a.id)}
           tunaiMappingId={mappings.Tunai}
           qrisCashAccountId={mappings.QRIS}
+          receiptStore={{
+            name: company.name,
+            address: company.address,
+            phone: company.phone,
+          }}
         />
       </div>
     </AppShell>
