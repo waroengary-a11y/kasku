@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { hasPagePermission } from "@/lib/permissions";
 import { SelfOrderError, updateSelfOrderStatus } from "@/lib/self-order";
+import { sendSelfOrderWhatsApp } from "@/lib/fonnte";
 
 // PATCH /api/self-order/orders/[id] — kasir/owner (sesi + izin pos).
 // Body: { action: "SELESAI", invoiceId? } | { action: "BATALKAN" }
@@ -57,6 +58,23 @@ export async function PATCH(
       action,
       invoiceId,
     });
+    // Pesanan diterima kasir -> WhatsApp otomatis via Fonnte.
+    // Kegagalan kirim TIDAK menggagalkan pesanan; statusnya dicatat
+    // di waStatus/waError dan bisa dikirim ulang manual dari panel.
+    // Pesanan dibatalkan tidak dikirimi apa pun.
+    if (action === "SELESAI") {
+      try {
+        const wa = await sendSelfOrderWhatsApp({
+          companyId: session.companyId,
+          order,
+        });
+        return NextResponse.json({
+          order: { ...order, waStatus: wa.waStatus, waError: wa.waError },
+        });
+      } catch (waErr) {
+        console.error("[self-order WA]", waErr);
+      }
+    }
     return NextResponse.json({ order });
   } catch (err) {
     if (err instanceof SelfOrderError) {

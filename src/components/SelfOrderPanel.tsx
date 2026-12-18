@@ -55,6 +55,8 @@ export interface SelfOrder {
     | "SELESAI"
     | "DIBATALKAN";
   invoiceId?: string | null;
+  waStatus?: string | null;
+  waError?: string | null;
   createdAt: string;
 }
 
@@ -152,6 +154,26 @@ export function SelfOrderProvider({
       (a, b) =>
         new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
     );
+
+  const finished = orders.filter((o) => o.status === "SELESAI");
+
+  async function resendWhatsApp(order: SelfOrder) {
+    setBusyId(order.id);
+    try {
+      const res = await fetch(`/api/self-order/orders/${order.id}/wa-resend`, {
+        method: "POST",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setOrderError(order.id, data.error || "Gagal mengirim ulang WhatsApp.");
+      }
+      await fetchOrders();
+    } catch {
+      setOrderError(order.id, "Terjadi kesalahan jaringan.");
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   const fetchOrders = useCallback(async () => {
     setLoading(true);
@@ -689,6 +711,45 @@ export function SelfOrderProvider({
                       </article>
                     );
                   })}
+                </div>
+              )}
+              {finished.length > 0 && (
+                <div className="mt-5">
+                  <p className="mb-2 text-xs font-extrabold uppercase tracking-wide text-slate-400">
+                    Selesai hari ini
+                  </p>
+                  <div className="space-y-2">
+                    {finished.map((order) => (
+                      <div key={order.id} className="rounded-2xl border border-slate-200 bg-slate-50 p-3">
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                          <span className="rounded-lg bg-slate-700 px-2 py-0.5 font-extrabold text-white">#{order.queueNo}</span>
+                          <span className="font-bold text-slate-800">{order.customerName}</span>
+                          <span className="text-slate-500">{fmtRp(order.total)}</span>
+                          {order.waStatus === "TERKIRIM" ? (
+                            <span className="rounded-full bg-emerald-100 px-2 py-0.5 font-bold text-emerald-800">WhatsApp terkirim</span>
+                          ) : order.waStatus === "GAGAL" ? (
+                            <span className="rounded-full bg-rose-100 px-2 py-0.5 font-bold text-rose-700">WhatsApp gagal</span>
+                          ) : (
+                            <span className="rounded-full bg-slate-200 px-2 py-0.5 font-bold text-slate-600">WhatsApp belum terkirim</span>
+                          )}
+                        </div>
+                        {order.waStatus === "GAGAL" && order.waError && (
+                          <p className="mt-1 text-[11px] text-rose-600">{order.waError}</p>
+                        )}
+                        {errorById[order.id] && (
+                          <p className="mt-1 text-[11px] text-rose-600">{errorById[order.id]}</p>
+                        )}
+                        {order.waStatus !== "TERKIRIM" && (
+                          <button type="button" disabled={busyId === order.id}
+                            onClick={() => void resendWhatsApp(order)}
+                            className="mt-2 inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 text-xs font-bold text-emerald-700 hover:bg-emerald-50 disabled:opacity-50">
+                            <MessageCircle size={14} />
+                            {busyId === order.id ? "Mengirim…" : "Kirim WhatsApp"}
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>

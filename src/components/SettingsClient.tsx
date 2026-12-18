@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { QrCode, Sparkles, Trash2, Upload } from "lucide-react";
+import { MessageCircle, QrCode, Send, Sparkles, Trash2, Upload } from "lucide-react";
 
 interface CompanyInfo {
   name: string;
@@ -190,6 +190,130 @@ function SelfOrderQrisCard() {
           </button>
         )}
       </div>
+    </div>
+  );
+}
+
+// Kartu WhatsApp Fonnte (owner): token tersimpan server-side, tidak
+// pernah ditampilkan utuh (hanya 4 karakter terakhir).
+// API: GET/PUT/POST /api/self-order/fonnte
+function FonnteWhatsAppCard() {
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [enabled, setEnabled] = useState(false);
+  const [hasToken, setHasToken] = useState(false);
+  const [tokenLast4, setTokenLast4] = useState("");
+  const [token, setToken] = useState("");
+  const [template, setTemplate] = useState("");
+  const [testPhone, setTestPhone] = useState("");
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState("");
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const res = await fetch("/api/self-order/fonnte", { cache: "no-store" });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+          setEnabled(data.enabled === true);
+          setHasToken(data.hasToken === true);
+          setTokenLast4(data.tokenLast4 || "");
+          setTemplate(data.template || "");
+        }
+      } catch {
+        // abaikan, kartu tetap bisa diisi manual
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, []);
+
+  async function handleSave() {
+    setBusy(true); setError(""); setSaved("");
+    try {
+      const res = await fetch("/api/self-order/fonnte", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: token.trim() || undefined, enabled, template }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { setError(data.error || "Gagal menyimpan pengaturan Fonnte."); return; }
+      setHasToken(data.hasToken === true);
+      setTokenLast4(data.tokenLast4 || "");
+      setTemplate(data.template || template);
+      setToken("");
+      setSaved("Pengaturan WhatsApp Fonnte tersimpan.");
+    } catch { setError("Terjadi kesalahan jaringan."); }
+    finally { setBusy(false); }
+  }
+
+  async function handleTest() {
+    setBusy(true); setError(""); setSaved("");
+    try {
+      const res = await fetch("/api/self-order/fonnte", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone: testPhone.trim(), token: token.trim() || undefined }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { setError(data.error || "Gagal mengirim tes WhatsApp."); return; }
+      setSaved("Tes WhatsApp terkirim. Cek HP tujuan.");
+    } catch { setError("Terjadi kesalahan jaringan."); }
+    finally { setBusy(false); }
+  }
+
+  const inputCls = "w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-500";
+  return (
+    <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
+      <div>
+        <h2 className="flex items-center gap-2 font-semibold text-slate-900">
+          <MessageCircle className="w-4 h-4 text-emerald-600" />
+          WhatsApp Fonnte
+        </h2>
+        <p className="text-xs text-slate-500 mt-0.5">
+          Saat kasir menerima pesanan self order, pelanggan otomatis menerima
+          WhatsApp lewat Fonnte. Ambil token di dashboard Fonnte, menu Device.
+        </p>
+      </div>
+      {saved && <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-700">{saved}</div>}
+      {error && <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700">{error}</div>}
+      {loading ? (
+        <div className="h-32 animate-pulse rounded-xl bg-slate-100" />
+      ) : (
+        <>
+          <label className="flex items-center justify-between gap-3 text-sm font-medium text-slate-700">
+            Kirim WhatsApp otomatis
+            <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} className="h-5 w-5 accent-emerald-600" />
+          </label>
+          <div>
+            <label className="text-xs font-semibold text-slate-600">Token Fonnte</label>
+            <input type="password" value={token} onChange={(e) => setToken(e.target.value)}
+              placeholder={hasToken ? `Terhubung (••••${tokenLast4}) — isi untuk mengganti` : "Tempel token Fonnte"}
+              autoComplete="off" className={inputCls} />
+            {hasToken && <p className="mt-1 text-[11px] text-emerald-600">Token tersimpan (••••{tokenLast4}). Kosongkan bila tidak diganti.</p>}
+          </div>
+          <div>
+            <label className="text-xs font-semibold text-slate-600">Template pesan</label>
+            <textarea value={template} onChange={(e) => setTemplate(e.target.value)} rows={8} className={inputCls} />
+            <p className="mt-1 text-[11px] text-slate-500">Placeholder: {"{nama}"} {"{antrian}"} {"{total}"} {"{metode}"} {"{items}"}</p>
+          </div>
+          <button type="button" disabled={busy} onClick={() => void handleSave()}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium hover:bg-emerald-700 disabled:opacity-60">
+            {busy ? "Memproses..." : "Simpan Pengaturan"}
+          </button>
+          <div className="border-t border-slate-100 pt-4">
+            <label className="text-xs font-semibold text-slate-600">Tes kirim ke nomor</label>
+            <div className="mt-1 flex gap-2">
+              <input type="tel" value={testPhone} onChange={(e) => setTestPhone(e.target.value)}
+                placeholder="081234567890" className={inputCls} />
+              <button type="button" disabled={busy || !testPhone.trim()} onClick={() => void handleTest()}
+                className="inline-flex shrink-0 items-center gap-1.5 px-4 py-2 rounded-lg border border-emerald-300 text-sm font-medium text-emerald-700 hover:bg-emerald-50 disabled:opacity-60">
+                <Send className="w-4 h-4" /> Tes Kirim
+              </button>
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -533,6 +657,7 @@ export function SettingsClient({
 
         <div className="space-y-6">
           {isOwner && <SelfOrderQrisCard />}
+          {isOwner && <FonnteWhatsAppCard />}
 
           <div className="bg-white rounded-xl border border-slate-200 p-6">
             <h2 className="font-semibold text-slate-900 mb-3">Penomoran Otomatis</h2>

@@ -96,6 +96,9 @@ export interface SelfOrder {
   paymentMethod: SelfOrderPaymentMethod;
   status: SelfOrderStatus;
   invoiceId: string | null;
+  /** Status kirim WhatsApp Fonnte: null=belum, "TERKIRIM", "GAGAL". */
+  waStatus: string | null;
+  waError: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -112,13 +115,15 @@ interface SelfOrderRow {
   paymentMethod: string;
   status: string;
   invoiceId: string | null;
+  waStatus: string | null;
+  waError: string | null;
   createdAt: string;
   updatedAt: string;
 }
 
 const SELF_ORDER_COLUMNS =
   '"id", "companyId", "queueNo", "orderDate", "customerName", "customerPhone", ' +
-  '"itemsJson", "total", "paymentMethod", "status", "invoiceId", "createdAt", "updatedAt"';
+  '"itemsJson", "total", "paymentMethod", "status", "invoiceId", "waStatus", "waError", "createdAt", "updatedAt"';
 
 function parseItemsJson(itemsJson: string): SelfOrderItemSnapshot[] {
   try {
@@ -157,6 +162,8 @@ export function parseSelfOrderRow(row: SelfOrderRow): SelfOrder {
       ? (row.status as SelfOrderStatus)
       : SELF_ORDER_STATUS.MENUNGGU_BAYAR_KASIR,
     invoiceId: row.invoiceId ?? null,
+    waStatus: row.waStatus ?? null,
+    waError: row.waError ?? null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -176,6 +183,8 @@ export const SELF_ORDERS_CREATE_TABLE_SQL = `CREATE TABLE IF NOT EXISTS "self_or
     "paymentMethod" TEXT NOT NULL,
     "status" TEXT NOT NULL,
     "invoiceId" TEXT,
+    "waStatus" TEXT,
+    "waError" TEXT,
     "createdAt" TEXT NOT NULL,
     "updatedAt" TEXT NOT NULL
 )`;
@@ -193,6 +202,17 @@ export function ensureSelfOrderTable(): Promise<void> {
   if (!ensureTablePromise) {
     ensureTablePromise = (async () => {
       await prisma.$executeRawUnsafe(SELF_ORDERS_CREATE_TABLE_SQL);
+      // Kolom WA untuk tabel lama yang sudah terbuat sebelum fitur Fonnte.
+      const cols = await prisma.$queryRawUnsafe<Array<{ name: string }>>(
+        `PRAGMA table_info("self_orders")`
+      );
+      const names = new Set(cols.map((c: { name: string }) => c.name));
+      if (!names.has("waStatus")) {
+        await prisma.$executeRawUnsafe(`ALTER TABLE "self_orders" ADD COLUMN "waStatus" TEXT`);
+      }
+      if (!names.has("waError")) {
+        await prisma.$executeRawUnsafe(`ALTER TABLE "self_orders" ADD COLUMN "waError" TEXT`);
+      }
       for (const sql of SELF_ORDERS_INDEX_SQL) {
         await prisma.$executeRawUnsafe(sql);
       }
@@ -477,7 +497,7 @@ export async function createSelfOrder(input: {
   // pesanan bersamaan tidak membaca MAX yang sama dari aplikasi.
   await prisma.$executeRawUnsafe(
     `INSERT INTO "self_orders" (${SELF_ORDER_COLUMNS})
-     SELECT ?, ?, COALESCE(MAX("queueNo"), 0) + 1, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?
+     SELECT ?, ?, COALESCE(MAX("queueNo"), 0) + 1, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?
      FROM "self_orders"
      WHERE "companyId" = ? AND "orderDate" = ?`,
     id,
