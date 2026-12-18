@@ -7,6 +7,7 @@ import {
   Check,
   MapPin,
   Minus,
+  Navigation,
   NotebookPen,
   Phone,
   Plus,
@@ -54,7 +55,13 @@ interface MenuProduct {
 }
 
 interface MenuPayload {
-  company: { name: string; address?: string | null; phone?: string | null };
+  company: {
+    name: string;
+    address?: string | null;
+    phone?: string | null;
+    /** Link Google Maps resto (isian owner / fallback pencarian server). */
+    mapsUrl?: string | null;
+  };
   categories: Array<{ id: string; name: string }>;
   products: MenuProduct[];
   qrisAvailable: boolean;
@@ -99,6 +106,14 @@ function validatePhone(raw: string): string {
     return "Nomor telepon tidak valid. Gunakan nomor Indonesia, contoh: 081234567890.";
   }
   return "";
+}
+
+// Cadangan bila API belum mengirim mapsUrl: pencarian Google Maps
+// nama resto + alamat (server biasanya sudah mengirim link final).
+function mapsSearchUrl(name?: string | null, address?: string | null): string | null {
+  const query = [name?.trim() ?? "", address?.trim() ?? ""].filter(Boolean).join(" ");
+  if (!query) return null;
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
 }
 
 function ProductPhoto({ product, sizeClass }: { product: MenuProduct; sizeClass: string }) {
@@ -337,6 +352,7 @@ export function SelfOrderClient() {
   }
 
   const company = menu?.company;
+  const mapsUrl = company?.mapsUrl || mapsSearchUrl(company?.name, company?.address);
 
   return (
     <div className="min-h-dvh bg-[#eef2ff] text-slate-900">
@@ -360,6 +376,17 @@ export function SelfOrderClient() {
                   <Phone size={14} className="shrink-0" />
                   <span>{company.phone}</span>
                 </p>
+              )}
+              {mapsUrl && (
+                <a
+                  href={mapsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-1.5 inline-flex items-center gap-1.5 text-[13px] font-bold text-white underline decoration-blue-300 underline-offset-2"
+                >
+                  <Navigation size={14} className="shrink-0" />
+                  Petunjuk Arah
+                </a>
               )}
             </div>
           </div>
@@ -431,6 +458,31 @@ export function SelfOrderClient() {
                   <span className="font-extrabold text-slate-900">{orderResult.queueNo}</span>, lalu
                   ambil pesananmu di kasir.
                 </p>
+              )}
+
+              {(company?.address || mapsUrl) && (
+                <div className="mt-5 rounded-2xl border border-slate-200 px-4 py-3 text-left">
+                  <p className="flex items-start gap-1.5 text-sm font-bold text-slate-800">
+                    <MapPin size={16} className="mt-0.5 shrink-0 text-[#1d4ed8]" />
+                    <span>Ambil pesanan di {company?.name || "resto"}</span>
+                  </p>
+                  {company?.address && (
+                    <p className="mt-1 pl-[22px] text-sm leading-snug text-slate-600">
+                      {company.address}
+                    </p>
+                  )}
+                  {mapsUrl && (
+                    <a
+                      href={mapsUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl border-2 border-[#1d4ed8] py-3 text-[15px] font-extrabold text-[#1d4ed8] active:bg-[#dbeafe]"
+                    >
+                      <Navigation size={17} />
+                      Petunjuk Arah
+                    </a>
+                  )}
+                </div>
               )}
 
               <button

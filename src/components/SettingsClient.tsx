@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { MessageCircle, QrCode, Send, Sparkles, Trash2, Upload } from "lucide-react";
+import { MapPin, MessageCircle, Navigation, QrCode, Send, Sparkles, Trash2, Upload } from "lucide-react";
 
 interface CompanyInfo {
   name: string;
@@ -194,6 +194,136 @@ function SelfOrderQrisCard() {
   );
 }
 
+// Kartu lokasi self order (owner): alamat tampil + link Google Maps
+// untuk tombol Petunjuk Arah pelanggan (header menu, layar sukses,
+// placeholder {maps} WhatsApp). Kosong = fallback otomatis: alamat
+// profil perusahaan + pencarian Google Maps nama resto & alamat.
+// API: GET/PUT /api/self-order/location
+function SelfOrderLocationCard() {
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [displayAddress, setDisplayAddress] = useState("");
+  const [mapsUrl, setMapsUrl] = useState("");
+  const [companyAddress, setCompanyAddress] = useState<string | null>(null);
+  const [resolvedAddress, setResolvedAddress] = useState<string | null>(null);
+  const [resolvedMapsUrl, setResolvedMapsUrl] = useState("");
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState("");
+
+  function applyData(data: Record<string, unknown>) {
+    setDisplayAddress(typeof data.displayAddress === "string" ? data.displayAddress : "");
+    setMapsUrl(typeof data.mapsUrl === "string" ? data.mapsUrl : "");
+    setCompanyAddress(typeof data.companyAddress === "string" ? data.companyAddress : null);
+    setResolvedAddress(typeof data.resolvedAddress === "string" ? data.resolvedAddress : null);
+    setResolvedMapsUrl(typeof data.resolvedMapsUrl === "string" ? data.resolvedMapsUrl : "");
+  }
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const res = await fetch("/api/self-order/location", { cache: "no-store" });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) applyData(data);
+        else setError(data.error || "Gagal memuat pengaturan lokasi.");
+      } catch {
+        setError("Terjadi kesalahan jaringan.");
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, []);
+
+  async function handleSave() {
+    setBusy(true); setError(""); setSaved("");
+    try {
+      const res = await fetch("/api/self-order/location", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ displayAddress: displayAddress.trim(), mapsUrl: mapsUrl.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { setError(data.error || "Gagal menyimpan pengaturan lokasi."); return; }
+      applyData(data);
+      setSaved("Lokasi self order tersimpan.");
+    } catch { setError("Terjadi kesalahan jaringan."); }
+    finally { setBusy(false); }
+  }
+
+  const inputCls = "w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500";
+  return (
+    <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
+      <div>
+        <h2 className="flex items-center gap-2 font-semibold text-slate-900">
+          <MapPin className="w-4 h-4 text-blue-600" />
+          Lokasi Self Order
+        </h2>
+        <p className="text-xs text-slate-500 mt-0.5">
+          Alamat dan tombol Petunjuk Arah yang tampil ke pelanggan self order
+          (header menu &amp; layar sukses), juga dipakai placeholder {"{maps}"} di
+          WhatsApp pesanan siap.
+        </p>
+      </div>
+      {saved && <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-700">{saved}</div>}
+      {error && <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700">{error}</div>}
+      {loading ? (
+        <div className="h-32 animate-pulse rounded-xl bg-slate-100" />
+      ) : (
+        <>
+          <div>
+            <label className="text-xs font-semibold text-slate-600">Alamat tampil ke pelanggan</label>
+            <textarea
+              value={displayAddress}
+              onChange={(e) => setDisplayAddress(e.target.value)}
+              rows={2}
+              placeholder={companyAddress || "Contoh: Jl. Contoh No. 1, Bandung"}
+              className={inputCls}
+            />
+            <p className="mt-1 text-[11px] text-slate-500">
+              Kosongkan untuk memakai alamat profil perusahaan
+              {companyAddress ? `: ${companyAddress}` : " (saat ini juga kosong)"}.
+            </p>
+          </div>
+          <div>
+            <label className="text-xs font-semibold text-slate-600">Link Google Maps</label>
+            <input
+              type="url"
+              value={mapsUrl}
+              onChange={(e) => setMapsUrl(e.target.value)}
+              placeholder="Tempel link dari tombol Bagikan di Google Maps"
+              autoComplete="off"
+              className={inputCls}
+            />
+            <p className="mt-1 text-[11px] text-slate-500">
+              Kosongkan untuk pencarian otomatis Google Maps dari nama resto +
+              alamat. Isi link Bagikan supaya titiknya persis di resto.
+            </p>
+          </div>
+          <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 text-xs text-slate-600 space-y-1">
+            <p>
+              <span className="font-semibold text-slate-700">Yang tampil sekarang:</span>{" "}
+              {resolvedAddress || "(alamat kosong — hanya tombol Petunjuk Arah)"}
+            </p>
+            {resolvedMapsUrl && (
+              <a
+                href={resolvedMapsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-semibold text-blue-700 underline underline-offset-2"
+              >
+                <Navigation className="w-3.5 h-3.5" /> Tes buka Petunjuk Arah
+              </a>
+            )}
+          </div>
+          <button type="button" disabled={busy} onClick={() => void handleSave()}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 disabled:opacity-60">
+            {busy ? "Memproses..." : "Simpan Lokasi"}
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
 // Kartu WhatsApp Fonnte (owner): token tersimpan server-side, tidak
 // pernah ditampilkan utuh (hanya 4 karakter terakhir).
 // API: GET/PUT/POST /api/self-order/fonnte
@@ -325,7 +455,9 @@ function FonnteWhatsAppCard() {
           ))}
           <p className="text-[11px] text-slate-500">
             Placeholder: {"{nama}"} {"{antrian}"} {"{total}"} {"{metode}"} {"{items}"}{" "}
-            {"{alasan}"} (alasan penolakan; barisnya hilang bila kosong).
+            {"{alasan}"} (alasan penolakan; barisnya hilang bila kosong){" "}
+            {"{maps}"} (link Google Maps resto dari kartu Lokasi Self Order;
+            template bawaan Pesanan Siap sudah memakainya).
             Kosongkan template untuk kembali ke bawaan.
           </p>
           <button type="button" disabled={busy} onClick={() => void handleSave()}
@@ -688,6 +820,7 @@ export function SettingsClient({
 
         <div className="space-y-6">
           {isOwner && <SelfOrderQrisCard />}
+          {isOwner && <SelfOrderLocationCard />}
           {isOwner && <FonnteWhatsAppCard />}
 
           <div className="bg-white rounded-xl border border-slate-200 p-6">

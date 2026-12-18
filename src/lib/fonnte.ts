@@ -9,7 +9,9 @@
 //
 // Tahap WA (satu per transisi kasir, template terpisah bisa
 // diedit owner): diterima, ditolak, siap, lunasDiserahkan.
-// Placeholder: {nama} {antrian} {total} {metode} {items} {alasan}.
+// Placeholder: {nama} {antrian} {total} {metode} {items} {alasan}
+// {maps} (link Google Maps resto, sama dengan tombol Petunjuk Arah
+// di halaman self order; template bawaan tahap siap memakainya).
 // Status kirim per tahap dicatat di self_orders.waLog (JSON);
 // kegagalan kirim tidak menggagalkan transisi status.
 //
@@ -23,6 +25,7 @@
 import { prisma } from "@/lib/prisma";
 import {
   ensureSelfOrderTable,
+  getResolvedSelfOrderLocation,
   getSelfOrderById,
   isValidIndonesianPhone,
   SELF_ORDER_WA_STAGES,
@@ -61,7 +64,10 @@ export const FONNTE_DEFAULT_TEMPLATES: FonnteTemplates = {
     "{items}",
     "Total: {total}",
     "",
-    "Silakan ambil di kasir dengan menyebutkan nomor antrian {antrian}. Terima kasih!",
+    "Silakan ambil di kasir dengan menyebutkan nomor antrian {antrian}.",
+    "Petunjuk arah ke resto: {maps}",
+    "",
+    "Terima kasih!",
   ].join("\n"),
   lunasDiserahkan: [
     "Halo {nama}, pesanan kamu (antrian {antrian}) sudah dibayar lunas dan telah diserahkan.",
@@ -73,6 +79,23 @@ export const FONNTE_DEFAULT_TEMPLATES: FonnteTemplates = {
     "Mohon cek kembali pesananmu. Bila ada yang kurang atau tidak sesuai, segera hubungi kasir. Terima kasih!",
   ].join("\n"),
 };
+
+/**
+ * Template bawaan tahap siap SEBELUM ada placeholder {maps}. Bila
+ * yang tersimpan persis ini (owner pernah menyimpan pengaturan
+ * tanpa mengubah template siap), perlakukan sebagai bawaan supaya
+ * ikut memakai template baru ber-{maps}. Template yang sudah diubah
+ * owner tidak disentuh.
+ */
+const FONNTE_DEFAULT_TEMPLATE_SIAP_TANPA_MAPS = [
+  "Halo {nama}, pesanan kamu sudah siap!",
+  "",
+  "Nomor antrian: {antrian}",
+  "{items}",
+  "Total: {total}",
+  "",
+  "Silakan ambil di kasir dengan menyebutkan nomor antrian {antrian}. Terima kasih!",
+].join("\n");
 
 /** Template lama tunggal = template tahap diterima (kompatibilitas). */
 export const FONNTE_DEFAULT_TEMPLATE = FONNTE_DEFAULT_TEMPLATES.diterima;
@@ -148,7 +171,11 @@ function templatesFromRow(row: FonnteRow | null): FonnteTemplates {
     diterima:
       row?.templateDiterima || row?.template || FONNTE_DEFAULT_TEMPLATES.diterima,
     ditolak: row?.templateDitolak || FONNTE_DEFAULT_TEMPLATES.ditolak,
-    siap: row?.templateSiap || FONNTE_DEFAULT_TEMPLATES.siap,
+    siap:
+      !row?.templateSiap ||
+      row.templateSiap === FONNTE_DEFAULT_TEMPLATE_SIAP_TANPA_MAPS
+        ? FONNTE_DEFAULT_TEMPLATES.siap
+        : row.templateSiap,
     lunasDiserahkan:
       row?.templateLunasDiserahkan || FONNTE_DEFAULT_TEMPLATES.lunasDiserahkan,
   };
@@ -244,7 +271,17 @@ function formatRupiah(value: number): string {
   return `Rp ${Math.round(value || 0).toLocaleString("id-ID")}`;
 }
 
-export function renderFonnteTemplate(template: string, order: SelfOrder): string {
+/**
+ * Render template satu tahap. `mapsUrl` = link Google Maps resto
+ * ter-resolve (isian owner / fallback pencarian) untuk placeholder
+ * {maps}; kosong = baris ber-{maps} dibuang, sama seperti {alasan}.
+ * Template lama tanpa {maps} tidak berubah.
+ */
+export function renderFonnteTemplate(
+  template: string,
+  order: SelfOrder,
+  mapsUrl = ""
+): string {
   const items = order.items
     .map((it) => {
       const variant = it.variantsLabel ? ` (${it.variantsLabel})` : "";
@@ -264,17 +301,20 @@ export function renderFonnteTemplate(template: string, order: SelfOrder): string
         : "Bayar di kasir",
     items,
     alasan: order.rejectReason?.trim() ?? "",
+    maps: mapsUrl.trim(),
   };
-  // Tanpa alasan, baris "Alasan: {alasan}" dibuang seluruhnya
-  // supaya pesan penolakan tidak menggantung.
-  const source = values.alasan
-    ? template
-    : template
-        .split("\n")
-        .filter((line) => !line.includes("{alasan}"))
-        .join("\n");
+  // Tanpa alasan / tanpa link maps, baris ber-placeholder itu
+  // dibuang seluruhnya supaya pesan tidak menggantung.
+  const source = template
+    .split("\n")
+    .filter(
+      (line) =>
+        (values.alasan || !line.includes("{alasan}")) &&
+        (values.maps || !line.includes("{maps}"))
+    )
+    .join("\n");
   return source.replace(
-    /\{(nama|antrian|total|metode|items|alasan)\}/g,
+    /\{(nama|antrian|total|metode|items|alasan|maps)\}/g,
     (_, key: string) => values[key] ?? ""
   );
 }
@@ -387,7 +427,28 @@ export async function sendSelfOrderStageWhatsApp(input: {
 
   let finalEntry: SelfOrderWaLogEntry;
   try {
-    const message = renderFonnteTemplate(settings.templates[stage], order);
+    // Placeholder {maps}: link Google Maps yang sama dengan tombol
+    // Petunjuk Arah pelanggan. Gagal resolve = "" (barisnya dibuang
+    // render), kiriman WA tetap jalan.
+    let mapsUrl = "";
+    if (settings.templates[stage].includes("{maps}")) {
+      const company = (await prisma.company
+        .findUnique({
+          where: { id: companyId },
+          select: { name: true, address: true },
+        })
+        .catch(() => null)) as { name: string; address: string | null } | null;
+      if (company) {
+        mapsUrl = (
+          await getResolvedSelfOrderLocation({
+            companyId,
+            companyName: company.name,
+            companyAddress: company.address,
+          }).catch(() => null)
+        )?.mapsUrl ?? "";
+      }
+    }
+    const message = renderFonnteTemplate(settings.templates[stage], order, mapsUrl);
     await sendFonnteMessage(settings.token, order.customerPhone, message);
     finalEntry = { status: "TERKIRIM", error: null, at: new Date().toISOString() };
   } catch (err) {

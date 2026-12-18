@@ -398,6 +398,189 @@ export async function getPublicSelfOrderCompany(): Promise<PublicSelfOrderCompan
   return { id: picked.id, name: picked.name, address: picked.address, phone: picked.phone };
 }
 
+// ─── Lokasi resto (alamat tampil + link Google Maps) ────────
+// Owner bisa mengisi alamat tampil + link Google Maps khusus self
+// order di Pengaturan; tersimpan server-side per company di tabel
+// runtime `self_order_settings` (pola sama dengan self_orders /
+// fonnte_settings, tanpa migrasi manual). Bila owner belum mengisi:
+// alamat memakai alamat company profile, link maps memakai
+// pencarian Google Maps "nama resto + alamat" (atau nama saja bila
+// alamat kosong). Endpoint publik hanya mengembalikan hasil
+// resolve ini (alamat + link), tidak ada data sensitif.
+export interface SelfOrderLocationSettings {
+  companyId: string;
+  /** Alamat tampil khusus self order; "" = pakai alamat company profile. */
+  displayAddress: string;
+  /** Link Google Maps dari owner; "" = pencarian otomatis. */
+  mapsUrl: string;
+}
+
+export interface ResolvedSelfOrderLocation {
+  /** Alamat yang ditampilkan ke pelanggan; null bila kosong sama sekali. */
+  address: string | null;
+  /** Link Google Maps siap dibuka (selalu ada selama nama resto ada). */
+  mapsUrl: string;
+}
+
+export const SELF_ORDER_LOCATION_LIMITS = {
+  maxDisplayAddressLength: 300,
+  maxMapsUrlLength: 1000,
+} as const;
+
+/** Link pencarian Google Maps untuk query bebas (nama + alamat). */
+export function googleMapsSearchUrl(query: string): string {
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query.trim())}`;
+}
+
+/**
+ * Validasi link maps dari owner: kosong = boleh (fallback otomatis),
+ * selain itu harus URL http/https yang valid. Mengembalikan link
+ * ter-trim; melempar SelfOrderError bila tidak valid.
+ */
+export function validateSelfOrderMapsUrl(raw: string): string {
+  const mapsUrl = raw.trim();
+  if (!mapsUrl) return "";
+  if (mapsUrl.length > SELF_ORDER_LOCATION_LIMITS.maxMapsUrlLength) {
+    throw new SelfOrderError(
+      `Link Google Maps maksimal ${SELF_ORDER_LOCATION_LIMITS.maxMapsUrlLength} karakter.`
+    );
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(mapsUrl);
+  } catch {
+    throw new SelfOrderError(
+      "Link Google Maps tidak valid. Tempel link dari tombol Bagikan di Google Maps."
+    );
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new SelfOrderError(
+      "Link Google Maps harus diawali https:// (tempel link dari tombol Bagikan di Google Maps)."
+    );
+  }
+  return mapsUrl;
+}
+
+/**
+ * Gabungkan isian owner + company profile jadi alamat & link maps
+ * final untuk pelanggan. Fungsi murni (bisa diuji tanpa DB).
+ */
+export function resolveSelfOrderLocation(input: {
+  companyName: string;
+  companyAddress?: string | null;
+  displayAddress?: string | null;
+  mapsUrl?: string | null;
+}): ResolvedSelfOrderLocation {
+  const address =
+    input.displayAddress?.trim() || input.companyAddress?.trim() || null;
+  const storedMapsUrl = input.mapsUrl?.trim() ?? "";
+  // Link tersimpan yang rusak (mis. data lama) jangan diteruskan ke
+  // pelanggan: jatuh ke pencarian otomatis.
+  let mapsUrl = "";
+  if (storedMapsUrl) {
+    try {
+      mapsUrl = validateSelfOrderMapsUrl(storedMapsUrl);
+    } catch {
+      mapsUrl = "";
+    }
+  }
+  if (!mapsUrl) {
+    const query = [input.companyName.trim(), address ?? ""]
+      .filter(Boolean)
+      .join(" ");
+    mapsUrl = googleMapsSearchUrl(query || "resto");
+  }
+  return { address, mapsUrl };
+}
+
+let ensureLocationPromise: Promise<void> | null = null;
+export function ensureSelfOrderLocationTable(): Promise<void> {
+  if (!ensureLocationPromise) {
+    ensureLocationPromise = (async () => {
+      await prisma.$executeRawUnsafe(
+        `CREATE TABLE IF NOT EXISTS "self_order_settings" (
+          "companyId" TEXT NOT NULL PRIMARY KEY,
+          "displayAddress" TEXT,
+          "mapsUrl" TEXT,
+          "updatedAt" TEXT NOT NULL
+        )`
+      );
+    })().catch((err: unknown) => {
+      ensureLocationPromise = null;
+      throw err;
+    });
+  }
+  return ensureLocationPromise;
+}
+
+export async function getSelfOrderLocationSettings(
+  companyId: string
+): Promise<SelfOrderLocationSettings> {
+  await ensureSelfOrderLocationTable();
+  const rows = await prisma.$queryRawUnsafe<
+    Array<{ companyId: string; displayAddress: string | null; mapsUrl: string | null }>
+  >(
+    `SELECT "companyId", "displayAddress", "mapsUrl"
+     FROM "self_order_settings" WHERE "companyId" = ?`,
+    companyId
+  );
+  return {
+    companyId,
+    displayAddress: rows[0]?.displayAddress ?? "",
+    mapsUrl: rows[0]?.mapsUrl ?? "",
+  };
+}
+
+export async function saveSelfOrderLocationSettings(input: {
+  companyId: string;
+  displayAddress: string;
+  mapsUrl: string;
+}): Promise<SelfOrderLocationSettings> {
+  const displayAddress = input.displayAddress.trim();
+  if (displayAddress.length > SELF_ORDER_LOCATION_LIMITS.maxDisplayAddressLength) {
+    throw new SelfOrderError(
+      `Alamat tampil maksimal ${SELF_ORDER_LOCATION_LIMITS.maxDisplayAddressLength} karakter.`
+    );
+  }
+  const mapsUrl = validateSelfOrderMapsUrl(input.mapsUrl);
+  await ensureSelfOrderLocationTable();
+  await prisma.$executeRawUnsafe(
+    `INSERT INTO "self_order_settings"
+       ("companyId", "displayAddress", "mapsUrl", "updatedAt")
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT("companyId") DO UPDATE SET
+       "displayAddress" = excluded."displayAddress",
+       "mapsUrl" = excluded."mapsUrl",
+       "updatedAt" = excluded."updatedAt"`,
+    input.companyId,
+    displayAddress || null,
+    mapsUrl || null,
+    new Date().toISOString()
+  );
+  return { companyId: input.companyId, displayAddress, mapsUrl };
+}
+
+/**
+ * Lokasi final untuk satu company (isian owner + fallback company
+ * profile). Kegagalan baca tabel pengaturan tidak menggagalkan
+ * pemanggil: cukup fallback dari nama + alamat company profile.
+ */
+export async function getResolvedSelfOrderLocation(input: {
+  companyId: string;
+  companyName: string;
+  companyAddress?: string | null;
+}): Promise<ResolvedSelfOrderLocation> {
+  const settings = await getSelfOrderLocationSettings(input.companyId).catch(
+    () => null
+  );
+  return resolveSelfOrderLocation({
+    companyName: input.companyName,
+    companyAddress: input.companyAddress,
+    displayAddress: settings?.displayAddress,
+    mapsUrl: settings?.mapsUrl,
+  });
+}
+
 // ─── Tanggal Asia/Jakarta ───────────────────────────────────
 /** "YYYY-MM-DD" menurut zona Asia/Jakarta untuk tanggal antrian harian. */
 export function jakartaDateString(date: Date = new Date()): string {

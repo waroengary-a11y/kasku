@@ -2,11 +2,17 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getChannelSettings } from "@/lib/channel-settings-server";
 import { getProductVariantGroups, resolveChannelPrice } from "@/lib/channel-settings";
-import { getPublicSelfOrderCompany, isSelfOrderQrisAvailable } from "@/lib/self-order";
+import {
+  getPublicSelfOrderCompany,
+  getResolvedSelfOrderLocation,
+  isSelfOrderQrisAvailable,
+} from "@/lib/self-order";
 
 // GET /api/self-order/menu — PUBLIK (tanpa login).
-// Hanya data jualan tenant publik: nama/alamat/telepon toko, kategori,
-// dan produk isSold=true dengan harga offline ter-resolve. TIDAK ada
+// Hanya data jualan tenant publik: nama/alamat/telepon toko + link
+// Google Maps (alamat tampil owner, fallback alamat company profile;
+// link owner, fallback pencarian nama + alamat), kategori, dan
+// produk isSold=true dengan harga offline ter-resolve. TIDAK ada
 // buyPrice/HPP/stok/resep/komisi di respons ini.
 export async function GET() {
   try {
@@ -15,7 +21,7 @@ export async function GET() {
       return NextResponse.json({ error: "Toko belum tersedia." }, { status: 404 });
     }
 
-    const [settings, products, categories, qrisAvailable] = await Promise.all([
+    const [settings, products, categories, qrisAvailable, location] = await Promise.all([
       getChannelSettings(company.id),
       prisma.product.findMany({
         where: { companyId: company.id, isSold: true },
@@ -35,6 +41,11 @@ export async function GET() {
         orderBy: { name: "asc" },
       }),
       isSelfOrderQrisAvailable(company.id),
+      getResolvedSelfOrderLocation({
+        companyId: company.id,
+        companyName: company.name,
+        companyAddress: company.address,
+      }),
     ]);
 
     type MenuProductRow = {
@@ -54,7 +65,12 @@ export async function GET() {
 
     return NextResponse.json(
       {
-        company: { name: company.name, address: company.address, phone: company.phone },
+        company: {
+          name: company.name,
+          address: location.address,
+          phone: company.phone,
+          mapsUrl: location.mapsUrl,
+        },
         // Hanya kategori yang punya produk dijual, supaya tab menu tidak kosong.
         categories: categories.filter((c: MenuCategoryRow) => usedCategoryIds.has(c.id)),
         products: products.map((product: MenuProductRow) => {
