@@ -457,7 +457,10 @@ function FonnteWhatsAppCard() {
             Placeholder: {"{nama}"} {"{antrian}"} {"{total}"} {"{metode}"} {"{items}"}{" "}
             {"{alasan}"} (alasan penolakan; barisnya hilang bila kosong){" "}
             {"{maps}"} (link Google Maps resto dari kartu Lokasi Self Order;
-            template bawaan Pesanan Siap sudah memakainya).
+            template bawaan Pesanan Siap sudah memakainya){" "}
+            {"{catatan}"} (catatan global pelanggan untuk resto; barisnya
+            hilang bila kosong; template bawaan Diterima + Pesanan Siap
+            sudah memakainya).
             Kosongkan template untuk kembali ke bawaan.
           </p>
           <button type="button" disabled={busy} onClick={() => void handleSave()}

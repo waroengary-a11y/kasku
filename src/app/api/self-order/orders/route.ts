@@ -11,6 +11,7 @@ import {
   listSelfOrdersForCashier,
   priceSelfOrderItems,
   validateSelfOrderCustomer,
+  validateSelfOrderCustomerNote,
   type SelfOrderPaymentMethod,
 } from "@/lib/self-order";
 
@@ -53,9 +54,12 @@ function consumeRateLimit(ip: string): boolean {
 }
 
 // POST /api/self-order/orders — PUBLIK (pickup, tanpa nomor meja).
-// Body: { customerName, customerPhone, paymentMethod: "QRIS"|"KASIR",
+// Body: { customerName, customerPhone, customerNote?,
+//         paymentMethod: "QRIS"|"KASIR",
 //         items: [{ productId, qty, variantOptionIds?, note? }] }
-// Nama + telepon WAJIB. Harga dihitung ulang server; harga klien diabaikan.
+// Nama + telepon WAJIB; customerNote catatan global opsional
+// (string, maks 300 karakter). Harga dihitung ulang server;
+// harga klien diabaikan.
 export async function POST(request: Request) {
   try {
     if (!consumeRateLimit(clientIp(request))) {
@@ -75,6 +79,7 @@ export async function POST(request: Request) {
     }
 
     const { customerName, customerPhone } = validateSelfOrderCustomer(body);
+    const customerNote = validateSelfOrderCustomerNote(body.customerNote);
 
     const paymentMethod = body.paymentMethod;
     if (paymentMethod !== "QRIS" && paymentMethod !== "KASIR") {
@@ -123,6 +128,7 @@ export async function POST(request: Request) {
       companyId: company.id,
       customerName,
       customerPhone,
+      customerNote,
       paymentMethod: paymentMethod as SelfOrderPaymentMethod,
       items,
       total,
@@ -132,6 +138,7 @@ export async function POST(request: Request) {
       {
         id: order.id,
         queueNo: order.queueNo,
+        customerNote: order.customerNote,
         total: order.total,
         paymentMethod: order.paymentMethod,
         status: order.status,

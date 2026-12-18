@@ -15,9 +15,13 @@
 //   GET   /api/self-order/orders            -> { orders: SelfOrder[] }
 //   PATCH /api/self-order/orders/{id}       -> { status, invoiceId?, rejectReason? }
 //   POST  /api/self-order/orders/{id}/wa-resend -> { stage }
-// Tampilan gaya merchant (GoFood/ShopeeFood): kartu antrian besar +
-// badge status per tahap, klik kartu membuka detail penuh (bisa
-// dibuka kembali termasuk Selesai/Ditolak), cetak struk thermal
+// Tampilan gaya merchant (GoFood/ShopeeFood): tab atas "Dalam
+// Proses" (menunggu konfirmasi + disiapkan + siap diambil, badge
+// jumlah; kelompok tahap sebagai subjudul, kartu lengkap + tombol
+// aksi), "Selesai", "Batal" (kartu ringkas nama/tanggal/n menu/
+// total) — tanpa tab Terjadwal, pickup langsung tanpa jadwal.
+// Klik kartu membuka detail penuh (bisa dibuka kembali termasuk
+// Selesai/Ditolak), cetak struk thermal
 // 58/80mm dari kartu & detail. Jam transisi tahap persis TIDAK
 // tersimpan di server; riwayat memakai createdAt + timestamp
 // percobaan WA per tahap (wa[stage].at) apa adanya.
@@ -40,6 +44,7 @@ import {
   ChevronRight,
   Clock,
   MessageCircle,
+  NotebookPen,
   Phone,
   Printer,
   QrCode,
@@ -79,6 +84,8 @@ export interface SelfOrder {
   queueNo: number | string;
   customerName: string;
   customerPhone?: string | null;
+  /** Catatan global pelanggan untuk resto (opsional). */
+  customerNote?: string | null;
   items: SelfOrderItem[];
   total: number;
   paymentMethod: "QRIS" | "KASIR";
@@ -331,6 +338,10 @@ export function SelfOrderProvider({
   receiptStore?: SelfOrderReceiptStore | null;
 }) {
   const [orders, setOrders] = useState<SelfOrder[]>([]);
+  // Tab atas gaya GoFood Merchant: Dalam Proses / Selesai / Batal.
+  const [activeTab, setActiveTab] = useState<"proses" | "selesai" | "batal">(
+    "proses",
+  );
   const [panelOpen, setPanelOpen] = useState(pageMode);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
@@ -377,10 +388,10 @@ export function SelfOrderProvider({
   const menunggu = byStatus("MENUNGGU_KONFIRMASI");
   const disiapkan = byStatus("DITERIMA");
   const siap = byStatus("SIAP");
-  const selesaiHariIni = orders.filter((o) => {
-    const s = normalizeStatus(o);
-    return s === "SELESAI" || s === "DITOLAK";
-  });
+  // Selesai/Batal hari ini dari API (terbaru dulu), dipisah per tab.
+  const selesaiList = orders.filter((o) => normalizeStatus(o) === "SELESAI");
+  const batalList = orders.filter((o) => normalizeStatus(o) === "DITOLAK");
+  const dalamProsesCount = menunggu.length + disiapkan.length + siap.length;
   // Badge nav/sidebar + tombol panel: yang butuh tindakan kasir
   // sekarang = menunggu konfirmasi + siap diambil.
   const badgeCount = menunggu.length + siap.length;
@@ -1058,6 +1069,23 @@ export function SelfOrderProvider({
     );
   }
 
+  /** Kotak mencolok catatan global pelanggan (kartu + detail). */
+  function renderCustomerNoteBox(order: SelfOrder) {
+    const note = order.customerNote?.trim();
+    if (!note) return null;
+    return (
+      <div className="mt-2.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5">
+        <p className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wide text-amber-800">
+          <NotebookPen size={13} />
+          Catatan pelanggan
+        </p>
+        <p className="mt-1 whitespace-pre-wrap break-words text-sm font-semibold text-amber-950">
+          {note}
+        </p>
+      </div>
+    );
+  }
+
   function renderOrderCard(order: SelfOrder) {
     const status = normalizeStatus(order);
     const orderError = errorById[order.id];
@@ -1162,6 +1190,8 @@ export function SelfOrderProvider({
           ))}
         </ul>
 
+        {renderCustomerNoteBox(order)}
+
         {status === "DITOLAK" && order.rejectReason && (
           <p className="mt-2 rounded-lg bg-rose-50 px-2.5 py-2 text-xs text-rose-700">
             Alasan penolakan: {order.rejectReason}
@@ -1181,6 +1211,49 @@ export function SelfOrderProvider({
           {renderActions(order)}
           <div className="mt-2 flex justify-end">{renderPrintButton(order)}</div>
         </div>
+      </article>
+    );
+  }
+
+  /** Kartu ringkas tab Selesai/Batal gaya GoFood Merchant. */
+  function renderCompactCard(order: SelfOrder) {
+    const status = normalizeStatus(order);
+    return (
+      <article
+        key={order.id}
+        onClick={() => openDetail(order)}
+        className="cursor-pointer rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-slate-300 hover:shadow"
+        aria-label={`Detail pesanan antrian ${order.queueNo}, ${order.customerName}`}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="truncate text-lg font-extrabold leading-tight text-slate-900">
+              {order.customerName}
+            </p>
+            <p className="mt-0.5 text-sm text-slate-500">
+              {fmtDateTime(order.createdAt)} · Antrian #{order.queueNo}
+            </p>
+            <p className="mt-2 inline-flex items-center gap-0.5 text-sm font-semibold text-slate-700">
+              {order.items.length} menu
+              <ChevronRight size={15} className="text-slate-400" />
+            </p>
+          </div>
+          <div className="shrink-0 text-right">
+            <span
+              className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${STATUS_BADGE[status]}`}
+            >
+              {STATUS_LABEL[status]}
+            </span>
+            <p className="mt-1.5 text-base font-extrabold text-slate-900">
+              {fmtRp(order.total)}
+            </p>
+          </div>
+        </div>
+        {status === "DITOLAK" && order.rejectReason && (
+          <p className="mt-2 rounded-lg bg-rose-50 px-2.5 py-2 text-xs text-rose-700">
+            Alasan penolakan: {order.rejectReason}
+          </p>
+        )}
       </article>
     );
   }
@@ -1424,6 +1497,8 @@ export function SelfOrderProvider({
               })}
             </ul>
 
+            {renderCustomerNoteBox(order)}
+
             <div className="mt-3 space-y-1 rounded-2xl bg-slate-50 p-3 text-sm">
               <div className="flex items-center justify-between">
                 <span className="text-slate-500">Metode bayar</span>
@@ -1553,6 +1628,18 @@ export function SelfOrderProvider({
             );
           })}
 
+          {order.customerNote?.trim() && (
+            <>
+              <div className={dashed} style={{ margin: "6px 0" }} />
+              <div style={{ fontWeight: 900, letterSpacing: "0.5px" }}>
+                CATATAN PELANGGAN
+              </div>
+              <div style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
+                {order.customerNote.trim()}
+              </div>
+            </>
+          )}
+
           <div className={dashed} style={{ margin: "6px 0" }} />
           <div
             style={{
@@ -1590,7 +1677,13 @@ export function SelfOrderProvider({
   }
 
   const adaPesanan =
-    menunggu.length + disiapkan.length + siap.length + selesaiHariIni.length > 0;
+    dalamProsesCount + selesaiList.length + batalList.length > 0;
+
+  const panelTabs = [
+    { key: "proses", label: "Dalam Proses", badge: dalamProsesCount },
+    { key: "selesai", label: "Selesai", badge: 0 },
+    { key: "batal", label: "Batal", badge: 0 },
+  ] as const;
 
   return (
     <SelfOrderContext.Provider
@@ -1683,6 +1776,35 @@ export function SelfOrderProvider({
               </div>
             </header>
 
+            <nav
+              aria-label="Tab pesanan masuk"
+              className="flex border-b border-slate-200 px-3 sm:px-5"
+            >
+              {panelTabs.map((tab) => {
+                const active = activeTab === tab.key;
+                return (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setActiveTab(tab.key)}
+                    className={`-mb-px flex flex-1 items-center justify-center gap-1.5 border-b-[3px] px-2 py-3 text-[15px] sm:text-base ${
+                      active
+                        ? "border-[#1d4ed8] font-extrabold text-slate-900"
+                        : "border-transparent font-semibold text-slate-400 hover:text-slate-600"
+                    }`}
+                  >
+                    {tab.label}
+                    {tab.badge > 0 && (
+                      <span className="rounded-full bg-[#1d4ed8] px-1.5 py-px text-[11px] font-extrabold text-white">
+                        {tab.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+
             <div className="overflow-y-auto p-3 sm:p-5">
               {loadError && (
                 <div className="mb-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
@@ -1699,13 +1821,43 @@ export function SelfOrderProvider({
                     Pesanan self order baru akan muncul di sini.
                   </p>
                 </div>
+              ) : activeTab === "proses" ? (
+                dalamProsesCount === 0 ? (
+                  <div className="px-4 py-12 text-center">
+                    <CheckCircle2 className="mx-auto mb-3 text-slate-300" size={30} />
+                    <p className="font-semibold text-slate-700">
+                      Tidak ada pesanan dalam proses
+                    </p>
+                    <p className="mt-1 text-sm text-slate-500">
+                      Pesanan self order baru akan muncul di sini.
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    {renderGroup("Menunggu Konfirmasi", menunggu, "MENUNGGU_KONFIRMASI")}
+                    {renderGroup("Disiapkan", disiapkan, "DITERIMA")}
+                    {renderGroup("Siap Diambil", siap, "SIAP")}
+                  </>
+                )
               ) : (
-                <>
-                  {renderGroup("Menunggu Konfirmasi", menunggu, "MENUNGGU_KONFIRMASI")}
-                  {renderGroup("Disiapkan", disiapkan, "DITERIMA")}
-                  {renderGroup("Siap Diambil", siap, "SIAP")}
-                  {renderGroup("Selesai hari ini", selesaiHariIni, "SELESAI")}
-                </>
+                (() => {
+                  const list = activeTab === "selesai" ? selesaiList : batalList;
+                  if (list.length === 0) {
+                    return (
+                      <div className="px-4 py-12 text-center">
+                        <CheckCircle2 className="mx-auto mb-3 text-slate-300" size={30} />
+                        <p className="font-semibold text-slate-700">
+                          {activeTab === "selesai"
+                            ? "Belum ada pesanan selesai hari ini"
+                            : "Tidak ada pesanan batal hari ini"}
+                        </p>
+                      </div>
+                    );
+                  }
+                  return (
+                    <div className="space-y-3">{list.map(renderCompactCard)}</div>
+                  );
+                })()
               )}
             </div>
           </section>

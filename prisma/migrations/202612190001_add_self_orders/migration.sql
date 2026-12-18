@@ -13,6 +13,8 @@
 -- waLog: JSON status kirim WhatsApp per tahap
 -- (diterima/ditolak/siap/lunasDiserahkan: {status,error,at});
 -- waStatus/waError cermin legacy tahap lunasDiserahkan.
+-- customerNote: catatan global pelanggan untuk resto (opsional,
+-- maks 300 karakter di level API; NULL = tanpa catatan).
 -- Tabel fonnte_settings (token + template per tahap) juga runtime
 -- di src/lib/fonnte.ts, kolom templateDiterima/templateDitolak/
 -- templateSiap/templateLunasDiserahkan ditambah aman saat runtime.
@@ -24,6 +26,7 @@ CREATE TABLE IF NOT EXISTS "self_orders" (
     "orderDate" TEXT NOT NULL,
     "customerName" TEXT,
     "customerPhone" TEXT,
+    "customerNote" TEXT,
     "itemsJson" TEXT NOT NULL,
     "total" INTEGER NOT NULL,
     "paymentMethod" TEXT NOT NULL,

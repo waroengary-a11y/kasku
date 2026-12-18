@@ -70,6 +70,8 @@ interface MenuPayload {
 interface OrderResult {
   id: string;
   queueNo: string | number;
+  /** Catatan global pelanggan seperti tersimpan server ("" bila kosong). */
+  customerNote?: string;
   total: number;
   paymentMethod: "QRIS" | "KASIR";
   status: string;
@@ -179,6 +181,8 @@ export function SelfOrderClient() {
   // Form tinjau pesanan (pickup: tanpa nomor meja)
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
+  // Catatan global untuk resto (opsional, maks 300 karakter).
+  const [customerNote, setCustomerNote] = useState("");
   const [nameError, setNameError] = useState("");
   const [phoneError, setPhoneError] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("KASIR");
@@ -315,6 +319,7 @@ export function SelfOrderClient() {
         body: JSON.stringify({
           customerName: name,
           customerPhone: phone,
+          customerNote: customerNote.trim(),
           paymentMethod,
           items: cart.map((it) => ({
             productId: it.product.id,
@@ -344,6 +349,7 @@ export function SelfOrderClient() {
 
   function orderAgain() {
     setCart([]);
+    setCustomerNote("");
     setOrderResult(null);
     setSubmitError("");
     setView("menu");
@@ -351,6 +357,8 @@ export function SelfOrderClient() {
     void loadMenu();
   }
 
+  // Catatan global yang terkirim, untuk ditampilkan di layar sukses.
+  const successNote = (orderResult?.customerNote ?? customerNote).trim();
   const company = menu?.company;
   const mapsUrl = company?.mapsUrl || mapsSearchUrl(company?.name, company?.address);
 
@@ -430,6 +438,14 @@ export function SelfOrderClient() {
                   <span className="text-slate-500">Total</span>
                   <span className="font-extrabold text-[#1d4ed8]">{fmtRp(orderResult.total)}</span>
                 </p>
+                {successNote && (
+                  <p className="flex justify-between gap-3">
+                    <span className="shrink-0 text-slate-500">Catatan</span>
+                    <span className="min-w-0 break-words text-right font-bold text-slate-900">
+                      {successNote}
+                    </span>
+                  </p>
+                )}
               </div>
 
               {orderResult.paymentMethod === "QRIS" && orderResult.qrisAvailable ? (
@@ -645,6 +661,23 @@ export function SelfOrderClient() {
                         {phoneError}
                       </span>
                     )}
+                  </label>
+                  <label className="mt-3.5 block">
+                    <span className="text-[13px] font-bold text-slate-700">
+                      Catatan untuk resto (opsional)
+                    </span>
+                    <textarea
+                      value={customerNote}
+                      maxLength={300}
+                      rows={3}
+                      onChange={(e) => setCustomerNote(e.target.value)}
+                      placeholder="Contoh: tidak pakai sendok, parkir di depan"
+                      aria-label="Catatan untuk resto (opsional)"
+                      className="mt-1.5 w-full resize-none rounded-xl border border-slate-200 px-3.5 py-3 text-[15px] outline-none placeholder:text-slate-400 focus:border-[#1d4ed8]"
+                    />
+                    <span className="mt-1 block text-right text-[11px] text-slate-400">
+                      {customerNote.length}/300
+                    </span>
                   </label>
                 </section>
 

@@ -11,7 +11,10 @@
 // diedit owner): diterima, ditolak, siap, lunasDiserahkan.
 // Placeholder: {nama} {antrian} {total} {metode} {items} {alasan}
 // {maps} (link Google Maps resto, sama dengan tombol Petunjuk Arah
-// di halaman self order; template bawaan tahap siap memakainya).
+// di halaman self order; template bawaan tahap siap memakainya)
+// {catatan} (catatan global pelanggan; template bawaan tahap
+// diterima + siap memakainya). Baris ber-{alasan}/{maps}/{catatan}
+// dibuang bila nilainya kosong.
 // Status kirim per tahap dicatat di self_orders.waLog (JSON);
 // kegagalan kirim tidak menggagalkan transisi status.
 //
@@ -45,6 +48,7 @@ export const FONNTE_DEFAULT_TEMPLATES: FonnteTemplates = {
     "{items}",
     "Total: {total}",
     "Pembayaran: {metode}",
+    "Catatan kamu: {catatan}",
     "",
     "Mohon menunggu, pesananmu sedang kami siapkan. Kami kabari lagi lewat WhatsApp ini kalau sudah siap diambil. Terima kasih!",
   ].join("\n"),
@@ -63,6 +67,7 @@ export const FONNTE_DEFAULT_TEMPLATES: FonnteTemplates = {
     "Nomor antrian: {antrian}",
     "{items}",
     "Total: {total}",
+    "Catatan kamu: {catatan}",
     "",
     "Silakan ambil di kasir dengan menyebutkan nomor antrian {antrian}.",
     "Petunjuk arah ke resto: {maps}",
@@ -95,6 +100,37 @@ const FONNTE_DEFAULT_TEMPLATE_SIAP_TANPA_MAPS = [
   "Total: {total}",
   "",
   "Silakan ambil di kasir dengan menyebutkan nomor antrian {antrian}. Terima kasih!",
+].join("\n");
+
+/**
+ * Template bawaan diterima + siap SEBELUM ada placeholder
+ * {catatan} (siap versi ini sudah ber-{maps}). Pola sama seperti
+ * FONNTE_DEFAULT_TEMPLATE_SIAP_TANPA_MAPS di atas: yang tersimpan
+ * persis bawaan lama diperlakukan sebagai bawaan supaya ikut
+ * template baru ber-{catatan}; ubahan owner tidak disentuh.
+ */
+const FONNTE_DEFAULT_TEMPLATE_DITERIMA_TANPA_CATATAN = [
+  "Halo {nama}, pesanan kamu sudah kami terima.",
+  "",
+  "Nomor antrian: {antrian}",
+  "{items}",
+  "Total: {total}",
+  "Pembayaran: {metode}",
+  "",
+  "Mohon menunggu, pesananmu sedang kami siapkan. Kami kabari lagi lewat WhatsApp ini kalau sudah siap diambil. Terima kasih!",
+].join("\n");
+
+const FONNTE_DEFAULT_TEMPLATE_SIAP_TANPA_CATATAN = [
+  "Halo {nama}, pesanan kamu sudah siap!",
+  "",
+  "Nomor antrian: {antrian}",
+  "{items}",
+  "Total: {total}",
+  "",
+  "Silakan ambil di kasir dengan menyebutkan nomor antrian {antrian}.",
+  "Petunjuk arah ke resto: {maps}",
+  "",
+  "Terima kasih!",
 ].join("\n");
 
 /** Template lama tunggal = template tahap diterima (kompatibilitas). */
@@ -165,15 +201,20 @@ export function ensureFonnteTable(): Promise<void> {
 }
 
 function templatesFromRow(row: FonnteRow | null): FonnteTemplates {
+  // Template tunggal lama yang sudah diedit owner dipakai sebagai
+  // template diterima sampai owner menyimpan template per tahap.
+  const storedDiterima = row?.templateDiterima || row?.template;
   return {
-    // Template tunggal lama yang sudah diedit owner dipakai sebagai
-    // template diterima sampai owner menyimpan template per tahap.
     diterima:
-      row?.templateDiterima || row?.template || FONNTE_DEFAULT_TEMPLATES.diterima,
+      !storedDiterima ||
+      storedDiterima === FONNTE_DEFAULT_TEMPLATE_DITERIMA_TANPA_CATATAN
+        ? FONNTE_DEFAULT_TEMPLATES.diterima
+        : storedDiterima,
     ditolak: row?.templateDitolak || FONNTE_DEFAULT_TEMPLATES.ditolak,
     siap:
       !row?.templateSiap ||
-      row.templateSiap === FONNTE_DEFAULT_TEMPLATE_SIAP_TANPA_MAPS
+      row.templateSiap === FONNTE_DEFAULT_TEMPLATE_SIAP_TANPA_MAPS ||
+      row.templateSiap === FONNTE_DEFAULT_TEMPLATE_SIAP_TANPA_CATATAN
         ? FONNTE_DEFAULT_TEMPLATES.siap
         : row.templateSiap,
     lunasDiserahkan:
@@ -274,8 +315,9 @@ function formatRupiah(value: number): string {
 /**
  * Render template satu tahap. `mapsUrl` = link Google Maps resto
  * ter-resolve (isian owner / fallback pencarian) untuk placeholder
- * {maps}; kosong = baris ber-{maps} dibuang, sama seperti {alasan}.
- * Template lama tanpa {maps} tidak berubah.
+ * {maps}; kosong = baris ber-{maps} dibuang, sama seperti {alasan}
+ * dan {catatan} (catatan global pelanggan, kosong = barisnya
+ * dibuang). Template lama tanpa placeholder itu tidak berubah.
  */
 export function renderFonnteTemplate(
   template: string,
@@ -302,19 +344,22 @@ export function renderFonnteTemplate(
     items,
     alasan: order.rejectReason?.trim() ?? "",
     maps: mapsUrl.trim(),
+    catatan: order.customerNote?.trim() ?? "",
   };
-  // Tanpa alasan / tanpa link maps, baris ber-placeholder itu
-  // dibuang seluruhnya supaya pesan tidak menggantung.
+  // Tanpa alasan / tanpa link maps / tanpa catatan, baris
+  // ber-placeholder itu dibuang seluruhnya supaya pesan tidak
+  // menggantung.
   const source = template
     .split("\n")
     .filter(
       (line) =>
         (values.alasan || !line.includes("{alasan}")) &&
-        (values.maps || !line.includes("{maps}"))
+        (values.maps || !line.includes("{maps}")) &&
+        (values.catatan || !line.includes("{catatan}"))
     )
     .join("\n");
   return source.replace(
-    /\{(nama|antrian|total|metode|items|alasan|maps)\}/g,
+    /\{(nama|antrian|total|metode|items|alasan|maps|catatan)\}/g,
     (_, key: string) => values[key] ?? ""
   );
 }

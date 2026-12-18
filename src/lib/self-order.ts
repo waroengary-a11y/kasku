@@ -139,6 +139,7 @@ export const SELF_ORDER_LIMITS = {
   maxQtyPerItem: 99,
   maxCustomerNameLength: 60,
   maxNoteLength: 200,
+  maxCustomerNoteLength: 300,
   maxVariantOptionsPerItem: 50,
 } as const;
 
@@ -177,6 +178,8 @@ export interface SelfOrder {
   orderDate: string;
   customerName: string;
   customerPhone: string;
+  /** Catatan global pelanggan untuk resto (opsional, "" bila kosong). */
+  customerNote: string;
   items: SelfOrderItemSnapshot[];
   /** JSON mentah itemsJson (sama persis dengan `items` terparse). */
   itemsJson: string;
@@ -204,6 +207,7 @@ interface SelfOrderRow {
   orderDate: string;
   customerName: string | null;
   customerPhone: string | null;
+  customerNote: string | null;
   itemsJson: string;
   total: number;
   paymentMethod: string;
@@ -218,7 +222,7 @@ interface SelfOrderRow {
 }
 
 export const SELF_ORDER_COLUMNS =
-  '"id", "companyId", "queueNo", "orderDate", "customerName", "customerPhone", ' +
+  '"id", "companyId", "queueNo", "orderDate", "customerName", "customerPhone", "customerNote", ' +
   '"itemsJson", "total", "paymentMethod", "status", "invoiceId", "rejectReason", "waLog", "waStatus", "waError", "createdAt", "updatedAt"';
 
 function parseItemsJson(itemsJson: string): SelfOrderItemSnapshot[] {
@@ -293,6 +297,7 @@ export function parseSelfOrderRow(row: SelfOrderRow): SelfOrder {
     orderDate: row.orderDate,
     customerName: row.customerName ?? "",
     customerPhone: row.customerPhone ?? "",
+    customerNote: row.customerNote ?? "",
     items: parseItemsJson(row.itemsJson),
     itemsJson: row.itemsJson,
     total: Number(row.total) || 0,
@@ -318,6 +323,7 @@ export const SELF_ORDERS_CREATE_TABLE_SQL = `CREATE TABLE IF NOT EXISTS "self_or
     "orderDate" TEXT NOT NULL,
     "customerName" TEXT,
     "customerPhone" TEXT,
+    "customerNote" TEXT,
     "itemsJson" TEXT NOT NULL,
     "total" INTEGER NOT NULL,
     "paymentMethod" TEXT NOT NULL,
@@ -345,12 +351,13 @@ export function ensureSelfOrderTable(): Promise<void> {
     ensureTablePromise = (async () => {
       await prisma.$executeRawUnsafe(SELF_ORDERS_CREATE_TABLE_SQL);
       // Kolom tambahan untuk tabel lama yang sudah terbuat sebelum
-      // fitur Fonnte / alur final (rejectReason + waLog per tahap).
+      // fitur Fonnte / alur final (rejectReason + waLog per tahap)
+      // dan sebelum catatan global pelanggan (customerNote).
       const cols = await prisma.$queryRawUnsafe<Array<{ name: string }>>(
         `PRAGMA table_info("self_orders")`
       );
       const names = new Set(cols.map((c: { name: string }) => c.name));
-      for (const column of ["waStatus", "waError", "rejectReason", "waLog"]) {
+      for (const column of ["waStatus", "waError", "rejectReason", "waLog", "customerNote"]) {
         if (!names.has(column)) {
           await prisma.$executeRawUnsafe(
             `ALTER TABLE "self_orders" ADD COLUMN "${column}" TEXT`
@@ -636,6 +643,25 @@ export function validateSelfOrderCustomer(input: SelfOrderCustomerInput): {
   return { customerName, customerPhone };
 }
 
+/**
+ * Catatan global pelanggan untuk resto: opsional (undefined/null/""
+ * = tanpa catatan), harus string bila dikirim, di-trim, maks
+ * SELF_ORDER_LIMITS.maxCustomerNoteLength karakter.
+ */
+export function validateSelfOrderCustomerNote(raw: unknown): string {
+  if (raw === undefined || raw === null) return "";
+  if (typeof raw !== "string") {
+    throw new SelfOrderError("Catatan untuk resto tidak valid.");
+  }
+  const customerNote = raw.trim();
+  if (customerNote.length > SELF_ORDER_LIMITS.maxCustomerNoteLength) {
+    throw new SelfOrderError(
+      `Catatan untuk resto maksimal ${SELF_ORDER_LIMITS.maxCustomerNoteLength} karakter.`
+    );
+  }
+  return customerNote;
+}
+
 // ─── Hitung harga server (fungsi murni, bisa diuji) ─────────
 export interface SelfOrderItemInput {
   productId?: unknown;
@@ -805,6 +831,8 @@ export async function createSelfOrder(input: {
   companyId: string;
   customerName: string;
   customerPhone: string;
+  /** Catatan global pelanggan (opsional, sudah tervalidasi). */
+  customerNote?: string;
   paymentMethod: SelfOrderPaymentMethod;
   items: SelfOrderItemSnapshot[];
   total: number;
@@ -823,7 +851,7 @@ export async function createSelfOrder(input: {
   // pesanan bersamaan tidak membaca MAX yang sama dari aplikasi.
   await prisma.$executeRawUnsafe(
     `INSERT INTO "self_orders" (${SELF_ORDER_COLUMNS})
-     SELECT ?, ?, COALESCE(MAX("queueNo"), 0) + 1, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, ?, ?
+     SELECT ?, ?, COALESCE(MAX("queueNo"), 0) + 1, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, ?, ?
      FROM "self_orders"
      WHERE "companyId" = ? AND "orderDate" = ?`,
     id,
@@ -831,6 +859,7 @@ export async function createSelfOrder(input: {
     orderDate,
     input.customerName,
     input.customerPhone,
+    input.customerNote?.trim() || null,
     JSON.stringify(input.items),
     input.total,
     input.paymentMethod,
