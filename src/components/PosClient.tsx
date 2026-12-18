@@ -654,6 +654,17 @@ export function PosClient({
     );
   }
 
+  // Tombol + baris keranjang: produk bervariasi membuka popup variasi lagi
+  // (kombinasi sama menggabung qty, kombinasi beda jadi baris baru);
+  // produk tanpa variasi qty++ seperti biasa.
+  function incrementItem(it: CartItem) {
+    if (getProductVariantGroups(it.product.id, channelSettings).length > 0) {
+      addToCart(it.product);
+      return;
+    }
+    updateQty(it.cartKey, 1);
+  }
+
   function updateQty(cartKey: string, delta: number) {
     setCart((prev) => {
       return prev
@@ -1560,7 +1571,7 @@ export function PosClient({
                       </span>
                       <button
                         type="button"
-                        onClick={() => updateQty(it.cartKey, 1)}
+                        onClick={() => incrementItem(it)}
                         className="flex h-9 w-9 items-center justify-center rounded-r-xl text-slate-500 hover:bg-slate-50 hover:text-slate-800"
                         aria-label={`Tambah ${it.product.name}`}
                       >
