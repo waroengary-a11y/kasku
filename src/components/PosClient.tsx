@@ -75,6 +75,7 @@ interface CartItem {
   customPrice?: number; // Override harga jika diubah kasir
   variantsLabel?: string;
   variantsExtraPrice?: number;
+  itemNote?: string;
 }
 
 interface CashAccount {
@@ -133,6 +134,7 @@ const fmtIDR = (n: number) =>
 
 // "Rp 13.000" persis formatRupiah APK (fmtIDR menghasilkan "Rp13.000").
 const fmtRp = (n: number) => `Rp ${Math.round(n || 0).toLocaleString("id-ID")}`;
+const fmtRpCompact = (n: number) => `Rp${Math.round(n || 0).toLocaleString("id-ID")}`;
 const parseRpInput = (v: string) => Number(v.replace(/[^0-9]/g, "")) || 0;
 const fmtRpInput = (n: number) => (n > 0 ? n.toLocaleString("id-ID") : "");
 
@@ -257,6 +259,8 @@ export function PosClient({
   const [variantModalProduct, setVariantModalProduct] = useState<ProductItem | null>(null);
   const [variantSelections, setVariantSelections] = useState<Record<string, string[]>>({});
   const [variantError, setVariantError] = useState("");
+  const [variantQty, setVariantQty] = useState(1);
+  const [variantNote, setVariantNote] = useState("");
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const [mobileCheckoutStep, setMobileCheckoutStep] = useState<"review" | "payment">("review");
   const [loggingOut, setLoggingOut] = useState(false);
@@ -292,7 +296,7 @@ export function PosClient({
     changeAmount: number;
     paymentMethod?: string;
     payments?: { method: string; amount: number }[];
-    items: { name: string; qty: number; unitPrice: number; discountRp: number; total: number; imageKey?: string | null; productId?: string }[];
+    items: { name: string; qty: number; unitPrice: number; discountRp: number; total: number; imageKey?: string | null; productId?: string; note?: string }[];
     date: string;
     dateRaw?: string;
   } | null>(null);
@@ -641,6 +645,8 @@ export function PosClient({
       setVariantModalProduct(p);
       setVariantSelections({});
       setVariantError("");
+      setVariantQty(1);
+      setVariantNote("");
       return;
     }
     const priceInfo = getProductPriceInfo(p);
@@ -657,7 +663,7 @@ export function PosClient({
     });
   }
 
-  function confirmAddWithVariants() {
+  function confirmAddWithVariants(options?: { qty?: number; note?: string }) {
     if (!variantModalProduct) return;
     const p = variantModalProduct;
     const groups = getProductVariantGroups(p.id, channelSettings);
@@ -674,7 +680,12 @@ export function PosClient({
     const extraPrice = chosenOptions.reduce((s, o) => s + (o.extraPrice || 0), 0);
     const variantsLabel = chosenOptions.map((o) => o.name).join(", ");
     const sortedIds = chosenOptions.map((o) => o.id).sort().join(",");
-    const cartKey = sortedIds ? `${p.id}__${sortedIds}` : p.id;
+    const qtyToAdd = Math.max(1, Math.floor(options?.qty ?? 1) || 1);
+    const itemNote = (options?.note ?? "").trim().replace(/\s+/g, " ") || undefined;
+    const baseCartKey = sortedIds ? `${p.id}__${sortedIds}` : p.id;
+    const cartKey = itemNote
+      ? `${baseCartKey}__note:${encodeURIComponent(itemNote.toLowerCase())}`
+      : baseCartKey;
     const unitPrice = getProductPrice(p) + extraPrice;
     const autoDiscountRp = getProductPriceInfo(p).autoDiscountRp;
 
@@ -682,7 +693,7 @@ export function PosClient({
       const existing = prev.find((it) => it.cartKey === cartKey);
       if (existing) {
         return prev.map((it) =>
-          it.cartKey === cartKey ? { ...it, qty: it.qty + 1 } : it
+          it.cartKey === cartKey ? { ...it, qty: it.qty + qtyToAdd } : it
         );
       }
       return [
@@ -690,16 +701,19 @@ export function PosClient({
         {
           cartKey,
           product: p,
-          qty: 1,
+          qty: qtyToAdd,
           discountRp: autoDiscountRp,
           customPrice: unitPrice,
           variantsLabel: variantsLabel || undefined,
           variantsExtraPrice: extraPrice,
+          itemNote,
         },
       ];
     });
     setVariantModalProduct(null);
     setVariantSelections({});
+    setVariantQty(1);
+    setVariantNote("");
   }
 
   // Jika channel diganti, sesuaikan harga + diskon otomatis Harga UP
@@ -952,7 +966,10 @@ export function PosClient({
             qty: it.qty,
             unitPrice: it.customPrice ?? getProductPrice(it.product),
             discountRp: it.discountRp,
-            variantsLabel: it.variantsLabel,
+            variantsLabel:
+              [it.variantsLabel, it.itemNote ? `Catatan: ${it.itemNote}` : undefined]
+                .filter(Boolean)
+                .join(", ") || undefined,
           })),
         }),
       });
@@ -999,6 +1016,7 @@ export function PosClient({
             total: lineNet,
             imageKey: it.product.imageKey,
             productId: it.product.id,
+            note: it.itemNote,
           };
         }),
         date: new Date().toLocaleString("id-ID"),
@@ -1891,6 +1909,9 @@ export function PosClient({
                               {it.variantsLabel && (
                                 <p className="mt-0.5 text-[11px] font-bold text-[#7c3aed]">{it.variantsLabel}</p>
                               )}
+                              {it.itemNote && (
+                                <p className="mt-0.5 text-[11px] text-slate-500">Catatan: {it.itemNote}</p>
+                              )}
                               {currentPrice <= 0 ? (
                                 <span className="mt-1.5 inline-flex items-center gap-1 rounded-lg bg-[#ffedd5] px-2 py-1 text-xs font-bold text-[#c2410c]">
                                   <AlertTriangle size={12} /> Harga belum diatur
@@ -2700,11 +2721,153 @@ export function PosClient({
         </div>
       )}
 
-      {/* Modal Pilih Variasi Menu */}
+      {/* Modal Pilih Variasi Menu: mobile bottom-sheet ala ShopeeFood (aksen biru KASKU), desktop tetap popup lama */}
       {variantModalProduct && (() => {
         const groups = getProductVariantGroups(variantModalProduct.id, channelSettings);
+        const priceInfo = getProductPriceInfo(variantModalProduct);
+        const chosenExtraPrice = groups.reduce((sum, g) => {
+          const selIds = variantSelections[g.id] ?? [];
+          return sum + g.options.filter((o) => selIds.includes(o.id)).reduce((acc, o) => acc + (o.extraPrice || 0), 0);
+        }, 0);
+        const unitPayPrice = priceInfo.payPrice + chosenExtraPrice;
+        const strikePrice = priceInfo.autoDiscountRp > 0
+          ? priceInfo.price + chosenExtraPrice
+          : priceInfo.hasPromoStrike
+            ? priceInfo.originalPrice + chosenExtraPrice
+            : 0;
+        const toggleOption = (g: (typeof groups)[number], optId: string, sel: boolean) => {
+          setVariantError("");
+          setVariantSelections((prev) => {
+            const curr = prev[g.id] ?? [];
+            if (g.selectionType === "single") {
+              return { ...prev, [g.id]: sel ? [] : [optId] };
+            }
+            return {
+              ...prev,
+              [g.id]: sel ? curr.filter((id) => id !== optId) : [...curr, optId],
+            };
+          });
+        };
         return (
-          <div className="print:hidden fixed inset-0 bg-[rgba(15,23,42,0.55)] lg:bg-black/50 z-50 flex items-end lg:items-center justify-center lg:p-4">
+          <>
+          <div
+            className="print:hidden fixed inset-0 z-50 flex items-end justify-center bg-[rgba(15,23,42,0.55)] lg:hidden"
+            onMouseDown={(event) => { if (event.target === event.currentTarget) setVariantModalProduct(null); }}
+          >
+            <div className="flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[20px] bg-white shadow-2xl">
+              <div className="relative shrink-0 px-4 py-4">
+                <h3 className="text-center text-[17px] font-extrabold text-slate-900">Tambahkan Menu</h3>
+                <button
+                  type="button"
+                  aria-label="Tutup"
+                  onClick={() => setVariantModalProduct(null)}
+                  className="absolute right-3 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center text-slate-700"
+                >
+                  <X size={22} />
+                </button>
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+                <div className="flex items-center gap-3 px-4 pb-4">
+                  <div className="flex h-[72px] w-[72px] shrink-0 items-center justify-center overflow-hidden rounded-xl bg-slate-100">
+                    {variantModalProduct.imageKey ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={`/api/products/${variantModalProduct.id}/image?v=${encodeURIComponent(variantModalProduct.imageKey)}`} alt={variantModalProduct.name} loading="lazy" decoding="async" className="h-full w-full object-cover" />
+                    ) : (
+                      <span className="px-1 text-center text-[10px] text-slate-400">Foto menu</span>
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <h4 className="line-clamp-2 text-base font-extrabold leading-tight text-slate-900">{variantModalProduct.name}</h4>
+                    <p className="mt-1.5 flex flex-wrap items-baseline gap-x-2">
+                      <span className="text-[17px] font-extrabold text-[#1d4ed8]">{fmtRpCompact(unitPayPrice)}</span>
+                      {strikePrice > unitPayPrice && (
+                        <span className="text-[13px] text-slate-400 line-through">{fmtRpCompact(strikePrice)}</span>
+                      )}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2.5">
+                    <button
+                      type="button"
+                      aria-label="Kurangi jumlah"
+                      disabled={variantQty <= 1}
+                      onClick={() => setVariantQty((q) => Math.max(1, q - 1))}
+                      className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-300 text-slate-600 disabled:opacity-40"
+                    >
+                      <Minus size={18} />
+                    </button>
+                    <span className="min-w-5 text-center text-[15px] font-extrabold text-slate-900">{variantQty}</span>
+                    <button
+                      type="button"
+                      aria-label="Tambah jumlah"
+                      onClick={() => setVariantQty((q) => q + 1)}
+                      className="flex h-8 w-8 items-center justify-center rounded-full bg-[#1d4ed8] text-white"
+                    >
+                      <Plus size={18} />
+                    </button>
+                  </div>
+                </div>
+                {groups.map((g) => (
+                  <div key={g.id}>
+                    <div className="flex items-center justify-between bg-[#f5f5f5] px-4 py-2.5">
+                      <span className="text-[15px] font-bold text-slate-800">
+                        {g.name} ({g.selectionType === "single" ? "Pilih 1" : "Bisa lebih"})
+                      </span>
+                      {g.required && <span className="text-xs font-bold text-[#dc2626]">Wajib</span>}
+                    </div>
+                    <div>
+                      {g.options.map((opt) => {
+                        const sel = (variantSelections[g.id] ?? []).includes(opt.id);
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            aria-pressed={sel}
+                            onClick={() => toggleOption(g, opt.id, sel)}
+                            className="flex w-full items-center justify-between gap-3 border-b border-slate-100 px-4 py-3 text-left active:bg-slate-50"
+                          >
+                            <span className="min-w-0">
+                              <span className="block text-[15px] text-slate-800">{opt.name}</span>
+                              <span className="mt-0.5 block text-[13px] text-slate-500">{fmtRpCompact(opt.extraPrice || 0)}</span>
+                            </span>
+                            <span className={`flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[4px] border ${sel ? "border-[#1d4ed8] bg-[#1d4ed8] text-white" : "border-slate-300 bg-white text-transparent"}`}>
+                              <Check size={16} strokeWidth={3} />
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+                <label className="flex items-center gap-3 px-4 py-4">
+                  <NotebookPen size={20} className="shrink-0 text-slate-500" />
+                  <input
+                    type="text"
+                    value={variantNote}
+                    maxLength={200}
+                    onChange={(e) => setVariantNote(e.target.value)}
+                    placeholder="Catatan untuk Restoran"
+                    aria-label="Catatan untuk Restoran"
+                    className="min-w-0 flex-1 bg-transparent text-[15px] text-slate-800 outline-none placeholder:text-slate-400"
+                  />
+                </label>
+                {variantError && (
+                  <p role="alert" className="mx-4 mb-3 rounded-xl bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+                    {variantError}
+                  </p>
+                )}
+              </div>
+              <div className="shrink-0 px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-3">
+                <button
+                  type="button"
+                  onClick={() => confirmAddWithVariants({ qty: variantQty, note: variantNote })}
+                  className="w-full rounded-xl bg-[#1d4ed8] py-3.5 text-[15px] font-extrabold text-white active:bg-[#1e40af]"
+                >
+                  Masukkan ke Keranjang - {fmtRpCompact(unitPayPrice * variantQty)}
+                </button>
+              </div>
+            </div>
+          </div>
+          <div className="print:hidden fixed inset-0 bg-black/50 z-50 hidden lg:flex items-center justify-center p-4">
             <div className="bg-white rounded-t-3xl lg:rounded-3xl max-w-none lg:max-w-sm w-full max-h-[92dvh] overflow-y-auto p-5 lg:p-6 space-y-4 shadow-2xl">
               <h3 className="font-extrabold lg:font-bold text-slate-900 text-xl lg:text-base">
                 Pilih Variasi — {variantModalProduct.name}
@@ -2772,7 +2935,7 @@ export function PosClient({
                 </button>
                 <button
                   type="button"
-                  onClick={confirmAddWithVariants}
+                  onClick={() => confirmAddWithVariants()}
                   className="flex-1 py-3.5 lg:py-2.5 rounded-xl bg-[#2563eb] lg:bg-blue-600 text-white text-[15px] lg:text-sm font-extrabold lg:font-bold hover:bg-blue-700"
                 >
                   Tambah ke Keranjang
@@ -2780,6 +2943,7 @@ export function PosClient({
               </div>
             </div>
           </div>
+          </>
         );
       })()}
 
@@ -2916,6 +3080,9 @@ export function PosClient({
                           {it.qty} × {fmtRp(it.unitPrice)}
                           {it.discountRp > 0 ? ` (Disc -${fmtRp(it.discountRp)})` : ""}
                         </span>
+                        {it.note && (
+                          <span className="mt-0.5 block text-[12px] text-slate-500">Catatan: {it.note}</span>
+                        )}
                       </span>
                       <span className="shrink-0 text-[15px] font-extrabold text-slate-900">{fmtRp(it.total)}</span>
                     </div>
@@ -2995,6 +3162,9 @@ export function PosClient({
                       {it.qty} x {fmtIDR(it.unitPrice)}
                       {it.discountRp > 0 ? ` (Disc -${fmtIDR(it.discountRp)}/pcs)` : ""}
                     </div>
+                    {it.note && (
+                      <div className="text-[10px] text-slate-600">Catatan: {it.note}</div>
+                    )}
                   </div>
                 ))}
               </div>
