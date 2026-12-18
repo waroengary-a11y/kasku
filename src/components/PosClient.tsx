@@ -1375,10 +1375,12 @@ export function PosClient({
                     <div className="min-w-0">
                       <span className="block truncate text-[10px] font-semibold text-slate-400">{p.categoryName}</span>
                       <h3 className="mt-0.5 line-clamp-2 text-sm font-bold leading-tight text-slate-900">{p.name}</h3>
-                      <span className="mt-1 block text-sm font-extrabold text-blue-600">{fmtIDR(priceInfo.price)}</span>
+                      <span className="mt-1 block text-sm font-extrabold text-blue-600">
+                        {fmtIDR(priceInfo.autoDiscountRp > 0 ? priceInfo.payPrice : priceInfo.price)}
+                      </span>
                       {priceInfo.autoDiscountRp > 0 && (
-                        <span className="block text-[10px] font-semibold text-emerald-600">
-                          Bayar {fmtIDR(priceInfo.payPrice)} · diskon otomatis
+                        <span className="block text-[10px] text-slate-400 line-through">
+                          {fmtIDR(priceInfo.price)}
                         </span>
                       )}
                     </div>
@@ -1402,15 +1404,15 @@ export function PosClient({
                   <div className="hidden sm:flex mt-3 pt-2 border-t border-slate-100 items-center justify-between">
                     <div>
                       <span className="font-extrabold text-blue-600 text-sm block">
-                        {fmtIDR(priceInfo.price)}
+                        {fmtIDR(priceInfo.autoDiscountRp > 0 ? priceInfo.payPrice : priceInfo.price)}
                       </span>
                       {priceInfo.hasPromoStrike ? (
                         <span className="text-[10px] text-slate-400 line-through block">
                           {fmtIDR(priceInfo.originalPrice)}
                         </span>
                       ) : priceInfo.autoDiscountRp > 0 ? (
-                        <span className="text-[10px] font-semibold text-emerald-600 block">
-                          Bayar {fmtIDR(priceInfo.payPrice)} · diskon otomatis
+                        <span className="text-[10px] text-slate-400 line-through block">
+                          {fmtIDR(priceInfo.price)}
                         </span>
                       ) : null}
                     </div>
