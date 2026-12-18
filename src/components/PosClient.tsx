@@ -2812,7 +2812,6 @@ export function PosClient({
                       <span className="text-[15px] font-bold text-slate-800">
                         {g.name} ({g.selectionType === "single" ? "Pilih 1" : "Bisa lebih"})
                       </span>
-                      {g.required && <span className="text-xs font-bold text-[#dc2626]">Wajib</span>}
                     </div>
                     <div>
                       {g.options.map((opt) => {
