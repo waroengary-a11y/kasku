@@ -1,4 +1,6 @@
 import { requirePageSession } from "@/lib/require-page-session";
+import { readSessionCookie } from "@/lib/auth";
+import { SelfOrderClient } from "@/components/SelfOrderClient";
 import { redirect } from "next/navigation";
 import { getFirstAllowedPage, hasPagePermission } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
@@ -49,6 +51,10 @@ function buildAgingBuckets(
 }
 
 export default async function HomePage() {
+  // Publik (tanpa sesi): UI Self Order pickup. Ada sesi: dashboard seperti biasa.
+  const sessionCookie = await readSessionCookie();
+  if (!sessionCookie) return <SelfOrderClient />;
+
   const { session, company, isOwner, permissions } = await requirePageSession();
 
   if (!isOwner) {

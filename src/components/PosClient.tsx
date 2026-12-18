@@ -54,6 +54,7 @@ import {
   splitChange, splitRemaining, togglePayMethod, type PayLeg,
 } from "@/lib/pos-split";
 import { useEmployeeNavigation } from "@/components/EmployeeNavigationProvider";
+import { SelfOrderProvider, SelfOrderTrigger } from "@/components/SelfOrderPanel";
 
 interface ProductItem {
   id: string;
@@ -1035,6 +1036,11 @@ export function PosClient({
   }
 
   return (
+    <SelfOrderProvider
+      tunaiCashAccountId={activeShift?.cashAccountId ?? selectedCashId}
+      qrisCashAccountId={paymentAccountMappings.QRIS}
+      isOwner={isOwner}
+    >
     <div className="min-h-screen lg:h-screen lg:overflow-hidden bg-[#eef2ff] lg:bg-slate-100 flex flex-col pb-40 lg:pb-0 print:min-h-0 print:h-auto print:overflow-visible print:bg-white print:pb-0">
       {/* Header mobile sama APK: biru flat, judul kiri, avatar kasir / hamburger owner */}
       <header className="lg:hidden bg-[#1d4ed8] text-white px-3 py-3 flex items-center gap-3 sticky top-0 z-30 print:hidden">
@@ -1049,6 +1055,7 @@ export function PosClient({
             <div className="text-xs text-white/85 mt-px truncate">Transaksi Penjualan</div>
           )}
         </div>
+        <SelfOrderTrigger variant="mobile" />
         {isOwner ? (
           <Link href="/" className="flex h-10 w-10 items-center justify-center text-white" aria-label="Menu">
             <Menu size={22} />
@@ -1125,6 +1132,7 @@ export function PosClient({
 
         {/* Tipe Pelanggan / Channel Selector & Akun */}
         <div className="flex items-center gap-2 min-w-0">
+          <SelfOrderTrigger variant="desktop" />
           <div className="flex items-center bg-slate-100 p-1 rounded-2xl border border-slate-200 min-w-0">
             <Users className="w-4 h-4 text-slate-500 ml-2 mr-1 hidden md:block" />
             <div className="flex gap-1 overflow-x-auto no-scrollbar">
@@ -3241,5 +3249,6 @@ export function PosClient({
         </div>
       )}
     </div>
+    </SelfOrderProvider>
   );
 }

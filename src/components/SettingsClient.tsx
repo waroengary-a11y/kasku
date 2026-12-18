@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Sparkles } from "lucide-react";
+import { QrCode, Sparkles, Trash2, Upload } from "lucide-react";
 
 interface CompanyInfo {
   name: string;
@@ -21,6 +21,177 @@ interface CompanyInfo {
 interface UserInfo {
   name: string;
   email: string;
+}
+
+// Kartu upload QRIS untuk halaman self order (owner).
+// API: POST/DELETE /api/self-order/qris-image (multipart field "file"),
+// GET publik gambarnya (404 bila belum ada -> pratinjau disembunyikan).
+function SelfOrderQrisCard() {
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [loadingPreview, setLoadingPreview] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState("");
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const previewUrlRef = useRef<string | null>(null);
+
+  async function loadPreview() {
+    setLoadingPreview(true);
+    try {
+      const res = await fetch(`/api/self-order/qris-image?t=${Date.now()}`, {
+        cache: "no-store",
+      });
+      if (previewUrlRef.current) {
+        URL.revokeObjectURL(previewUrlRef.current);
+        previewUrlRef.current = null;
+      }
+      if (!res.ok) {
+        setPreviewUrl(null);
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      previewUrlRef.current = url;
+      setPreviewUrl(url);
+    } catch {
+      setPreviewUrl(null);
+    } finally {
+      setLoadingPreview(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadPreview();
+    return () => {
+      if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function handleUpload(file: File) {
+    setBusy(true);
+    setError("");
+    setSaved("");
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const res = await fetch("/api/self-order/qris-image", {
+        method: "POST",
+        body: form,
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setError(data.error || "Gagal mengunggah gambar QRIS.");
+        return;
+      }
+      setSaved("Gambar QRIS berhasil disimpan.");
+      await loadPreview();
+    } catch {
+      setError("Terjadi kesalahan jaringan.");
+    } finally {
+      setBusy(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  }
+
+  async function handleDelete() {
+    if (!window.confirm("Hapus gambar QRIS self order?")) return;
+    setBusy(true);
+    setError("");
+    setSaved("");
+    try {
+      const res = await fetch("/api/self-order/qris-image", {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setError(data.error || "Gagal menghapus gambar QRIS.");
+        return;
+      }
+      setSaved("Gambar QRIS berhasil dihapus.");
+      await loadPreview();
+    } catch {
+      setError("Terjadi kesalahan jaringan.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
+      <div>
+        <h2 className="flex items-center gap-2 font-semibold text-slate-900">
+          <QrCode className="w-4 h-4 text-violet-600" />
+          QRIS Self Order
+        </h2>
+        <p className="text-xs text-slate-500 mt-0.5">
+          Gambar QRIS ini tampil di halaman self order saat pelanggan memilih
+          bayar QRIS. Unggah QRIS statis toko (PNG/JPG).
+        </p>
+      </div>
+      {saved && (
+        <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-700">
+          {saved}
+        </div>
+      )}
+      {error && (
+        <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700">
+          {error}
+        </div>
+      )}
+      {loadingPreview ? (
+        <div className="h-44 animate-pulse rounded-xl bg-slate-100" />
+      ) : previewUrl ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={previewUrl}
+          alt="QRIS Self Order"
+          className="mx-auto max-h-64 w-auto rounded-xl border border-slate-200 object-contain"
+        />
+      ) : (
+        <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-xs text-slate-500">
+          Belum ada gambar QRIS. Pelanggan self order belum bisa melihat QRIS
+          sampai gambar diunggah.
+        </div>
+      )}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) void handleUpload(file);
+        }}
+      />
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => fileInputRef.current?.click()}
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-violet-600 text-white text-sm font-medium hover:bg-violet-700 disabled:opacity-60"
+        >
+          <Upload className="w-4 h-4" />
+          {busy
+            ? "Memproses..."
+            : previewUrl
+              ? "Ganti Gambar QRIS"
+              : "Unggah Gambar QRIS"}
+        </button>
+        {previewUrl && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handleDelete()}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-rose-200 text-sm font-medium text-rose-600 hover:bg-rose-50 disabled:opacity-60"
+          >
+            <Trash2 className="w-4 h-4" />
+            Hapus
+          </button>
+        )}
+      </div>
+    </div>
+  );
 }
 
 export function SettingsClient({
@@ -361,6 +532,8 @@ export function SettingsClient({
         </div>
 
         <div className="space-y-6">
+          {isOwner && <SelfOrderQrisCard />}
+
           <div className="bg-white rounded-xl border border-slate-200 p-6">
             <h2 className="font-semibold text-slate-900 mb-3">Penomoran Otomatis</h2>
             <div className="grid grid-cols-3 gap-2 text-xs">

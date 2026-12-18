@@ -1,0 +1,100 @@
+import { NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+import { getChannelSettings } from "@/lib/channel-settings-server";
+import { getProductVariantGroups, resolveChannelPrice } from "@/lib/channel-settings";
+import { getPublicSelfOrderCompany, isSelfOrderQrisAvailable } from "@/lib/self-order";
+
+// GET /api/self-order/menu — PUBLIK (tanpa login).
+// Hanya data jualan tenant publik: nama/alamat/telepon toko, kategori,
+// dan produk isSold=true dengan harga offline ter-resolve. TIDAK ada
+// buyPrice/HPP/stok/resep/komisi di respons ini.
+export async function GET() {
+  try {
+    const company = await getPublicSelfOrderCompany();
+    if (!company) {
+      return NextResponse.json({ error: "Toko belum tersedia." }, { status: 404 });
+    }
+
+    const [settings, products, categories, qrisAvailable] = await Promise.all([
+      getChannelSettings(company.id),
+      prisma.product.findMany({
+        where: { companyId: company.id, isSold: true },
+        select: {
+          id: true,
+          name: true,
+          categoryId: true,
+          sellPrice: true,
+          imageKey: true,
+          category: { select: { id: true, name: true } },
+        },
+        orderBy: { name: "asc" },
+      }),
+      prisma.productCategory.findMany({
+        where: { companyId: company.id },
+        select: { id: true, name: true },
+        orderBy: { name: "asc" },
+      }),
+      isSelfOrderQrisAvailable(company.id),
+    ]);
+
+    type MenuProductRow = {
+      id: string;
+      name: string;
+      categoryId: string | null;
+      sellPrice: unknown;
+      imageKey: string | null;
+      category: { id: string; name: string } | null;
+    };
+    type MenuCategoryRow = { id: string; name: string };
+    const usedCategoryIds = new Set(
+      products
+        .map((p: MenuProductRow) => p.categoryId)
+        .filter((id: string | null): id is string => Boolean(id))
+    );
+
+    return NextResponse.json(
+      {
+        company: { name: company.name, address: company.address, phone: company.phone },
+        // Hanya kategori yang punya produk dijual, supaya tab menu tidak kosong.
+        categories: categories.filter((c: MenuCategoryRow) => usedCategoryIds.has(c.id)),
+        products: products.map((product: MenuProductRow) => {
+          const resolved = resolveChannelPrice(
+            Math.round(Number(product.sellPrice) || 0),
+            product.id,
+            "offline",
+            settings
+          );
+          return {
+            id: product.id,
+            name: product.name,
+            categoryId: product.categoryId,
+            categoryName: product.category?.name ?? null,
+            hasImage: Boolean(product.imageKey),
+            price: Math.round(resolved.price),
+            payPrice: Math.round(resolved.payPrice),
+            upPrice: Math.round(resolved.upPrice),
+            originalPrice: Math.round(resolved.originalPrice),
+            hasPromoStrike: resolved.hasPromoStrike,
+            autoDiscountRp: Math.round(resolved.autoDiscountRp),
+            variantGroups: getProductVariantGroups(product.id, settings).map((group) => ({
+              id: group.id,
+              name: group.name,
+              selectionType: group.selectionType,
+              required: Boolean(group.required),
+              options: group.options.map((option) => ({
+                id: option.id,
+                name: option.name,
+                extraPrice: Math.max(0, Math.round(Number(option.extraPrice) || 0)),
+              })),
+            })),
+          };
+        }),
+        qrisAvailable,
+      },
+      { headers: { "Cache-Control": "no-store" } }
+    );
+  } catch (err) {
+    console.error("[GET /api/self-order/menu]", err);
+    return NextResponse.json({ error: "Gagal memuat menu." }, { status: 500 });
+  }
+}
