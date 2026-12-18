@@ -1,0 +1,56 @@
+"use client";
+
+// Halaman khusus Pesanan Masuk (self order pickup) — menu nav tersendiri
+// di bottom nav mobile + sidebar desktop. Isi panel sama persis dengan
+// panel di layar Kasir (SelfOrderPanel pageMode): terima/batalkan,
+// verifikasi QRIS, status WhatsApp.
+
+import { useEffect, useState } from "react";
+import { SelfOrderProvider } from "@/components/SelfOrderPanel";
+
+export function PesananMasukClient({
+  isOwner,
+  cashAccountIds,
+  tunaiMappingId,
+  qrisCashAccountId,
+}: {
+  isOwner: boolean;
+  cashAccountIds: string[];
+  tunaiMappingId?: string;
+  qrisCashAccountId?: string;
+}) {
+  const fallbackTunaiId =
+    tunaiMappingId && cashAccountIds.includes(tunaiMappingId)
+      ? tunaiMappingId
+      : cashAccountIds[0];
+  const [shiftCashAccountId, setShiftCashAccountId] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const res = await fetch("/api/pos/shift", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json().catch(() => ({}));
+        const id = data.activeShift?.cashAccountId;
+        if (alive && typeof id === "string" && id) setShiftCashAccountId(id);
+      } catch {
+        // Checkout server tetap memvalidasi shift; fallback akun tunai dipakai.
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  return (
+    <SelfOrderProvider
+      pageMode
+      isOwner={isOwner}
+      tunaiCashAccountId={shiftCashAccountId ?? fallbackTunaiId}
+      qrisCashAccountId={qrisCashAccountId}
+    >
+      <></>
+    </SelfOrderProvider>
+  );
+}

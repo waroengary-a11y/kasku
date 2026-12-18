@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useState, useEffect, useRef } from "react";
 import { hasPagePermission, type PagePermission } from "@/lib/permissions";
 import { useEmployeeNavigation } from "@/components/EmployeeNavigationProvider";
+import { SelfOrderNavBadge } from "@/components/SelfOrderPanel";
 import {
   ArrowLeft,
   Menu,
@@ -70,6 +71,7 @@ interface AppShellProps {
 
 const navItems = [
   { href: "/kasir", label: "Kasir POS", Icon: IconKasir, permission: "pos" },
+  { href: "/pesanan-masuk", label: "Pesanan Masuk", Icon: ShoppingBag, permission: "pos" },
   { href: "/kehadiran", label: "Kehadiran", Icon: UserCheck, permission: "attendance" },
   { href: "/penggajian", label: "Penggajian", Icon: Banknote, permission: "payroll" },
   { href: "/riwayat-shift", label: "Riwayat Shift", Icon: History, permission: "shifts" },
@@ -105,6 +107,7 @@ function getBreadcrumbLabel(pathname: string) {
   if (pathname === "/home") return "Ringkasan";
   if (pathname.startsWith("/pembelian")) return "Pembelian";
   if (pathname.startsWith("/biaya")) return "Biaya";
+  if (pathname.startsWith("/pesanan-masuk")) return "Pesanan Masuk";
   if (pathname.startsWith("/kehadiran")) return "Kehadiran";
   if (pathname.startsWith("/penggajian")) return "Penggajian";
   if (pathname.startsWith("/riwayat-shift")) return "Riwayat Shift";
@@ -429,6 +432,16 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
               >
                 <Home size={19} className={pathname === "/home" ? "text-yellow-300" : "text-white"} />
                 <span>Beranda</span>
+              </Link>
+
+              <Link
+                href="/pesanan-masuk"
+                onClick={() => setMobileOpen(false)}
+                className={`${canAccess("pos") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl font-semibold text-sm transition ${pathname.startsWith("/pesanan-masuk") ? "text-yellow-300 font-bold" : "text-white/90 hover:text-white hover:bg-white/10"}`}
+              >
+                <ShoppingBag size={19} className={pathname.startsWith("/pesanan-masuk") ? "text-yellow-300" : "text-white"} />
+                <span className="flex-1">Pesanan Masuk</span>
+                <SelfOrderNavBadge />
               </Link>
 
               {/* Penjualan (Expandable) */}
@@ -915,6 +928,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
             >
               <Icon />
               {!collapsed && <span>{label}</span>}
+              {href === "/pesanan-masuk" && <SelfOrderNavBadge className="ml-auto" />}
             </Link>
           ))}
           <Link

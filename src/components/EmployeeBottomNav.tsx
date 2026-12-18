@@ -26,6 +26,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { hasPagePermission, type PagePermission } from "@/lib/permissions";
+import { SelfOrderNavBadge } from "@/components/SelfOrderPanel";
 
 interface MenuItem {
   label: string;
@@ -57,6 +58,16 @@ const menuItems: MenuItem[] = [
   { label: "Pemetaan Pembayaran", shortLabel: "Pemetaan", href: "/pengaturan/pemetaan-pembayaran", permission: "paymentMapping", Icon: CreditCard },
   { label: "Pengaturan Promo", shortLabel: "Promo", href: "/pengaturan/promo", permission: "channelSettings", Icon: Tag },
   { label: "Daftar Perusahaan", shortLabel: "Perusahaan", href: "/perusahaan", permission: "companies", Icon: Building2 },
+];
+
+// Bottom nav kasir (samakan APK): Beranda, Belanja, Kasir tengah,
+// Pesanan Masuk, Laporan. Kehadiran pindah ke menu balon avatar kasir.
+const kasirNavItems = [
+  { label: "Beranda", href: "/home", Icon: Home },
+  { label: "Belanja", href: "/pembelian", Icon: ShoppingCart },
+  { label: "Kasir", href: "/kasir", Icon: Wallet },
+  { label: "Pesanan", href: "/pesanan-masuk", Icon: ShoppingBag },
+  { label: "Laporan", href: "/laporan", Icon: BarChart3 },
 ];
 
 function matchesPath(pathname: string, href: string) {
@@ -119,6 +130,44 @@ export function EmployeeBottomNav({
             <span className="h-2 w-10 rounded bg-slate-200" />
           </span>
         ))}
+      </nav>
+    );
+  }
+
+  const isKasirNav = isOwner || hasPagePermission(permissions, "pos");
+  if (isKasirNav) {
+    return (
+      <nav aria-label="Navigasi bawah" className="fixed inset-x-0 bottom-0 z-50 grid grid-cols-5 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-6px_22px_rgba(15,23,42,0.08)] lg:hidden">
+        {kasirNavItems.map(({ label, href, Icon }) => {
+          const active =
+            href === "/pembelian"
+              ? pathname.startsWith("/pembelian") || pathname.startsWith("/biaya")
+              : matchesPath(pathname, href);
+          const center = href === "/kasir";
+          return (
+            <Link
+              key={href}
+              href={href}
+              aria-current={active ? "page" : undefined}
+              aria-label={href === "/pesanan-masuk" ? "Pesanan Masuk" : label}
+              className={`relative flex min-w-0 flex-col items-center justify-center gap-1 px-1 py-2 text-[10px] font-semibold ${active ? "text-blue-700" : "text-slate-500 hover:text-slate-800"}`}
+            >
+              {center ? (
+                <span className={`-mt-5 flex h-12 w-12 items-center justify-center rounded-full text-white shadow-lg shadow-blue-600/30 ring-4 ring-white ${active ? "bg-blue-700" : "bg-blue-600"}`}>
+                  <Icon size={22} strokeWidth={2.5} />
+                </span>
+              ) : (
+                <span className="relative">
+                  <Icon size={20} strokeWidth={active ? 2.5 : 2} />
+                  {href === "/pesanan-masuk" && (
+                    <SelfOrderNavBadge className="absolute -right-3 -top-2 ring-2 ring-white" />
+                  )}
+                </span>
+              )}
+              <span className="max-w-full truncate">{label}</span>
+            </Link>
+          );
+        })}
       </nav>
     );
   }

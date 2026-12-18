@@ -116,8 +116,11 @@ export function SelfOrderProvider({
   tunaiCashAccountId,
   qrisCashAccountId,
   isOwner,
+  pageMode = false,
 }: {
   children: ReactNode;
+  /** true: panel tampil sebagai isi halaman /pesanan-masuk, bukan modal. */
+  pageMode?: boolean;
   /** Akun kas untuk Tunai: akun shift aktif, fallback pilihan kas owner. */
   tunaiCashAccountId?: string;
   /** Akun hasil pemetaan pembayaran QRIS (channelSettings.paymentAccountMappings.QRIS). */
@@ -125,7 +128,7 @@ export function SelfOrderProvider({
   isOwner: boolean;
 }) {
   const [orders, setOrders] = useState<SelfOrder[]>([]);
-  const [panelOpen, setPanelOpen] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(pageMode);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [flash, setFlash] = useState(false);
@@ -411,18 +414,18 @@ export function SelfOrderProvider({
         </button>
       )}
 
-      {panelOpen && (
+      {(pageMode || panelOpen) && (
         <div
-          className="print:hidden fixed inset-0 z-[70] flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4"
+          className={pageMode ? "print:hidden" : "print:hidden fixed inset-0 z-[70] flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4"}
           onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setPanelOpen(false);
+            if (!pageMode && event.target === event.currentTarget) setPanelOpen(false);
           }}
         >
           <section
-            role="dialog"
-            aria-modal="true"
+            role={pageMode ? undefined : "dialog"}
+            aria-modal={pageMode ? undefined : true}
             aria-labelledby="self-order-title"
-            className="flex max-h-[88vh] w-full flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:max-w-2xl sm:rounded-2xl"
+            className={pageMode ? "flex w-full flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm" : "flex max-h-[88vh] w-full flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:max-w-2xl sm:rounded-2xl"}
           >
             <header className="flex items-start justify-between gap-3 border-b border-slate-200 p-4 sm:p-5">
               <div>
@@ -453,6 +456,7 @@ export function SelfOrderProvider({
                 >
                   <RefreshCw size={18} className={loading ? "animate-spin" : ""} />
                 </button>
+                {!pageMode && (
                 <button
                   type="button"
                   onClick={() => setPanelOpen(false)}
@@ -461,6 +465,7 @@ export function SelfOrderProvider({
                 >
                   <X size={19} />
                 </button>
+                )}
               </div>
             </header>
 
@@ -814,5 +819,51 @@ export function SelfOrderTrigger({
         </span>
       )}
     </button>
+  );
+}
+
+/**
+ * Badge jumlah pesanan menunggu untuk nav (bottom nav mobile + sidebar
+ * desktop). Polling diam 15 detik; bunyi/toast tetap dari SelfOrderProvider
+ * di layar Kasir / halaman Pesanan Masuk agar tidak dobel.
+ */
+export function SelfOrderNavBadge({ className = "" }: { className?: string }) {
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      try {
+        const res = await fetch("/api/self-order/orders", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json().catch(() => ({}));
+        const list: SelfOrder[] = Array.isArray(data.orders) ? data.orders : [];
+        if (alive) {
+          setCount(
+            list.filter(
+              (o) =>
+                o.status === "MENUNGGU_VERIFIKASI" ||
+                o.status === "MENUNGGU_BAYAR_KASIR",
+            ).length,
+          );
+        }
+      } catch {
+        // diam: badge bukan jalur kritis
+      }
+    };
+    void load();
+    const timer = window.setInterval(() => void load(), 15000);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+  if (count === 0) return null;
+  return (
+    <span
+      aria-label={`${count} pesanan menunggu`}
+      className={`flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1 text-[11px] font-extrabold text-white ${className}`}
+    >
+      {count}
+    </span>
   );
 }

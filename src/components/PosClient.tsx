@@ -35,6 +35,7 @@ import {
   Tag,
   ReceiptText,
   Truck,
+  UserCheck,
   Users,
   UtensilsCrossed,
   Wallet,
@@ -54,7 +55,7 @@ import {
   splitChange, splitRemaining, togglePayMethod, type PayLeg,
 } from "@/lib/pos-split";
 import { useEmployeeNavigation } from "@/components/EmployeeNavigationProvider";
-import { SelfOrderProvider, SelfOrderTrigger } from "@/components/SelfOrderPanel";
+import { SelfOrderProvider } from "@/components/SelfOrderPanel";
 
 interface ProductItem {
   id: string;
@@ -1055,7 +1056,6 @@ export function PosClient({
             <div className="text-xs text-white/85 mt-px truncate">Transaksi Penjualan</div>
           )}
         </div>
-        <SelfOrderTrigger variant="mobile" />
         {isOwner ? (
           <Link href="/home" className="flex h-10 w-10 items-center justify-center text-white" aria-label="Menu">
             <Menu size={22} />
@@ -1083,6 +1083,14 @@ export function PosClient({
                     <span className="block truncate text-xs text-slate-500">{company.name}</span>
                   </span>
                 </div>
+                <Link
+                  href="/kehadiran"
+                  onClick={() => setAccountMenuOpen(false)}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  <UserCheck size={16} className="shrink-0" />
+                  <span className="flex-1">Kehadiran</span>
+                </Link>
                 <Link
                   href="/pengaturan"
                   onClick={() => setAccountMenuOpen(false)}
@@ -1132,7 +1140,6 @@ export function PosClient({
 
         {/* Tipe Pelanggan / Channel Selector & Akun */}
         <div className="flex items-center gap-2 min-w-0">
-          <SelfOrderTrigger variant="desktop" />
           <div className="flex items-center bg-slate-100 p-1 rounded-2xl border border-slate-200 min-w-0">
             <Users className="w-4 h-4 text-slate-500 ml-2 mr-1 hidden md:block" />
             <div className="flex gap-1 overflow-x-auto no-scrollbar">

@@ -127,6 +127,10 @@ export function ExpensesClient({
     <div>
       {/* Mobile View */}
       <div className="block lg:hidden space-y-3 pb-20">
+        <div className="grid grid-cols-2 gap-1 rounded-2xl bg-slate-100 p-1">
+          <Link href="/pembelian" className="rounded-xl px-3 py-2 text-center text-sm font-bold text-slate-500">Pembelian</Link>
+          <Link href="/biaya" className="rounded-xl px-3 py-2 text-center text-sm font-bold bg-white text-blue-700 shadow-sm">Biaya</Link>
+        </div>
         <div className="grid grid-cols-2 gap-2.5">
           <div className="bg-white p-3.5 rounded-2xl border border-slate-100 shadow-xs">
             <div className="text-[11px] font-semibold text-slate-400 uppercase">Utang Biaya</div>

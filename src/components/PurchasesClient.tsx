@@ -191,6 +191,10 @@ export function PurchasesClient({
     <div>
       {/* Mobile View */}
       <div className="block lg:hidden space-y-3 pb-20">
+        <div className="grid grid-cols-2 gap-1 rounded-2xl bg-slate-100 p-1">
+          <Link href="/pembelian" className="rounded-xl px-3 py-2 text-center text-sm font-bold bg-white text-blue-700 shadow-sm">Pembelian</Link>
+          <Link href="/biaya" className="rounded-xl px-3 py-2 text-center text-sm font-bold text-slate-500">Biaya</Link>
+        </div>
         {/* Search Bar */}
         <div className="relative">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
