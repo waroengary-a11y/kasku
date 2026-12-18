@@ -4,6 +4,7 @@ import { ExpenseFormClient } from "@/components/ExpenseFormClient";
 import { requirePageSession } from "@/lib/require-page-session";
 import { getCashBankAccountsWithBalance } from "@/lib/accounting";
 import { prisma } from "@/lib/prisma";
+import { getOwnOpenShiftCashAccount } from "@/lib/pos-shift";
 
 
 export default async function EditExpensePage({ params }: { params: Promise<{ id: string }> }) {
@@ -30,6 +31,10 @@ export default async function EditExpensePage({ params }: { params: Promise<{ id
 
   if (!expense) notFound();
 
+  const shiftCashAccount = isOwner
+    ? null
+    : await getOwnOpenShiftCashAccount(company.id, session.userId);
+
   return (
     <AppShell companyName={company.name} userName={session.name} isDemo={company.isDemo} isOwner={isOwner}>
       <ExpenseFormClient
@@ -51,6 +56,8 @@ export default async function EditExpensePage({ params }: { params: Promise<{ id
         contacts={contacts}
         expenseAccounts={expenseAccounts}
         cashAccounts={cashAccounts}
+        isOwner={isOwner}
+        shiftCashAccount={shiftCashAccount}
       />
     </AppShell>
   );

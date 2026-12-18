@@ -11,6 +11,7 @@ import {
   computeExtrasTotals,
   type SummaryExtrasState,
 } from "@/components/InvoiceSummaryExtras";
+import { NoShiftCashNotice } from "@/components/ShiftCashAccountField";
 
 interface ContactOpt {
   id: string;
@@ -69,6 +70,8 @@ export function BillFormClient({
   products,
   terms,
   unitConversions = {},
+  isOwner,
+  shiftCashAccount,
   onCancel,
 }: {
   mode: "create" | "edit";
@@ -84,6 +87,11 @@ export function BillFormClient({
   terms: TermOpt[];
   taxes: TaxOpt[];
   unitConversions?: Record<string, ProductUnitConversion>;
+  isOwner: boolean;
+  // Akun kas shift OPEN milik kasir ini; null = belum buka shift. Form ini
+  // tidak punya pemilih akun kas: uang muka kasir tidak diisi di sini,
+  // pembayaran tunai dicatat di detail tagihan dari akun kas shift aktif.
+  shiftCashAccount: { id: string; name: string } | null;
   onCancel?: () => void;
 }) {
   const router = useRouter();
@@ -180,7 +188,10 @@ export function BillFormClient({
         shippingFee: extrasTotals.shipping,
         transactionFee: extrasTotals.txFee,
         withholding: extrasTotals.withholding,
-        downPayment: extrasTotals.downPayment,
+        // Kasir buat baru: uang muka selalu 0 di sini (field-nya disembunyikan);
+        // pembayaran tunai dicatat sesudah simpan, di detail tagihan, otomatis
+        // dari akun kas shift aktif. Edit: server mempertahankan paidAmount lama.
+        downPayment: isOwner || mode === "edit" ? extrasTotals.downPayment : 0,
         items: items.map((it) => ({
           productId: it.productId || null,
           description:
@@ -539,7 +550,22 @@ export function BillFormClient({
               taxTotal={taxTotal}
               state={extras}
               onChange={setExtras}
+              allowDownPayment={isOwner}
             />
+            {!isOwner && mode === "create" && (
+              shiftCashAccount ? (
+                <p className="mt-3 rounded-lg border border-blue-100 bg-blue-50 p-3 text-xs leading-5 text-blue-800">
+                  Pembayaran tunai pembelian untuk kasir dicatat setelah tagihan disimpan,
+                  lewat &ldquo;Kirim pembayaran&rdquo; di detail tagihan — otomatis dari{" "}
+                  <strong>{shiftCashAccount.name}</strong> (akun kas shift aktif), tanpa
+                  memilih akun kas lain.
+                </p>
+              ) : (
+                <div className="mt-3">
+                  <NoShiftCashNotice action="membayar pembelian ini secara tunai (tagihan tetap bisa disimpan sebagai utang)" />
+                </div>
+              )
+            )}
           </div>
         </div>
 

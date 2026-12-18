@@ -4,6 +4,7 @@ import { BillDetailClient } from "@/components/BillDetailClient";
 import { requirePageSession } from "@/lib/require-page-session";
 import { getCashBankAccountsWithBalance } from "@/lib/accounting";
 import { prisma } from "@/lib/prisma";
+import { getOwnOpenShiftCashAccount } from "@/lib/pos-shift";
 
 
 export default async function PurchaseBillDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -24,6 +25,10 @@ export default async function PurchaseBillDetailPage({ params }: { params: Promi
   ]);
 
   if (!bill) notFound();
+
+  const shiftCashAccount = isOwner
+    ? null
+    : await getOwnOpenShiftCashAccount(company.id, session.userId);
 
   return (
     <AppShell companyName={company.name} userName={session.name} isDemo={company.isDemo} isOwner={isOwner}>
@@ -68,6 +73,8 @@ export default async function PurchaseBillDetailPage({ params }: { params: Promi
         }))}
         cashAccounts={cashAccounts}
         initialDate={new Date().toISOString().slice(0, 10)}
+        isOwner={isOwner}
+        shiftCashAccount={shiftCashAccount}
       />
     </AppShell>
   );

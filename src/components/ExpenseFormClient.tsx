@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { CurrencyInput } from "@/components/CurrencyInput";
+import { NoShiftCashNotice } from "@/components/ShiftCashAccountField";
 
 interface ContactOpt {
   id: string;
@@ -43,6 +44,8 @@ export function ExpenseFormClient({
   contacts,
   expenseAccounts,
   cashAccounts,
+  isOwner,
+  shiftCashAccount,
   onCancel,
 }: {
   mode: "create" | "edit";
@@ -55,13 +58,25 @@ export function ExpenseFormClient({
   contacts: ContactOpt[];
   expenseAccounts: AccountOpt[];
   cashAccounts: CashOpt[];
+  isOwner: boolean;
+  // Akun kas shift OPEN milik kasir ini; null = belum buka shift (bayar
+  // sekarang diblokir, hanya bisa bayar nanti). Owner tetap memilih manual.
+  shiftCashAccount: { id: string; name: string } | null;
   onCancel?: () => void;
 }) {
   const router = useRouter();
   const [contactId, setContactId] = useState(initialContactId);
   const [transDate, setTransDate] = useState(initialTransDate);
   const [dueDate, setDueDate] = useState(initialDueDate);
-  const [payFromAccountId, setPayFromAccountId] = useState("");
+  const [ownerPayFromAccountId, setOwnerPayFromAccountId] = useState("");
+  // Kasir tidak memilih akun kas: hanya bayar nanti, atau bayar sekarang
+  // otomatis dari akun kas shift aktif.
+  const [cashierPayNow, setCashierPayNow] = useState(false);
+  const payFromAccountId = isOwner
+    ? ownerPayFromAccountId
+    : cashierPayNow && shiftCashAccount
+      ? shiftCashAccount.id
+      : "";
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -178,18 +193,33 @@ export function ExpenseFormClient({
             <label className="block text-xs font-medium text-slate-700 mb-1">
               Bayar Dari (Opsional)
             </label>
-            <select
-              value={payFromAccountId}
-              onChange={(e) => setPayFromAccountId(e.target.value)}
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
-            >
-              <option value="">— Bayar Nanti (Utang Biaya) —</option>
-              {cashAccounts.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name} ({money(a.balance)})
-                </option>
-              ))}
-            </select>
+            {isOwner ? (
+              <select
+                value={ownerPayFromAccountId}
+                onChange={(e) => setOwnerPayFromAccountId(e.target.value)}
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
+              >
+                <option value="">— Bayar Nanti (Utang Biaya) —</option>
+                {cashAccounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name} ({money(a.balance)})
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <select
+                value={cashierPayNow && shiftCashAccount ? "shift" : ""}
+                onChange={(e) => setCashierPayNow(e.target.value === "shift")}
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
+              >
+                <option value="">— Bayar Nanti (Utang Biaya) —</option>
+                {shiftCashAccount && (
+                  <option value="shift">
+                    Bayar Sekarang — {shiftCashAccount.name} (kas shift aktif)
+                  </option>
+                )}
+              </select>
+            )}
           </div>
           {!payFromAccountId && (
             <div>
@@ -205,6 +235,10 @@ export function ExpenseFormClient({
             </div>
           )}
         </div>
+
+        {!isOwner && !shiftCashAccount && (
+          <NoShiftCashNotice action="membayar biaya ini sekarang secara tunai (simpan sebagai utang biaya tetap bisa)" />
+        )}
 
         {/* Mobile Stacked Expense Cards */}
         <div className="block lg:hidden space-y-3">

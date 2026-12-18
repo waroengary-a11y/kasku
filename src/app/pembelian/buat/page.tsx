@@ -2,6 +2,7 @@ import { AppShell } from "@/components/AppShell";
 import { BillFormClient } from "@/components/BillFormClient";
 import { requirePageSession } from "@/lib/require-page-session";
 import { prisma } from "@/lib/prisma";
+import { getOwnOpenShiftCashAccount } from "@/lib/pos-shift";
 import { getChannelSettings } from "@/lib/channel-settings-server";
 
 export default async function NewPurchaseBillPage() {
@@ -33,6 +34,10 @@ export default async function NewPurchaseBillPage() {
     ? `${seq.prefix}${String(seq.nextNumber).padStart(seq.padding, "0")}`
     : "BILL-0001";
 
+  const shiftCashAccount = isOwner
+    ? null
+    : await getOwnOpenShiftCashAccount(company.id, session.userId);
+
   return (
     <AppShell companyName={company.name} userName={session.name} isDemo={company.isDemo} isOwner={isOwner}>
       <BillFormClient
@@ -47,6 +52,8 @@ export default async function NewPurchaseBillPage() {
         terms={terms}
         taxes={taxes.map((t) => ({ id: t.id, name: t.name, rate: Number(t.rate) }))}
         unitConversions={channelSettings.unitConversions ?? {}}
+        isOwner={isOwner}
+        shiftCashAccount={shiftCashAccount}
       />
     </AppShell>
   );

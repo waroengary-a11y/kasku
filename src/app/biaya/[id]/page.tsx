@@ -4,6 +4,7 @@ import { ExpenseDetailClient } from "@/components/ExpenseDetailClient";
 import { requirePageSession } from "@/lib/require-page-session";
 import { getCashBankAccountsWithBalance } from "@/lib/accounting";
 import { prisma } from "@/lib/prisma";
+import { getOwnOpenShiftCashAccount } from "@/lib/pos-shift";
 
 
 export default async function ExpenseDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -27,6 +28,10 @@ export default async function ExpenseDetailPage({ params }: { params: Promise<{ 
   if (!expense) notFound();
 
   const accMap = new Map(accounts.map((a) => [a.id, `${a.code} — ${a.name}`]));
+
+  const shiftCashAccount = isOwner
+    ? null
+    : await getOwnOpenShiftCashAccount(company.id, session.userId);
 
   return (
     <AppShell companyName={company.name} userName={session.name} isDemo={company.isDemo} isOwner={isOwner}>
@@ -60,6 +65,8 @@ export default async function ExpenseDetailPage({ params }: { params: Promise<{ 
         }))}
         cashAccounts={cashAccounts}
         initialDate={new Date().toISOString().slice(0, 10)}
+        isOwner={isOwner}
+        shiftCashAccount={shiftCashAccount}
       />
     </AppShell>
   );

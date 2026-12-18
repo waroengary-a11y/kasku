@@ -6,6 +6,10 @@ import { useEffect, useState } from "react";
 import { ArrowLeft, Pencil, Printer, Trash2 } from "lucide-react";
 import { CurrencyInput } from "@/components/CurrencyInput";
 import { PrintableDocument } from "@/components/PrintableDocument";
+import {
+  LockedShiftCashAccount,
+  NoShiftCashNotice,
+} from "@/components/ShiftCashAccountField";
 
 interface PaymentHistory {
   id: string;
@@ -52,19 +56,28 @@ export function BillDetailClient({
   payments,
   cashAccounts,
   initialDate,
+  isOwner,
+  shiftCashAccount,
 }: {
   company: { name: string; address: string | null; phone: string | null; email: string | null };
   bill: BillDetail;
   payments: PaymentHistory[];
   cashAccounts: Array<{ id: string; name: string; balance: number }>;
   initialDate: string;
+  isOwner: boolean;
+  // Akun kas shift OPEN milik kasir ini; null = belum buka shift (pembayaran
+  // tunai diblokir). Owner tidak memakainya: tetap memilih akun kas manual.
+  shiftCashAccount: { id: string; name: string } | null;
 }) {
   const router = useRouter();
-  const [cashAccountId, setCashAccountId] = useState(cashAccounts[0]?.id || "");
+  const [ownerCashAccountId, setOwnerCashAccountId] = useState(cashAccounts[0]?.id || "");
+  // Kasir tidak memilih akun kas: otomatis akun kas shift aktif.
+  const cashAccountId = isOwner ? ownerCashAccountId : shiftCashAccount?.id || "";
+  const cashierBlocked = !isOwner && !shiftCashAccount;
   const [paymentDate, setPaymentDate] = useState(initialDate);
   const [amount, setAmount] = useState(String(Math.round(bill.balanceDue)));
   const [reference, setReference] = useState("");
-  const [method, setMethod] = useState("Transfer Bank");
+  const [method, setMethod] = useState(isOwner ? "Transfer Bank" : "Tunai");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -75,6 +88,14 @@ export function BillDetailClient({
   async function handlePay(e: React.FormEvent) {
     e.preventDefault();
     setError("");
+    if (cashierBlocked) {
+      setError("Shift belum dibuka. Buka shift dulu di Kasir POS untuk membayar tunai dari akun kas shift aktif.");
+      return;
+    }
+    if (!cashAccountId) {
+      setError("Akun kas pembayaran belum tersedia.");
+      return;
+    }
     setLoading(true);
     try {
       const res = await fetch(`/api/purchases/invoices/${bill.id}/payment`, {
@@ -319,6 +340,7 @@ export function BillDetailClient({
             Kirim pembayaran
           </h2>
           {error && <div className="p-3 rounded-lg bg-red-50 text-red-700 text-xs">{error}</div>}
+          {cashierBlocked && <NoShiftCashNotice action="membayar tagihan pembelian ini" />}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
@@ -356,17 +378,28 @@ export function BillDetailClient({
               <label className="block text-xs font-medium text-slate-700 mb-1">
                 <span className="text-red-500">*</span> Dibayar Dari
               </label>
-              <select
-                value={cashAccountId}
-                onChange={(e) => setCashAccountId(e.target.value)}
-                className="w-full px-3 py-2 border border-blue-400 rounded-lg text-sm bg-white"
-              >
-                {cashAccounts.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name} ({money(a.balance)})
-                  </option>
-                ))}
-              </select>
+              {isOwner ? (
+                <select
+                  value={ownerCashAccountId}
+                  onChange={(e) => setOwnerCashAccountId(e.target.value)}
+                  className="w-full px-3 py-2 border border-blue-400 rounded-lg text-sm bg-white"
+                >
+                  {cashAccounts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name} ({money(a.balance)})
+                    </option>
+                  ))}
+                </select>
+              ) : shiftCashAccount ? (
+                <LockedShiftCashAccount
+                  name={shiftCashAccount.name}
+                  balance={cashAccounts.find((a) => a.id === shiftCashAccount.id)?.balance}
+                />
+              ) : (
+                <div className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-slate-50 text-slate-500">
+                  Belum ada shift aktif
+                </div>
+              )}
             </div>
 
             <div>
@@ -380,14 +413,21 @@ export function BillDetailClient({
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">Metode</label>
-              <select
-                value={method}
-                onChange={(e) => setMethod(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
-              >
-                <option value="Transfer Bank">Transfer Bank</option>
-                <option value="Tunai">Tunai</option>
-              </select>
+              {isOwner ? (
+                <select
+                  value={method}
+                  onChange={(e) => setMethod(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
+                >
+                  <option value="Transfer Bank">Transfer Bank</option>
+                  <option value="Tunai">Tunai</option>
+                </select>
+              ) : (
+                // Kasir membayar dari kas shift: metodenya selalu Tunai.
+                <div className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-slate-50 text-slate-700">
+                  Tunai
+                </div>
+              )}
             </div>
           </div>
 
@@ -398,7 +438,7 @@ export function BillDetailClient({
             </div>
             <button
               type="submit"
-              disabled={loading || !(Number(amount) > 0)}
+              disabled={loading || cashierBlocked || !(Number(amount) > 0)}
               className="px-5 py-2.5 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-50"
             >
               {loading ? "Menyimpan..." : "+ Tambah Pembayaran"}

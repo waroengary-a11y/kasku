@@ -100,3 +100,19 @@ export function serializeShiftAmounts<T extends {
     status: shift.status,
   };
 }
+
+// Akun kas shift OPEN milik user ini (untuk pembayaran Pembelian/Biaya oleh
+// kasir: terkunci ke akun ini, sama seperti APK kasir). Null bila user tidak
+// punya shift OPEN sendiri — termasuk bila shift aktif milik kasir lain atau
+// sedang CLOSING; pembayaran tunai kasir harus diblokir dalam keadaan itu.
+export async function getOwnOpenShiftCashAccount(
+  companyId: string,
+  userId: string,
+): Promise<{ id: string; name: string } | null> {
+  const shift = await prisma.cashierShift.findUnique({
+    where: { registerLockKey: companyId },
+    select: { cashierId: true, status: true, cashAccountId: true, cashAccountName: true },
+  });
+  if (!shift || shift.status !== "OPEN" || shift.cashierId !== userId) return null;
+  return { id: shift.cashAccountId, name: shift.cashAccountName };
+}

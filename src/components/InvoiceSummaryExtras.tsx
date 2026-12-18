@@ -54,11 +54,16 @@ export function InvoiceSummaryExtras({
   taxTotal,
   state,
   onChange,
+  allowDownPayment = true,
 }: {
   subtotal: number;
   taxTotal: number;
   state: SummaryExtrasState;
   onChange: (next: SummaryExtrasState) => void;
+  // False (kasir di form pembelian): uang muka tidak bisa diisi/diubah —
+  // pembayaran tunai kasir dicatat lewat pembayaran detail tagihan dari akun
+  // kas shift aktif. Uang muka lama (edit) tetap tampil read-only.
+  allowDownPayment?: boolean;
 }) {
   const [showDisc, setShowDisc] = useState(Number(state.extraDiscountValue) > 0);
   const [showShip, setShowShip] = useState(Number(state.shippingFee) > 0);
@@ -323,29 +328,35 @@ export function InvoiceSummaryExtras({
       )}
 
       {/* Uang Muka */}
-      {showDp ? (
+      {showDp && (allowDownPayment || Number(state.downPayment) > 0) ? (
         <div className="flex items-center justify-between gap-2 py-2 border-b border-slate-100">
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setShowDp(false);
-                onChange({ ...state, downPayment: "0" });
-              }}
-              className="text-red-500 hover:text-red-700"
-            >
-              <MinusCircle className="w-4 h-4" />
-            </button>
+            {allowDownPayment && (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowDp(false);
+                  onChange({ ...state, downPayment: "0" });
+                }}
+                className="text-red-500 hover:text-red-700"
+              >
+                <MinusCircle className="w-4 h-4" />
+              </button>
+            )}
             <span className="font-medium text-slate-800">Uang muka</span>
-            <CurrencyInput
-              value={state.downPayment}
-              onValueChange={(v) => onChange({ ...state, downPayment: v })}
-              className="w-28 px-2 py-1 border border-slate-300 rounded text-xs text-right"
-            />
+            {allowDownPayment ? (
+              <CurrencyInput
+                value={state.downPayment}
+                onValueChange={(v) => onChange({ ...state, downPayment: v })}
+                className="w-28 px-2 py-1 border border-slate-300 rounded text-xs text-right"
+              />
+            ) : (
+              <span className="text-xs text-slate-500">(sudah tercatat)</span>
+            )}
           </div>
           <span className="font-semibold text-slate-900">({fmtNum(Number(state.downPayment) || 0)})</span>
         </div>
-      ) : (
+      ) : allowDownPayment ? (
         <div className="flex justify-end py-1 border-b border-slate-100">
           <button
             type="button"
@@ -355,7 +366,7 @@ export function InvoiceSummaryExtras({
             <Plus className="w-3.5 h-3.5" /> Uang muka
           </button>
         </div>
-      )}
+      ) : null}
 
       <div className="flex justify-between py-2 text-base font-bold text-slate-900">
         <span>Sisa Tagihan</span>
