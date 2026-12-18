@@ -917,9 +917,6 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
               {!collapsed && <span>{label}</span>}
             </Link>
           ))}
-        </nav>
-
-        <div className="kledo-sidebar-bottom">
           <Link
             href="/kontak"
             title={collapsed ? "Kontak" : undefined}
@@ -954,6 +951,9 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
               {!collapsed && <span>Karyawan</span>}
             </Link>
           )}
+        </nav>
+
+        <div className="kledo-sidebar-bottom">
           <div className="kledo-profile">
             <div className="kledo-avatar" title={collapsed ? `${userName} (${companyName})` : undefined}>
               {userName.slice(0, 1).toUpperCase()}
