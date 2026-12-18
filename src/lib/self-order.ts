@@ -1,11 +1,16 @@
 // ============================================================
 // KASKU Self Order (pickup) — backend publik + kasir.
 //
-// Pelanggan memesan sendiri lewat halaman publik (tanpa login),
-// membayar via QRIS (transfer ke QR statis toko, diverifikasi
-// kasir) atau bayar di kasir saat pickup. TIDAK ada nomor meja:
-// ini pickup, bukan dine-in. Nama + nomor telepon WAJIB supaya
-// kasir bisa memanggil/menghubungi pelanggan.
+// Pelanggan memesan sendiri lewat halaman publik (tanpa login).
+// Alur final: pesanan masuk MENUNGGU_KONFIRMASI -> kasir menerima
+// (DITERIMA) atau menolak (DITOLAK, alasan opsional) -> pesanan
+// siap (SIAP) -> dibayar & diserahkan / diserahkan (SELESAI).
+// QRIS di muka: checkout dilakukan saat kasir menerima (sudah
+// lunas). Bayar di kasir: checkout baru saat SIAP, ketika pelanggan
+// membayar (Tunai/QRIS di tempat) dan pesanan diserahkan.
+// TIDAK ada nomor meja: ini pickup, bukan dine-in. Nama + nomor
+// telepon WAJIB supaya kasir bisa memanggil/menghubungi pelanggan
+// (notifikasi WhatsApp per tahap dikirim server-side, lihat fonnte.ts).
 //
 // Tabel `self_orders` sengaja BUKAN model Prisma: dibuat runtime
 // lewat ensureSelfOrderTable() (CREATE TABLE IF NOT EXISTS) supaya
@@ -29,19 +34,102 @@ import {
 import { getProductImagesBucket } from "@/lib/product-images";
 
 // ─── Status & metode pembayaran ─────────────────────────────
+// Kontrak status (web + APK mengikuti persis ini):
+//   MENUNGGU_KONFIRMASI -> DITERIMA -> SIAP -> SELESAI
+//   MENUNGGU_KONFIRMASI -> DITOLAK
+// Baris lama di DB bisa masih berstatus MENUNGGU_VERIFIKASI /
+// MENUNGGU_BAYAR_KASIR (= MENUNGGU_KONFIRMASI) atau BATAL
+// (= DITOLAK): dibaca terpetakan ke status baru, tulisan baru
+// selalu memakai status baru.
 export const SELF_ORDER_STATUS = {
-  MENUNGGU_VERIFIKASI: "MENUNGGU_VERIFIKASI", // QRIS: menunggu kasir cek bukti/uang masuk
-  MENUNGGU_BAYAR_KASIR: "MENUNGGU_BAYAR_KASIR", // KASIR: bayar saat pickup
+  MENUNGGU_KONFIRMASI: "MENUNGGU_KONFIRMASI",
+  DITERIMA: "DITERIMA",
+  SIAP: "SIAP",
   SELESAI: "SELESAI",
-  BATAL: "BATAL",
+  DITOLAK: "DITOLAK",
 } as const;
 export type SelfOrderStatus = (typeof SELF_ORDER_STATUS)[keyof typeof SELF_ORDER_STATUS];
 
-/** Dua status awal yang masih menunggu tindakan kasir. */
-export const SELF_ORDER_WAITING_STATUSES: SelfOrderStatus[] = [
-  SELF_ORDER_STATUS.MENUNGGU_VERIFIKASI,
-  SELF_ORDER_STATUS.MENUNGGU_BAYAR_KASIR,
+/** Petakan status mentah di DB (termasuk status lama) ke status kontrak. */
+export function normalizeSelfOrderStatus(raw: string): SelfOrderStatus {
+  switch (raw) {
+    case SELF_ORDER_STATUS.DITERIMA:
+      return SELF_ORDER_STATUS.DITERIMA;
+    case SELF_ORDER_STATUS.SIAP:
+      return SELF_ORDER_STATUS.SIAP;
+    case SELF_ORDER_STATUS.SELESAI:
+      return SELF_ORDER_STATUS.SELESAI;
+    case SELF_ORDER_STATUS.DITOLAK:
+    case "BATAL": // status lama
+      return SELF_ORDER_STATUS.DITOLAK;
+    case SELF_ORDER_STATUS.MENUNGGU_KONFIRMASI:
+    case "MENUNGGU_VERIFIKASI": // status lama (QRIS)
+    case "MENUNGGU_BAYAR_KASIR": // status lama (bayar di kasir)
+    default:
+      return SELF_ORDER_STATUS.MENUNGGU_KONFIRMASI;
+  }
+}
+
+/** Semua nilai mentah di DB yang berarti status kontrak tertentu. */
+export function rawStatusesFor(status: SelfOrderStatus): string[] {
+  if (status === SELF_ORDER_STATUS.MENUNGGU_KONFIRMASI) {
+    return ["MENUNGGU_KONFIRMASI", "MENUNGGU_VERIFIKASI", "MENUNGGU_BAYAR_KASIR"];
+  }
+  if (status === SELF_ORDER_STATUS.DITOLAK) return ["DITOLAK", "BATAL"];
+  return [status];
+}
+
+/** Transisi yang sah; selain ini PATCH dibalas 409. */
+export const SELF_ORDER_TRANSITIONS: Record<SelfOrderStatus, SelfOrderStatus[]> = {
+  MENUNGGU_KONFIRMASI: [SELF_ORDER_STATUS.DITERIMA, SELF_ORDER_STATUS.DITOLAK],
+  DITERIMA: [SELF_ORDER_STATUS.SIAP],
+  SIAP: [SELF_ORDER_STATUS.SELESAI],
+  SELESAI: [],
+  DITOLAK: [],
+};
+
+/** Status aktif (belum selesai/ditolak) untuk daftar kasir. */
+export const SELF_ORDER_ACTIVE_STATUSES: SelfOrderStatus[] = [
+  SELF_ORDER_STATUS.MENUNGGU_KONFIRMASI,
+  SELF_ORDER_STATUS.DITERIMA,
+  SELF_ORDER_STATUS.SIAP,
 ];
+
+// ─── Tahap WhatsApp ─────────────────────────────────────────
+// Satu tahap WA per transisi kasir; status kirim per tahap
+// dicatat di kolom waLog (JSON) dan dikembalikan di GET sebagai
+// `wa` (alias `waLog`).
+export const SELF_ORDER_WA_STAGES = [
+  "diterima",
+  "ditolak",
+  "siap",
+  "lunasDiserahkan",
+] as const;
+export type SelfOrderWaStage = (typeof SELF_ORDER_WA_STAGES)[number];
+
+export interface SelfOrderWaLogEntry {
+  status: "MENGIRIM" | "TERKIRIM" | "GAGAL";
+  error: string | null;
+  /** ISO timestamp percobaan terakhir tahap ini. */
+  at: string;
+}
+export type SelfOrderWaLog = Partial<Record<SelfOrderWaStage, SelfOrderWaLogEntry>>;
+
+/** Tahap WA yang dikirim saat pesanan masuk status tertentu. */
+export function waStageForStatus(status: SelfOrderStatus): SelfOrderWaStage | null {
+  switch (status) {
+    case SELF_ORDER_STATUS.DITERIMA:
+      return "diterima";
+    case SELF_ORDER_STATUS.DITOLAK:
+      return "ditolak";
+    case SELF_ORDER_STATUS.SIAP:
+      return "siap";
+    case SELF_ORDER_STATUS.SELESAI:
+      return "lunasDiserahkan";
+    default:
+      return null;
+  }
+}
 
 export type SelfOrderPaymentMethod = "QRIS" | "KASIR";
 
@@ -96,7 +184,13 @@ export interface SelfOrder {
   paymentMethod: SelfOrderPaymentMethod;
   status: SelfOrderStatus;
   invoiceId: string | null;
-  /** Status kirim WhatsApp Fonnte: null=belum, "TERKIRIM", "GAGAL". */
+  /** Alasan penolakan kasir (opsional, hanya untuk DITOLAK). */
+  rejectReason: string | null;
+  /** Status kirim WhatsApp per tahap (diterima/ditolak/siap/lunasDiserahkan). */
+  wa: SelfOrderWaLog;
+  /** Alias `wa` (nama kolom waLog) untuk klien yang membaca nama itu. */
+  waLog: SelfOrderWaLog;
+  /** Legacy: cermin tahap lunasDiserahkan untuk klien lama. */
   waStatus: string | null;
   waError: string | null;
   createdAt: string;
@@ -115,15 +209,17 @@ interface SelfOrderRow {
   paymentMethod: string;
   status: string;
   invoiceId: string | null;
+  rejectReason: string | null;
+  waLog: string | null;
   waStatus: string | null;
   waError: string | null;
   createdAt: string;
   updatedAt: string;
 }
 
-const SELF_ORDER_COLUMNS =
+export const SELF_ORDER_COLUMNS =
   '"id", "companyId", "queueNo", "orderDate", "customerName", "customerPhone", ' +
-  '"itemsJson", "total", "paymentMethod", "status", "invoiceId", "waStatus", "waError", "createdAt", "updatedAt"';
+  '"itemsJson", "total", "paymentMethod", "status", "invoiceId", "rejectReason", "waLog", "waStatus", "waError", "createdAt", "updatedAt"';
 
 function parseItemsJson(itemsJson: string): SelfOrderItemSnapshot[] {
   try {
@@ -146,7 +242,50 @@ function parseItemsJson(itemsJson: string): SelfOrderItemSnapshot[] {
   }
 }
 
+/** Parse kolom waLog JSON; baris lama tanpa waLog tapi punya waStatus
+ *  lama (WA tahap akhir alur lama) ditampilkan sebagai lunasDiserahkan. */
+export function parseSelfOrderWaLog(row: {
+  waLog?: string | null;
+  waStatus?: string | null;
+  waError?: string | null;
+  updatedAt?: string;
+}): SelfOrderWaLog {
+  const log: SelfOrderWaLog = {};
+  if (row.waLog) {
+    try {
+      const parsed: unknown = JSON.parse(row.waLog);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        for (const stage of SELF_ORDER_WA_STAGES) {
+          const entry = (parsed as Record<string, unknown>)[stage];
+          if (!entry || typeof entry !== "object") continue;
+          const e = entry as Record<string, unknown>;
+          if (e.status !== "MENGIRIM" && e.status !== "TERKIRIM" && e.status !== "GAGAL") continue;
+          log[stage] = {
+            status: e.status,
+            error: typeof e.error === "string" ? e.error : null,
+            at: typeof e.at === "string" ? e.at : "",
+          };
+        }
+      }
+    } catch {
+      // waLog rusak: abaikan, tahap bisa dikirim ulang manual.
+    }
+  }
+  if (
+    !log.lunasDiserahkan &&
+    (row.waStatus === "TERKIRIM" || row.waStatus === "GAGAL" || row.waStatus === "MENGIRIM")
+  ) {
+    log.lunasDiserahkan = {
+      status: row.waStatus,
+      error: row.waError ?? null,
+      at: row.updatedAt ?? "",
+    };
+  }
+  return log;
+}
+
 export function parseSelfOrderRow(row: SelfOrderRow): SelfOrder {
+  const wa = parseSelfOrderWaLog(row);
   return {
     id: row.id,
     companyId: row.companyId,
@@ -158,12 +297,13 @@ export function parseSelfOrderRow(row: SelfOrderRow): SelfOrder {
     itemsJson: row.itemsJson,
     total: Number(row.total) || 0,
     paymentMethod: row.paymentMethod === "QRIS" ? "QRIS" : "KASIR",
-    status: (Object.values(SELF_ORDER_STATUS) as string[]).includes(row.status)
-      ? (row.status as SelfOrderStatus)
-      : SELF_ORDER_STATUS.MENUNGGU_BAYAR_KASIR,
+    status: normalizeSelfOrderStatus(row.status),
     invoiceId: row.invoiceId ?? null,
-    waStatus: row.waStatus ?? null,
-    waError: row.waError ?? null,
+    rejectReason: row.rejectReason ?? null,
+    wa,
+    waLog: wa,
+    waStatus: row.waStatus ?? wa.lunasDiserahkan?.status ?? null,
+    waError: row.waError ?? wa.lunasDiserahkan?.error ?? null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -183,6 +323,8 @@ export const SELF_ORDERS_CREATE_TABLE_SQL = `CREATE TABLE IF NOT EXISTS "self_or
     "paymentMethod" TEXT NOT NULL,
     "status" TEXT NOT NULL,
     "invoiceId" TEXT,
+    "rejectReason" TEXT,
+    "waLog" TEXT,
     "waStatus" TEXT,
     "waError" TEXT,
     "createdAt" TEXT NOT NULL,
@@ -202,16 +344,18 @@ export function ensureSelfOrderTable(): Promise<void> {
   if (!ensureTablePromise) {
     ensureTablePromise = (async () => {
       await prisma.$executeRawUnsafe(SELF_ORDERS_CREATE_TABLE_SQL);
-      // Kolom WA untuk tabel lama yang sudah terbuat sebelum fitur Fonnte.
+      // Kolom tambahan untuk tabel lama yang sudah terbuat sebelum
+      // fitur Fonnte / alur final (rejectReason + waLog per tahap).
       const cols = await prisma.$queryRawUnsafe<Array<{ name: string }>>(
         `PRAGMA table_info("self_orders")`
       );
       const names = new Set(cols.map((c: { name: string }) => c.name));
-      if (!names.has("waStatus")) {
-        await prisma.$executeRawUnsafe(`ALTER TABLE "self_orders" ADD COLUMN "waStatus" TEXT`);
-      }
-      if (!names.has("waError")) {
-        await prisma.$executeRawUnsafe(`ALTER TABLE "self_orders" ADD COLUMN "waError" TEXT`);
+      for (const column of ["waStatus", "waError", "rejectReason", "waLog"]) {
+        if (!names.has(column)) {
+          await prisma.$executeRawUnsafe(
+            `ALTER TABLE "self_orders" ADD COLUMN "${column}" TEXT`
+          );
+        }
       }
       for (const sql of SELF_ORDERS_INDEX_SQL) {
         await prisma.$executeRawUnsafe(sql);
@@ -486,10 +630,9 @@ export async function createSelfOrder(input: {
   const now = new Date();
   const id = crypto.randomUUID();
   const orderDate = jakartaDateString(now);
-  const status =
-    input.paymentMethod === "QRIS"
-      ? SELF_ORDER_STATUS.MENUNGGU_VERIFIKASI
-      : SELF_ORDER_STATUS.MENUNGGU_BAYAR_KASIR;
+  // Semua metode masuk MENUNGGU_KONFIRMASI; QRIS di muka baru
+  // dianggap lunas saat kasir menekan "Sudah Dibayar & Terima".
+  const status = SELF_ORDER_STATUS.MENUNGGU_KONFIRMASI;
   const nowIso = now.toISOString();
 
   // Nomor antrian harian per company dihitung di statement INSERT yang
@@ -497,7 +640,7 @@ export async function createSelfOrder(input: {
   // pesanan bersamaan tidak membaca MAX yang sama dari aplikasi.
   await prisma.$executeRawUnsafe(
     `INSERT INTO "self_orders" (${SELF_ORDER_COLUMNS})
-     SELECT ?, ?, COALESCE(MAX("queueNo"), 0) + 1, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?
+     SELECT ?, ?, COALESCE(MAX("queueNo"), 0) + 1, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, ?, ?
      FROM "self_orders"
      WHERE "companyId" = ? AND "orderDate" = ?`,
     id,
@@ -523,68 +666,110 @@ export async function createSelfOrder(input: {
   return parseSelfOrderRow(rows[0]);
 }
 
+/** Satu pesanan company sesi, atau null. Status sudah terpetakan. */
+export async function getSelfOrderById(
+  companyId: string,
+  id: string
+): Promise<SelfOrder | null> {
+  await ensureSelfOrderTable();
+  const rows = await prisma.$queryRawUnsafe<SelfOrderRow[]>(
+    `SELECT ${SELF_ORDER_COLUMNS} FROM "self_orders" WHERE "id" = ? AND "companyId" = ?`,
+    id,
+    companyId
+  );
+  return rows[0] ? parseSelfOrderRow(rows[0]) : null;
+}
+
 /**
- * Daftar untuk kasir: semua pesanan menunggu (createdAt asc, yang
- * paling lama menunggu di atas) diikuti pesanan SELESAI hari ini
- * (orderDate = hari ini Asia/Jakarta, terbaru dulu, maks 50).
+ * Daftar untuk kasir: pesanan aktif (MENUNGGU_KONFIRMASI termasuk
+ * status lama, DITERIMA, SIAP; createdAt asc, yang paling lama di
+ * atas) diikuti SELESAI + DITOLAK hari ini (orderDate = hari ini
+ * Asia/Jakarta, terbaru dulu, maks 50). Status dikembalikan selalu
+ * status kontrak baru + rejectReason + wa per tahap.
  */
 export async function listSelfOrdersForCashier(companyId: string): Promise<SelfOrder[]> {
   await ensureSelfOrderTable();
-  const waiting = await prisma.$queryRawUnsafe<SelfOrderRow[]>(
+  const activeRaw = SELF_ORDER_ACTIVE_STATUSES.flatMap(rawStatusesFor);
+  const activePlaceholders = activeRaw.map(() => "?").join(", ");
+  const active = await prisma.$queryRawUnsafe<SelfOrderRow[]>(
     `SELECT ${SELF_ORDER_COLUMNS} FROM "self_orders"
-     WHERE "companyId" = ? AND "status" IN (?, ?)
+     WHERE "companyId" = ? AND "status" IN (${activePlaceholders})
      ORDER BY "createdAt" ASC
      LIMIT 200`,
     companyId,
-    SELF_ORDER_WAITING_STATUSES[0],
-    SELF_ORDER_WAITING_STATUSES[1]
+    ...activeRaw
   );
+  const finishedRaw = [
+    ...rawStatusesFor(SELF_ORDER_STATUS.SELESAI),
+    ...rawStatusesFor(SELF_ORDER_STATUS.DITOLAK),
+  ];
+  const finishedPlaceholders = finishedRaw.map(() => "?").join(", ");
   const finishedToday = await prisma.$queryRawUnsafe<SelfOrderRow[]>(
     `SELECT ${SELF_ORDER_COLUMNS} FROM "self_orders"
-     WHERE "companyId" = ? AND "status" = ? AND "orderDate" = ?
+     WHERE "companyId" = ? AND "status" IN (${finishedPlaceholders}) AND "orderDate" = ?
      ORDER BY "createdAt" DESC
      LIMIT 50`,
     companyId,
-    SELF_ORDER_STATUS.SELESAI,
+    ...finishedRaw,
     jakartaDateString()
   );
-  return [...waiting, ...finishedToday].map(parseSelfOrderRow);
+  return [...active, ...finishedToday].map(parseSelfOrderRow);
 }
 
+/**
+ * Transisi status kasir dengan validasi server:
+ *   MENUNGGU_KONFIRMASI -> DITERIMA | DITOLAK
+ *   DITERIMA -> SIAP
+ *   SIAP -> SELESAI
+ * Selain itu 409. invoiceId dicatat bila dikirim (titik checkout:
+ * QRIS di muka saat DITERIMA, bayar di kasir saat SELESAI; tahap
+ * akhir QRIS tanpa checkout lagi sehingga invoiceId lama dipertahankan).
+ * rejectReason dicatat saat DITOLAK.
+ */
 export async function updateSelfOrderStatus(input: {
   companyId: string;
   id: string;
-  action: "SELESAI" | "BATALKAN";
+  status: SelfOrderStatus;
   invoiceId?: string | null;
+  rejectReason?: string | null;
 }): Promise<SelfOrder> {
   await ensureSelfOrderTable();
-  const nextStatus =
-    input.action === "SELESAI" ? SELF_ORDER_STATUS.SELESAI : SELF_ORDER_STATUS.BATAL;
-  const invoiceId = input.action === "SELESAI" ? (input.invoiceId ?? null) : null;
+  const current = await getSelfOrderById(input.companyId, input.id);
+  if (!current) throw new SelfOrderError("Pesanan tidak ditemukan.", 404);
+  if (!SELF_ORDER_TRANSITIONS[current.status].includes(input.status)) {
+    throw new SelfOrderError(
+      `Pesanan berstatus ${current.status} tidak bisa diubah ke ${input.status}.`,
+      409
+    );
+  }
 
-  // Hanya dari status menunggu, hanya company sesi: satu UPDATE
-  // bersyarat, jadi klik ganda / dua kasir tidak saling menimpa.
+  const rejectReason =
+    input.status === SELF_ORDER_STATUS.DITOLAK
+      ? (input.rejectReason?.trim() || null)
+      : current.rejectReason;
+
+  // UPDATE bersyarat pada status mentah asal (termasuk status lama
+  // yang terpetakan sama): klik ganda / dua kasir bersamaan hanya
+  // satu yang menang, yang lain kena 409 di bawah.
+  const fromRaw = rawStatusesFor(current.status);
+  const fromPlaceholders = fromRaw.map(() => "?").join(", ");
   const affected = await prisma.$executeRawUnsafe(
     `UPDATE "self_orders"
-     SET "status" = ?, "invoiceId" = COALESCE(?, "invoiceId"), "updatedAt" = ?
-     WHERE "id" = ? AND "companyId" = ? AND "status" IN (?, ?)`,
-    nextStatus,
-    invoiceId,
+     SET "status" = ?, "invoiceId" = COALESCE(?, "invoiceId"),
+         "rejectReason" = ?, "updatedAt" = ?
+     WHERE "id" = ? AND "companyId" = ? AND "status" IN (${fromPlaceholders})`,
+    input.status,
+    input.invoiceId ?? null,
+    rejectReason,
     new Date().toISOString(),
     input.id,
     input.companyId,
-    SELF_ORDER_WAITING_STATUSES[0],
-    SELF_ORDER_WAITING_STATUSES[1]
+    ...fromRaw
   );
-
-  const rows = await prisma.$queryRawUnsafe<SelfOrderRow[]>(
-    `SELECT ${SELF_ORDER_COLUMNS} FROM "self_orders" WHERE "id" = ? AND "companyId" = ?`,
-    input.id,
-    input.companyId
-  );
-  if (!rows[0]) throw new SelfOrderError("Pesanan tidak ditemukan.", 404);
   if (affected === 0) {
-    throw new SelfOrderError("Pesanan sudah selesai atau dibatalkan sebelumnya.", 409);
+    throw new SelfOrderError("Pesanan sudah diubah kasir lain. Muat ulang daftar.", 409);
   }
-  return parseSelfOrderRow(rows[0]);
+  const updated = await getSelfOrderById(input.companyId, input.id);
+  if (!updated) throw new SelfOrderError("Pesanan tidak ditemukan.", 404);
+  return updated;
 }

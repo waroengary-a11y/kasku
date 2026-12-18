@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import {
   FONNTE_DEFAULT_TEMPLATE,
+  FONNTE_DEFAULT_TEMPLATES,
   getFonnteSettings,
   normalizeWhatsAppNumber,
   saveFonnteSettings,
@@ -9,8 +10,10 @@ import {
 } from "@/lib/fonnte";
 
 // Pengaturan WhatsApp Fonnte — OWNER saja.
-// GET    -> { enabled, hasToken, tokenLast4, template } (token TIDAK utuh)
-// PUT    -> { token?, enabled, template } token kosong = pertahankan lama,
+// GET    -> { enabled, hasToken, tokenLast4, templates, template } (token TIDAK utuh)
+// PUT    -> { token?, enabled, templates: {diterima,ditolak,siap,lunasDiserahkan} }
+//           (template tunggal legacy = templates.diterima)
+//           token kosong = pertahankan lama,
 //           token null = hapus token
 // POST   -> { phone } tes kirim memakai token tersimpan (atau token di body)
 
@@ -34,6 +37,7 @@ function publicView(settings: Awaited<ReturnType<typeof getFonnteSettings>>) {
     enabled: settings?.enabled ?? false,
     hasToken: token.length > 0,
     tokenLast4: token ? token.slice(-4) : "",
+    templates: settings?.templates ?? FONNTE_DEFAULT_TEMPLATES,
     template: settings?.template || FONNTE_DEFAULT_TEMPLATE,
   };
 }
@@ -57,9 +61,27 @@ export async function PUT(request: Request) {
     if (!body) return NextResponse.json({ error: "Data tidak valid." }, { status: 400 });
 
     const enabled = body.enabled === true;
-    const template = typeof body.template === "string" ? body.template : "";
-    if (template.length > 2000) {
+    const template = typeof body.template === "string" ? body.template : undefined;
+    if (template !== undefined && template.length > 2000) {
       return NextResponse.json({ error: "Template maksimal 2000 karakter." }, { status: 400 });
+    }
+    let templates: Partial<Record<"diterima" | "ditolak" | "siap" | "lunasDiserahkan", string>> | undefined;
+    if (body.templates !== undefined) {
+      if (!body.templates || typeof body.templates !== "object" || Array.isArray(body.templates)) {
+        return NextResponse.json({ error: "Templates tidak valid." }, { status: 400 });
+      }
+      templates = {};
+      for (const stage of ["diterima", "ditolak", "siap", "lunasDiserahkan"] as const) {
+        const value = (body.templates as Record<string, unknown>)[stage];
+        if (value === undefined) continue;
+        if (typeof value !== "string" || value.length > 2000) {
+          return NextResponse.json(
+            { error: `Template ${stage} maksimal 2000 karakter.` },
+            { status: 400 }
+          );
+        }
+        templates[stage] = value;
+      }
     }
     // token: undefined/kosong = pertahankan lama; null = hapus; string = ganti.
     let token: string | undefined;
@@ -76,6 +98,7 @@ export async function PUT(request: Request) {
       companyId: session.companyId,
       token,
       enabled,
+      templates,
       template,
     });
     return NextResponse.json(publicView(saved));

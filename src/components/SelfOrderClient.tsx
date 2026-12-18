@@ -372,7 +372,15 @@ export function SelfOrderClient() {
         {view === "success" && orderResult ? (
           <main className="px-4 py-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
             <section className="rounded-3xl bg-white p-5 text-center shadow-sm">
-              <p className="text-sm font-bold text-slate-500">Pesanan diterima</p>
+              <p className="text-sm font-bold text-slate-500">Pesanan terkirim</p>
+              <p className="mx-auto mt-2 max-w-sm text-sm leading-relaxed text-slate-600">
+                Pesananmu sedang{" "}
+                <span className="font-extrabold text-slate-900">
+                  menunggu konfirmasi kasir
+                </span>
+                . Pantau WhatsApp kamu ya — kasir akan mengabari saat pesanan
+                diterima, siap diambil, dan selesai.
+              </p>
               <p className="mt-1 text-[13px] font-semibold uppercase tracking-wide text-slate-400">
                 Nomor Antrian
               </p>
@@ -407,17 +415,19 @@ export function SelfOrderClient() {
                     className="mx-auto mt-3 w-full max-w-[280px] rounded-2xl border border-slate-200 object-contain"
                   />
                   <p className="mt-3 text-sm text-slate-600">
-                    Scan dan bayar persis{" "}
+                    Kalau belum bayar, scan dan bayar persis{" "}
                     <span className="font-extrabold text-slate-900">{fmtRp(orderResult.total)}</span>
-                    , lalu tunjukkan bukti bayar ke kasir saat ambil pesanan nomor{" "}
-                    <span className="font-extrabold text-slate-900">{orderResult.queueNo}</span>.
+                    . Kasir akan mengecek mutasi pembayaranmu, lalu mengonfirmasi
+                    pesanan nomor{" "}
+                    <span className="font-extrabold text-slate-900">{orderResult.queueNo}</span>{" "}
+                    lewat WhatsApp.
                   </p>
                 </div>
               ) : (
                 <p className="mt-5 text-sm leading-relaxed text-slate-600">
-                  Bayar di kasir sebesar{" "}
+                  Nanti setelah pesanan siap, bayar di kasir sebesar{" "}
                   <span className="font-extrabold text-slate-900">{fmtRp(orderResult.total)}</span>{" "}
-                  sambil menyebutkan nomor antrian{" "}
+                  (tunai atau QRIS) sambil menyebutkan nomor antrian{" "}
                   <span className="font-extrabold text-slate-900">{orderResult.queueNo}</span>, lalu
                   ambil pesananmu di kasir.
                 </p>
@@ -605,7 +615,7 @@ export function SelfOrderClient() {
                       <QrCode size={24} className="text-[#1d4ed8]" />
                       <span className="mt-2 block text-[15px] font-extrabold">QRIS</span>
                       <span className="mt-0.5 block text-[12px] leading-snug text-slate-500">
-                        {qrisAvailable ? "Scan QR setelah pesan" : "Belum tersedia"}
+                        {qrisAvailable ? "Scan QR, bayar di muka" : "Belum tersedia"}
                       </span>
                     </button>
                     <button
@@ -639,6 +649,28 @@ export function SelfOrderClient() {
                     </p>
                   )}
                 </section>
+
+                {paymentMethod === "QRIS" && qrisAvailable && (
+                  <section className="mt-4 rounded-3xl bg-white p-4 text-center shadow-sm">
+                    <p className="text-sm font-extrabold text-slate-800">
+                      Bayar dulu dengan QRIS
+                    </p>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src="/api/self-order/qris-image"
+                      alt="Kode QRIS toko"
+                      className="mx-auto mt-3 w-full max-w-[280px] rounded-2xl border border-slate-200 object-contain"
+                    />
+                    <p className="mt-3 text-sm text-slate-600">
+                      Scan dan bayar persis{" "}
+                      <span className="font-extrabold text-slate-900">
+                        {fmtRp(cartTotal)}
+                      </span>
+                      , lalu tekan Kirim Pesanan. Kasir akan mengecek mutasi
+                      dan mengonfirmasi lewat WhatsApp.
+                    </p>
+                  </section>
+                )}
 
                 {submitError && (
                   <p

@@ -1,12 +1,20 @@
 "use client";
 
-// Panel "Pesanan Masuk" self order (pickup) di layar Kasir.
+// Panel "Pesanan Masuk" self order (pickup) di layar Kasir +
+// halaman /pesanan-masuk. Alur final:
+//   MENUNGGU_KONFIRMASI --Pesanan Diterima--> DITERIMA
+//   MENUNGGU_KONFIRMASI --Ditolak (alasan opsional)--> DITOLAK
+//   DITERIMA --Pesanan Siap--> SIAP
+//   SIAP --Dibayar & Diserahkan (Tunai/QRIS)--> SELESAI  [bayar di kasir]
+//   SIAP --Diserahkan--> SELESAI                          [QRIS di muka]
+// Titik checkout /api/pos/checkout (clientMutationId self-order-{id}):
+// QRIS di muka saat menerima ("Sudah Dibayar & Terima", sudah lunas),
+// bayar di kasir saat SIAP diserahkan. Tidak pernah checkout dua kali:
+// pesanan ber-invoiceId dianggap sudah lunas.
 // Kontrak API:
 //   GET   /api/self-order/orders            -> { orders: SelfOrder[] }
-//   PATCH /api/self-order/orders/{id}       -> { action: "SELESAI", invoiceId } | { action: "BATALKAN" }
-// Checkout memakai endpoint existing POST /api/pos/checkout dengan pola
-// payload PosClient (channel offline), clientMutationId `self-order-{id}`
-// agar idempoten bila tombol ditekan ulang / jaringan putus di tengah.
+//   PATCH /api/self-order/orders/{id}       -> { status, invoiceId?, rejectReason? }
+//   POST  /api/self-order/orders/{id}/wa-resend -> { stage }
 
 import {
   createContext,
@@ -26,7 +34,6 @@ import {
   QrCode,
   RefreshCw,
   ShoppingBag,
-  Trash2,
   X,
 } from "lucide-react";
 
@@ -41,6 +48,21 @@ export interface SelfOrderItem {
   note?: string | null;
 }
 
+export type SelfOrderStatus =
+  | "MENUNGGU_KONFIRMASI"
+  | "DITERIMA"
+  | "SIAP"
+  | "SELESAI"
+  | "DITOLAK";
+
+export type SelfOrderWaStage = "diterima" | "ditolak" | "siap" | "lunasDiserahkan";
+
+export interface SelfOrderWaEntry {
+  status: "MENGIRIM" | "TERKIRIM" | "GAGAL";
+  error: string | null;
+  at: string;
+}
+
 export interface SelfOrder {
   id: string;
   queueNo: number | string;
@@ -49,15 +71,61 @@ export interface SelfOrder {
   items: SelfOrderItem[];
   total: number;
   paymentMethod: "QRIS" | "KASIR";
-  status:
-    | "MENUNGGU_VERIFIKASI"
-    | "MENUNGGU_BAYAR_KASIR"
-    | "SELESAI"
-    | "DIBATALKAN";
+  status: SelfOrderStatus | string;
   invoiceId?: string | null;
+  rejectReason?: string | null;
+  wa?: Partial<Record<SelfOrderWaStage, SelfOrderWaEntry>>;
+  waLog?: Partial<Record<SelfOrderWaStage, SelfOrderWaEntry>>;
   waStatus?: string | null;
   waError?: string | null;
   createdAt: string;
+}
+
+/** Status lama dari server lama tetap tampil benar. */
+function normalizeStatus(order: SelfOrder): SelfOrderStatus {
+  switch (order.status) {
+    case "DITERIMA":
+    case "SIAP":
+    case "SELESAI":
+      return order.status;
+    case "DITOLAK":
+    case "BATAL":
+      return "DITOLAK";
+    default:
+      return "MENUNGGU_KONFIRMASI";
+  }
+}
+
+const STATUS_LABEL: Record<SelfOrderStatus, string> = {
+  MENUNGGU_KONFIRMASI: "Menunggu Konfirmasi",
+  DITERIMA: "Disiapkan",
+  SIAP: "Siap Diambil",
+  SELESAI: "Selesai",
+  DITOLAK: "Ditolak",
+};
+
+const WA_STAGE_LABEL: Record<SelfOrderWaStage, string> = {
+  diterima: "WA Diterima",
+  ditolak: "WA Ditolak",
+  siap: "WA Siap",
+  lunasDiserahkan: "WA Lunas & Diserahkan",
+};
+
+/** Tahap WA yang sudah seharusnya terkirim untuk status ini. */
+function waStagesReached(order: SelfOrder): SelfOrderWaStage[] {
+  const byStatus: Record<SelfOrderStatus, SelfOrderWaStage[]> = {
+    MENUNGGU_KONFIRMASI: [],
+    DITERIMA: ["diterima"],
+    SIAP: ["diterima", "siap"],
+    SELESAI: ["diterima", "siap", "lunasDiserahkan"],
+    DITOLAK: ["ditolak"],
+  };
+  const stages = new Set<SelfOrderWaStage>(byStatus[normalizeStatus(order)]);
+  const log = order.wa ?? order.waLog ?? {};
+  (Object.keys(log) as SelfOrderWaStage[]).forEach((stage) => stages.add(stage));
+  return (["diterima", "ditolak", "siap", "lunasDiserahkan"] as SelfOrderWaStage[]).filter(
+    (stage) => stages.has(stage),
+  );
 }
 
 const fmtRp = (n: number) => `Rp ${Math.round(n || 0).toLocaleString("id-ID")}`;
@@ -136,47 +204,35 @@ export function SelfOrderProvider({
   const [errorById, setErrorById] = useState<Record<string, string>>({});
   const [confirm, setConfirm] = useState<{
     orderId: string;
-    type: "qris-paid" | "cancel";
+    type: "qris-accept" | "reject";
   } | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
   const [payChoiceId, setPayChoiceId] = useState<string | null>(null);
-  const prevCountRef = useRef<number | null>(null);
-  // ID pesanan menunggu yang sudah pernah dinotifikasi — bunyi/toast
-  // hanya untuk pesanan yang benar-benar baru, tidak berulang tiap polling.
+  // ID pesanan MENUNGGU_KONFIRMASI yang sudah pernah dinotifikasi —
+  // bunyi/toast hanya untuk pesanan baru masuk, tidak berulang tiap
+  // polling dan tidak untuk perubahan tahap berikutnya.
   const knownIdsRef = useRef<Set<string> | null>(null);
   const [toast, setToast] = useState<SelfOrder | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const flashTimerRef = useRef<number | null>(null);
 
-  const waiting = orders
-    .filter(
-      (o) =>
-        o.status === "MENUNGGU_VERIFIKASI" ||
-        o.status === "MENUNGGU_BAYAR_KASIR",
-    )
-    .sort(
-      (a, b) =>
-        new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
-    );
-
-  const finished = orders.filter((o) => o.status === "SELESAI");
-
-  async function resendWhatsApp(order: SelfOrder) {
-    setBusyId(order.id);
-    try {
-      const res = await fetch(`/api/self-order/orders/${order.id}/wa-resend`, {
-        method: "POST",
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setOrderError(order.id, data.error || "Gagal mengirim ulang WhatsApp.");
-      }
-      await fetchOrders();
-    } catch {
-      setOrderError(order.id, "Terjadi kesalahan jaringan.");
-    } finally {
-      setBusyId(null);
-    }
-  }
+  const byStatus = (status: SelfOrderStatus) =>
+    orders
+      .filter((o) => normalizeStatus(o) === status)
+      .sort(
+        (a, b) =>
+          new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
+      );
+  const menunggu = byStatus("MENUNGGU_KONFIRMASI");
+  const disiapkan = byStatus("DITERIMA");
+  const siap = byStatus("SIAP");
+  const selesaiHariIni = orders.filter((o) => {
+    const s = normalizeStatus(o);
+    return s === "SELESAI" || s === "DITOLAK";
+  });
+  // Badge nav/sidebar + tombol panel: yang butuh tindakan kasir
+  // sekarang = menunggu konfirmasi + siap diambil.
+  const badgeCount = menunggu.length + siap.length;
 
   const fetchOrders = useCallback(async () => {
     setLoading(true);
@@ -189,21 +245,14 @@ export function SelfOrderProvider({
       }
       setLoadError("");
       const list: SelfOrder[] = Array.isArray(data.orders) ? data.orders : [];
-      const count = list.filter(
-        (o) =>
-          o.status === "MENUNGGU_VERIFIKASI" ||
-          o.status === "MENUNGGU_BAYAR_KASIR",
-      ).length;
-      const waitingList = list.filter(
-        (o) =>
-          o.status === "MENUNGGU_VERIFIKASI" ||
-          o.status === "MENUNGGU_BAYAR_KASIR",
+      const menungguList = list.filter(
+        (o) => normalizeStatus(o) === "MENUNGGU_KONFIRMASI",
       );
       if (knownIdsRef.current === null) {
         // Muat pertama: catat yang sudah ada tanpa notifikasi.
-        knownIdsRef.current = new Set(waitingList.map((o) => o.id));
+        knownIdsRef.current = new Set(menungguList.map((o) => o.id));
       } else {
-        const fresh = waitingList.filter(
+        const fresh = menungguList.filter(
           (o) => !knownIdsRef.current!.has(o.id),
         );
         if (fresh.length > 0) {
@@ -217,7 +266,6 @@ export function SelfOrderProvider({
           toastTimerRef.current = window.setTimeout(() => setToast(null), 15000);
         }
       }
-      prevCountRef.current = count;
       setOrders(list);
     } catch {
       setLoadError("Terjadi kesalahan jaringan saat memuat pesanan masuk.");
@@ -244,7 +292,11 @@ export function SelfOrderProvider({
 
   async function patchOrder(
     order: SelfOrder,
-    body: { action: "SELESAI"; invoiceId: string } | { action: "BATALKAN" },
+    body: {
+      status: "DITERIMA" | "DITOLAK" | "SIAP" | "SELESAI";
+      invoiceId?: string;
+      rejectReason?: string;
+    },
   ): Promise<boolean> {
     const res = await fetch(`/api/self-order/orders/${order.id}`, {
       method: "PATCH",
@@ -262,11 +314,45 @@ export function SelfOrderProvider({
     return true;
   }
 
+  /** Transisi tanpa checkout: terima (bayar di kasir), tolak, siap, diserahkan (QRIS lunas). */
+  async function transition(
+    order: SelfOrder,
+    status: "DITERIMA" | "DITOLAK" | "SIAP" | "SELESAI",
+    rejectReasonText?: string,
+  ) {
+    setBusyId(order.id);
+    setOrderError(order.id, "");
+    try {
+      const ok = await patchOrder(order, {
+        status,
+        ...(status === "DITOLAK" && rejectReasonText?.trim()
+          ? { rejectReason: rejectReasonText.trim() }
+          : {}),
+      });
+      if (ok) {
+        setConfirm(null);
+        setRejectReason("");
+        setPayChoiceId(null);
+        await fetchOrders();
+      }
+    } catch {
+      setOrderError(order.id, "Terjadi kesalahan jaringan.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   // Checkout pola PosClient: channel offline, harga satuan item sudah
   // termasuk tambahan variasi (customPrice di keranjang kasir). Bila
   // unitPrice dari API ternyata sudah termasuk variantsExtraPrice, total
   // pesanan dipakai sebagai penentu agar tidak dobel hitung.
-  async function checkoutOrder(order: SelfOrder, method: "Tunai" | "QRIS") {
+  // nextStatus = titik checkout: QRIS di muka -> DITERIMA (sudah lunas,
+  // stok/jurnal tercatat saat itu); bayar di kasir -> SELESAI.
+  async function checkoutOrder(
+    order: SelfOrder,
+    method: "Tunai" | "QRIS",
+    nextStatus: "DITERIMA" | "SELESAI",
+  ) {
     const cashAccountId =
       method === "Tunai" ? tunaiCashAccountId : qrisCashAccountId;
     if (!cashAccountId) {
@@ -340,7 +426,7 @@ export function SelfOrderProvider({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        // Error server apa adanya (mis. shift belum dibuka); pesanan tetap menunggu.
+        // Error server apa adanya (mis. shift belum dibuka); status pesanan tidak berubah.
         setOrderError(order.id, data.error || "Gagal memproses transaksi kasir.");
         return;
       }
@@ -348,11 +434,13 @@ export function SelfOrderProvider({
       if (!invoiceId) {
         setOrderError(
           order.id,
-          "Checkout berhasil tetapi invoiceId tidak ditemukan di respons server. Pesanan belum ditandai selesai.",
+          "Checkout berhasil tetapi invoiceId tidak ditemukan di respons server. Status pesanan belum diubah.",
         );
         return;
       }
-      const ok = await patchOrder(order, { action: "SELESAI", invoiceId });
+      // Bila PATCH ini gagal, menekan tombol lagi aman: checkout
+      // idempoten (clientMutationId sama) lalu PATCH diulang.
+      const ok = await patchOrder(order, { status: nextStatus, invoiceId });
       if (ok) {
         setConfirm(null);
         setPayChoiceId(null);
@@ -365,16 +453,20 @@ export function SelfOrderProvider({
     }
   }
 
-  async function cancelOrder(order: SelfOrder) {
+  async function resendWhatsApp(order: SelfOrder, stage: SelfOrderWaStage) {
     setBusyId(order.id);
     setOrderError(order.id, "");
     try {
-      const ok = await patchOrder(order, { action: "BATALKAN" });
-      if (ok) {
-        setConfirm(null);
-        setPayChoiceId(null);
-        await fetchOrders();
+      const res = await fetch(`/api/self-order/orders/${order.id}/wa-resend`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ stage }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setOrderError(order.id, data.error || "Gagal mengirim ulang WhatsApp.");
       }
+      await fetchOrders();
     } catch {
       setOrderError(order.id, "Terjadi kesalahan jaringan.");
     } finally {
@@ -382,9 +474,388 @@ export function SelfOrderProvider({
     }
   }
 
+  function renderWaStages(order: SelfOrder) {
+    const stages = waStagesReached(order);
+    if (stages.length === 0) return null;
+    const log = order.wa ?? order.waLog ?? {};
+    const busy = busyId === order.id;
+    return (
+      <div className="mt-2 space-y-1">
+        {stages.map((stage) => {
+          const entry = log[stage];
+          return (
+            <div key={stage} className="flex flex-wrap items-center gap-1.5 text-[11px]">
+              <span className="font-semibold text-slate-500">{WA_STAGE_LABEL[stage]}:</span>
+              {entry?.status === "TERKIRIM" ? (
+                <span className="rounded-full bg-emerald-100 px-2 py-0.5 font-bold text-emerald-800">
+                  Terkirim
+                </span>
+              ) : entry?.status === "GAGAL" ? (
+                <>
+                  <span className="rounded-full bg-rose-100 px-2 py-0.5 font-bold text-rose-700">
+                    Gagal
+                  </span>
+                  {entry.error && <span className="text-rose-600">{entry.error}</span>}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void resendWhatsApp(order, stage)}
+                    className="inline-flex min-h-7 items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2 font-bold text-emerald-700 hover:bg-emerald-50 disabled:opacity-50"
+                  >
+                    <MessageCircle size={12} />
+                    {busy ? "Mengirim…" : "Kirim Ulang"}
+                  </button>
+                </>
+              ) : entry?.status === "MENGIRIM" ? (
+                <span className="rounded-full bg-amber-100 px-2 py-0.5 font-bold text-amber-800">
+                  Mengirim…
+                </span>
+              ) : (
+                <span className="rounded-full bg-slate-200 px-2 py-0.5 font-bold text-slate-600">
+                  Belum terkirim
+                </span>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+
+  function renderActions(order: SelfOrder) {
+    const status = normalizeStatus(order);
+    const busy = busyId === order.id;
+    const confirming = confirm?.orderId === order.id ? confirm.type : null;
+    const sudahLunas = Boolean(order.invoiceId);
+
+    if (confirming === "qris-accept") {
+      return (
+        <div className="mt-3 rounded-xl bg-violet-50 p-3">
+          <p className="text-sm font-semibold text-slate-800">
+            Cek mutasi dulu: pastikan pembayaran QRIS {fmtRp(order.total)} dari{" "}
+            {order.customerName} sudah masuk. Terima pesanan ini sebagai sudah
+            dibayar lunas?
+          </p>
+          <div className="mt-2 flex gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void checkoutOrder(order, "QRIS", "DITERIMA")}
+              className="min-h-11 flex-1 rounded-xl bg-violet-600 px-3 text-sm font-bold text-white hover:bg-violet-700 disabled:opacity-50"
+            >
+              {busy ? "Memproses…" : "Ya, Sudah Dibayar & Terima"}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setConfirm(null)}
+              className="min-h-11 rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              Kembali
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    if (confirming === "reject") {
+      return (
+        <div className="mt-3 rounded-xl bg-rose-50 p-3">
+          <p className="text-sm font-semibold text-slate-800">
+            Tolak pesanan antrian #{order.queueNo} ({order.customerName})?
+          </p>
+          <label className="mt-2 block text-xs font-semibold text-slate-600">
+            Alasan penolakan (opsional, dikirim ke pelanggan via WhatsApp)
+            <input
+              type="text"
+              value={rejectReason}
+              maxLength={300}
+              onChange={(e) => setRejectReason(e.target.value)}
+              placeholder="Contoh: bahan habis, dapur tutup"
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal outline-none focus:border-rose-400"
+            />
+          </label>
+          <div className="mt-2 flex gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void transition(order, "DITOLAK", rejectReason)}
+              className="min-h-11 flex-1 rounded-xl bg-rose-600 px-3 text-sm font-bold text-white hover:bg-rose-700 disabled:opacity-50"
+            >
+              {busy ? "Memproses…" : "Ya, Ditolak"}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setConfirm(null);
+                setRejectReason("");
+              }}
+              className="min-h-11 rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              Kembali
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    if (status === "MENUNGGU_KONFIRMASI") {
+      return (
+        <div className="mt-3 flex gap-2">
+          {order.paymentMethod === "QRIS" ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setConfirm({ orderId: order.id, type: "qris-accept" })}
+              className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-violet-600 px-3 text-sm font-bold text-white hover:bg-violet-700 disabled:opacity-50"
+            >
+              <QrCode size={16} />
+              Sudah Dibayar &amp; Terima
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void transition(order, "DITERIMA")}
+              className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-50"
+            >
+              <CheckCircle2 size={16} />
+              {busy ? "Memproses…" : "Pesanan Diterima"}
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setRejectReason("");
+              setConfirm({ orderId: order.id, type: "reject" });
+            }}
+            className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-rose-200 px-3 text-sm font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-50"
+          >
+            <X size={15} />
+            Ditolak
+          </button>
+        </div>
+      );
+    }
+
+    if (status === "DITERIMA") {
+      return (
+        <div className="mt-3">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void transition(order, "SIAP")}
+            className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-amber-500 px-3 text-sm font-bold text-white hover:bg-amber-600 disabled:opacity-50"
+          >
+            <ShoppingBag size={16} />
+            {busy ? "Memproses…" : "Pesanan Siap"}
+          </button>
+        </div>
+      );
+    }
+
+    if (status === "SIAP") {
+      // Sudah lunas (QRIS di muka, invoiceId ada): tinggal serahkan,
+      // tanpa checkout lagi.
+      if (sudahLunas) {
+        return (
+          <div className="mt-3">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void transition(order, "SELESAI")}
+              className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+            >
+              <CheckCircle2 size={16} />
+              {busy ? "Memproses…" : "Diserahkan"}
+            </button>
+          </div>
+        );
+      }
+      if (payChoiceId === order.id) {
+        return (
+          <div className="mt-3">
+            <p className="mb-2 text-sm font-semibold text-slate-800">
+              Terima pembayaran {fmtRp(order.total)} via:
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void checkoutOrder(order, "Tunai", "SELESAI")}
+                className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+              >
+                <Banknote size={16} />
+                {busy ? "Memproses…" : "Tunai"}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void checkoutOrder(order, "QRIS", "SELESAI")}
+                className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-violet-600 px-3 text-sm font-bold text-white hover:bg-violet-700 disabled:opacity-50"
+              >
+                <QrCode size={16} />
+                {busy ? "Memproses…" : "QRIS"}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setPayChoiceId(null)}
+                className="min-h-11 rounded-xl border border-slate-300 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                Kembali
+              </button>
+            </div>
+          </div>
+        );
+      }
+      return (
+        <div className="mt-3">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => setPayChoiceId(order.id)}
+            className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+          >
+            <Banknote size={16} />
+            Dibayar &amp; Diserahkan
+          </button>
+        </div>
+      );
+    }
+
+    return null;
+  }
+
+  function renderOrderCard(order: SelfOrder) {
+    const status = normalizeStatus(order);
+    const orderError = errorById[order.id];
+    const sudahLunas = Boolean(order.invoiceId);
+    return (
+      <article key={order.id} className="rounded-2xl border border-slate-200 p-3 sm:p-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="rounded-lg bg-blue-600 px-2 py-0.5 text-sm font-extrabold text-white">
+                #{order.queueNo}
+              </span>
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">
+                Pickup
+              </span>
+              <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-bold text-blue-800">
+                {STATUS_LABEL[status]}
+              </span>
+              <span
+                className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                  order.paymentMethod === "QRIS"
+                    ? "bg-violet-100 text-violet-800"
+                    : "bg-slate-100 text-slate-700"
+                }`}
+              >
+                {order.paymentMethod === "QRIS"
+                  ? sudahLunas
+                    ? "QRIS · sudah lunas"
+                    : "QRIS di muka · cek mutasi"
+                  : sudahLunas
+                    ? "Sudah dibayar di kasir"
+                    : "Bayar di kasir"}
+              </span>
+            </div>
+            <p className="mt-1.5 truncate text-sm font-bold text-slate-900">
+              {order.customerName}
+            </p>
+            {order.customerPhone && (
+              <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs">
+                <a
+                  href={`tel:${order.customerPhone}`}
+                  className="inline-flex items-center gap-1 font-semibold text-blue-700"
+                >
+                  <Phone size={12} />
+                  {order.customerPhone}
+                </a>
+                <a
+                  href={`https://wa.me/${waNumber(order.customerPhone)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 font-semibold text-emerald-700"
+                >
+                  <MessageCircle size={12} />
+                  WhatsApp
+                </a>
+              </p>
+            )}
+            <p className="mt-0.5 text-[11px] text-slate-400">
+              {new Date(order.createdAt).toLocaleString("id-ID", {
+                day: "2-digit",
+                month: "short",
+                hour: "2-digit",
+                minute: "2-digit",
+              })}
+            </p>
+          </div>
+          <div className="shrink-0 text-right">
+            <p className="text-[11px] text-slate-400">Total</p>
+            <p className="text-base font-extrabold text-slate-900">{fmtRp(order.total)}</p>
+          </div>
+        </div>
+
+        <ul className="mt-2 space-y-1 border-t border-slate-100 pt-2 text-sm text-slate-700">
+          {order.items.map((it, idx) => (
+            <li key={`${it.productId}-${idx}`}>
+              <span className="font-semibold">
+                {it.qty}× {it.name}
+              </span>
+              {it.variantsLabel && (
+                <span className="text-slate-500"> [{it.variantsLabel}]</span>
+              )}
+              {it.note && (
+                <span className="block text-xs italic text-slate-500">
+                  Catatan: {it.note}
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+
+        {status === "DITOLAK" && order.rejectReason && (
+          <p className="mt-2 rounded-lg bg-rose-50 px-2.5 py-2 text-xs text-rose-700">
+            Alasan penolakan: {order.rejectReason}
+          </p>
+        )}
+
+        {renderWaStages(order)}
+
+        {orderError && (
+          <div className="mt-2 rounded-lg border border-rose-200 bg-rose-50 p-2.5 text-xs text-rose-700">
+            {orderError}
+          </div>
+        )}
+
+        {renderActions(order)}
+      </article>
+    );
+  }
+
+  function renderGroup(title: string, list: SelfOrder[]) {
+    if (list.length === 0) return null;
+    return (
+      <div className="mb-5">
+        <p className="mb-2 text-xs font-extrabold uppercase tracking-wide text-slate-400">
+          {title} ({list.length})
+        </p>
+        <div className="space-y-3">{list.map(renderOrderCard)}</div>
+      </div>
+    );
+  }
+
+  const adaPesanan =
+    menunggu.length + disiapkan.length + siap.length + selesaiHariIni.length > 0;
+
   return (
     <SelfOrderContext.Provider
-      value={{ waitingCount: waiting.length, flash, openPanel }}
+      value={{ waitingCount: badgeCount, flash, openPanel }}
     >
       {children}
 
@@ -406,8 +877,8 @@ export function SelfOrderProvider({
             <span className="block text-xs text-blue-100">
               {fmtRp(toast.total)} ·{" "}
               {toast.paymentMethod === "QRIS"
-                ? "QRIS, menunggu verifikasi"
-                : "Bayar di kasir"}{" "}
+                ? "QRIS di muka, menunggu konfirmasi"
+                : "Bayar di kasir, menunggu konfirmasi"}{" "}
               · ketuk untuk membuka
             </span>
           </span>
@@ -435,15 +906,15 @@ export function SelfOrderProvider({
                 >
                   <ShoppingBag size={20} className="text-blue-600" />
                   Pesanan Masuk
-                  {waiting.length > 0 && (
+                  {badgeCount > 0 && (
                     <span className="rounded-full bg-rose-600 px-2 py-0.5 text-xs font-extrabold text-white">
-                      {waiting.length}
+                      {badgeCount}
                     </span>
                   )}
                 </h2>
                 <p className="mt-1 text-xs text-slate-500">
-                  Self order pickup yang menunggu verifikasi / pembayaran di
-                  kasir.
+                  Self order pickup: konfirmasi pesanan, tandai siap, lalu
+                  dibayar &amp; diserahkan di kasir.
                 </p>
               </div>
               <div className="flex items-center gap-1">
@@ -475,287 +946,23 @@ export function SelfOrderProvider({
                   {loadError}
                 </div>
               )}
-              {waiting.length === 0 ? (
+              {!adaPesanan ? (
                 <div className="px-4 py-12 text-center">
                   <CheckCircle2 className="mx-auto mb-3 text-slate-300" size={30} />
                   <p className="font-semibold text-slate-700">
-                    Tidak ada pesanan menunggu
+                    Tidak ada pesanan masuk
                   </p>
                   <p className="mt-1 text-sm text-slate-500">
                     Pesanan self order baru akan muncul di sini.
                   </p>
                 </div>
               ) : (
-                <div className="space-y-3">
-                  {waiting.map((order) => {
-                    const busy = busyId === order.id;
-                    const orderError = errorById[order.id];
-                    const confirming =
-                      confirm?.orderId === order.id ? confirm.type : null;
-                    return (
-                      <article
-                        key={order.id}
-                        className="rounded-2xl border border-slate-200 p-3 sm:p-4"
-                      >
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="rounded-lg bg-blue-600 px-2 py-0.5 text-sm font-extrabold text-white">
-                                #{order.queueNo}
-                              </span>
-                              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">
-                                Pickup
-                              </span>
-                              <span
-                                className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
-                                  order.paymentMethod === "QRIS"
-                                    ? "bg-violet-100 text-violet-800"
-                                    : "bg-slate-100 text-slate-700"
-                                }`}
-                              >
-                                {order.paymentMethod === "QRIS"
-                                  ? "QRIS · menunggu verifikasi"
-                                  : "Bayar di kasir"}
-                              </span>
-                            </div>
-                            <p className="mt-1.5 truncate text-sm font-bold text-slate-900">
-                              {order.customerName}
-                            </p>
-                            {order.customerPhone && (
-                              <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs">
-                                <a
-                                  href={`tel:${order.customerPhone}`}
-                                  className="inline-flex items-center gap-1 font-semibold text-blue-700"
-                                >
-                                  <Phone size={12} />
-                                  {order.customerPhone}
-                                </a>
-                                <a
-                                  href={`https://wa.me/${waNumber(order.customerPhone)}`}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="inline-flex items-center gap-1 font-semibold text-emerald-700"
-                                >
-                                  <MessageCircle size={12} />
-                                  WhatsApp
-                                </a>
-                              </p>
-                            )}
-                            <p className="mt-0.5 text-[11px] text-slate-400">
-                              {new Date(order.createdAt).toLocaleString(
-                                "id-ID",
-                                {
-                                  day: "2-digit",
-                                  month: "short",
-                                  hour: "2-digit",
-                                  minute: "2-digit",
-                                },
-                              )}
-                            </p>
-                          </div>
-                          <div className="shrink-0 text-right">
-                            <p className="text-[11px] text-slate-400">Total</p>
-                            <p className="text-base font-extrabold text-slate-900">
-                              {fmtRp(order.total)}
-                            </p>
-                          </div>
-                        </div>
-
-                        <ul className="mt-2 space-y-1 border-t border-slate-100 pt-2 text-sm text-slate-700">
-                          {order.items.map((it, idx) => (
-                            <li key={`${it.productId}-${idx}`}>
-                              <span className="font-semibold">
-                                {it.qty}× {it.name}
-                              </span>
-                              {it.variantsLabel && (
-                                <span className="text-slate-500">
-                                  {" "}
-                                  [{it.variantsLabel}]
-                                </span>
-                              )}
-                              {it.note && (
-                                <span className="block text-xs italic text-slate-500">
-                                  Catatan: {it.note}
-                                </span>
-                              )}
-                            </li>
-                          ))}
-                        </ul>
-
-                        {orderError && (
-                          <div className="mt-2 rounded-lg border border-rose-200 bg-rose-50 p-2.5 text-xs text-rose-700">
-                            {orderError}
-                          </div>
-                        )}
-
-                        {confirming === "qris-paid" ? (
-                          <div className="mt-3 rounded-xl bg-violet-50 p-3">
-                            <p className="text-sm font-semibold text-slate-800">
-                              Pastikan pembayaran QRIS {fmtRp(order.total)}{" "}
-                              sudah masuk. Tandai sudah dibayar?
-                            </p>
-                            <div className="mt-2 flex gap-2">
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => void checkoutOrder(order, "QRIS")}
-                                className="min-h-11 flex-1 rounded-xl bg-violet-600 px-3 text-sm font-bold text-white hover:bg-violet-700 disabled:opacity-50"
-                              >
-                                {busy ? "Memproses…" : "Ya, Sudah Dibayar"}
-                              </button>
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => setConfirm(null)}
-                                className="min-h-11 rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                              >
-                                Kembali
-                              </button>
-                            </div>
-                          </div>
-                        ) : confirming === "cancel" ? (
-                          <div className="mt-3 rounded-xl bg-rose-50 p-3">
-                            <p className="text-sm font-semibold text-slate-800">
-                              Batalkan pesanan antrian #{order.queueNo} (
-                              {order.customerName})?
-                            </p>
-                            <div className="mt-2 flex gap-2">
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => void cancelOrder(order)}
-                                className="min-h-11 flex-1 rounded-xl bg-rose-600 px-3 text-sm font-bold text-white hover:bg-rose-700 disabled:opacity-50"
-                              >
-                                {busy ? "Memproses…" : "Ya, Batalkan"}
-                              </button>
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => setConfirm(null)}
-                                className="min-h-11 rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                              >
-                                Kembali
-                              </button>
-                            </div>
-                          </div>
-                        ) : payChoiceId === order.id ? (
-                          <div className="mt-3">
-                            <p className="mb-2 text-sm font-semibold text-slate-800">
-                              Terima pembayaran {fmtRp(order.total)} via:
-                            </p>
-                            <div className="flex gap-2">
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => void checkoutOrder(order, "Tunai")}
-                                className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
-                              >
-                                <Banknote size={16} />
-                                {busy ? "Memproses…" : "Tunai"}
-                              </button>
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => void checkoutOrder(order, "QRIS")}
-                                className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-violet-600 px-3 text-sm font-bold text-white hover:bg-violet-700 disabled:opacity-50"
-                              >
-                                <QrCode size={16} />
-                                {busy ? "Memproses…" : "QRIS"}
-                              </button>
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => setPayChoiceId(null)}
-                                className="min-h-11 rounded-xl border border-slate-300 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                              >
-                                Kembali
-                              </button>
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="mt-3 flex gap-2">
-                            {order.paymentMethod === "QRIS" ? (
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() =>
-                                  setConfirm({
-                                    orderId: order.id,
-                                    type: "qris-paid",
-                                  })
-                                }
-                                className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-violet-600 px-3 text-sm font-bold text-white hover:bg-violet-700 disabled:opacity-50"
-                              >
-                                <QrCode size={16} />
-                                Sudah Dibayar
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => setPayChoiceId(order.id)}
-                                className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-50"
-                              >
-                                <Banknote size={16} />
-                                Terima Pembayaran
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() =>
-                                setConfirm({ orderId: order.id, type: "cancel" })
-                              }
-                              className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-rose-200 px-3 text-sm font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-50"
-                            >
-                              <Trash2 size={15} />
-                              Batalkan
-                            </button>
-                          </div>
-                        )}
-                      </article>
-                    );
-                  })}
-                </div>
-              )}
-              {finished.length > 0 && (
-                <div className="mt-5">
-                  <p className="mb-2 text-xs font-extrabold uppercase tracking-wide text-slate-400">
-                    Selesai hari ini
-                  </p>
-                  <div className="space-y-2">
-                    {finished.map((order) => (
-                      <div key={order.id} className="rounded-2xl border border-slate-200 bg-slate-50 p-3">
-                        <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                          <span className="rounded-lg bg-slate-700 px-2 py-0.5 font-extrabold text-white">#{order.queueNo}</span>
-                          <span className="font-bold text-slate-800">{order.customerName}</span>
-                          <span className="text-slate-500">{fmtRp(order.total)}</span>
-                          {order.waStatus === "TERKIRIM" ? (
-                            <span className="rounded-full bg-emerald-100 px-2 py-0.5 font-bold text-emerald-800">WhatsApp terkirim</span>
-                          ) : order.waStatus === "GAGAL" ? (
-                            <span className="rounded-full bg-rose-100 px-2 py-0.5 font-bold text-rose-700">WhatsApp gagal</span>
-                          ) : (
-                            <span className="rounded-full bg-slate-200 px-2 py-0.5 font-bold text-slate-600">WhatsApp belum terkirim</span>
-                          )}
-                        </div>
-                        {order.waStatus === "GAGAL" && order.waError && (
-                          <p className="mt-1 text-[11px] text-rose-600">{order.waError}</p>
-                        )}
-                        {errorById[order.id] && (
-                          <p className="mt-1 text-[11px] text-rose-600">{errorById[order.id]}</p>
-                        )}
-                        {order.waStatus !== "TERKIRIM" && (
-                          <button type="button" disabled={busyId === order.id}
-                            onClick={() => void resendWhatsApp(order)}
-                            className="mt-2 inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 text-xs font-bold text-emerald-700 hover:bg-emerald-50 disabled:opacity-50">
-                            <MessageCircle size={14} />
-                            {busyId === order.id ? "Mengirim…" : "Kirim WhatsApp"}
-                          </button>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
+                <>
+                  {renderGroup("Menunggu Konfirmasi", menunggu)}
+                  {renderGroup("Disiapkan", disiapkan)}
+                  {renderGroup("Siap Diambil", siap)}
+                  {renderGroup("Selesai hari ini", selesaiHariIni)}
+                </>
               )}
             </div>
           </section>
@@ -766,7 +973,7 @@ export function SelfOrderProvider({
 }
 
 /**
- * Tombol "Pesanan Masuk (n)".
+ * Tombol "Pesanan Masuk (n)"; n = MENUNGGU_KONFIRMASI + SIAP.
  * variant "mobile": pil putih di header biru mobile.
  * variant "desktop": tombol outline di top bar desktop.
  */
@@ -823,9 +1030,9 @@ export function SelfOrderTrigger({
 }
 
 /**
- * Badge jumlah pesanan menunggu untuk nav (bottom nav mobile + sidebar
- * desktop). Polling diam 15 detik; bunyi/toast tetap dari SelfOrderProvider
- * di layar Kasir / halaman Pesanan Masuk agar tidak dobel.
+ * Badge nav (bottom nav mobile + sidebar desktop):
+ * MENUNGGU_KONFIRMASI + SIAP. Polling diam 15 detik; bunyi/toast
+ * tetap dari SelfOrderProvider agar tidak dobel.
  */
 export function SelfOrderNavBadge({ className = "" }: { className?: string }) {
   const [count, setCount] = useState(0);
@@ -839,11 +1046,10 @@ export function SelfOrderNavBadge({ className = "" }: { className?: string }) {
         const list: SelfOrder[] = Array.isArray(data.orders) ? data.orders : [];
         if (alive) {
           setCount(
-            list.filter(
-              (o) =>
-                o.status === "MENUNGGU_VERIFIKASI" ||
-                o.status === "MENUNGGU_BAYAR_KASIR",
-            ).length,
+            list.filter((o) => {
+              const s = normalizeStatus(o);
+              return s === "MENUNGGU_KONFIRMASI" || s === "SIAP";
+            }).length,
           );
         }
       } catch {
@@ -860,7 +1066,7 @@ export function SelfOrderNavBadge({ className = "" }: { className?: string }) {
   if (count === 0) return null;
   return (
     <span
-      aria-label={`${count} pesanan menunggu`}
+      aria-label={`${count} pesanan perlu tindakan`}
       className={`flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1 text-[11px] font-extrabold text-white ${className}`}
     >
       {count}

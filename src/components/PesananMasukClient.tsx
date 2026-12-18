@@ -2,8 +2,8 @@
 
 // Halaman khusus Pesanan Masuk (self order pickup) — menu nav tersendiri
 // di bottom nav mobile + sidebar desktop. Isi panel sama persis dengan
-// panel di layar Kasir (SelfOrderPanel pageMode): terima/batalkan,
-// verifikasi QRIS, status WhatsApp.
+// panel di layar Kasir (SelfOrderPanel pageMode): konfirmasi
+// terima/tolak, pesanan siap, dibayar & diserahkan, WA per tahap.
 
 import { useEffect, useState } from "react";
 import { SelfOrderProvider } from "@/components/SelfOrderPanel";

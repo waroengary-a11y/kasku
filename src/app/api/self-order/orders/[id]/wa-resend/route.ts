@@ -1,15 +1,20 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { hasPagePermission } from "@/lib/permissions";
-import { ensureSelfOrderTable, parseSelfOrderRow } from "@/lib/self-order";
-import { prisma } from "@/lib/prisma";
-import { sendSelfOrderWhatsApp } from "@/lib/fonnte";
+import {
+  SELF_ORDER_WA_STAGES,
+  getSelfOrderById,
+  type SelfOrderWaStage,
+} from "@/lib/self-order";
+import { isWaStageEligible, sendSelfOrderStageWhatsApp } from "@/lib/fonnte";
 
 // POST /api/self-order/orders/[id]/wa-resend — kasir/owner (izin pos).
-// Kirim ulang manual WhatsApp untuk pesanan SELESAI yang WA-nya
-// belum terkirim/gagal. Sudah TERKIRIM = tidak dikirim lagi.
+// Body: { stage?: "diterima"|"ditolak"|"siap"|"lunasDiserahkan" }
+// Kirim ulang manual WhatsApp satu tahap yang GAGAL (atau belum
+// pernah terkirim). Tanpa stage: tahap terakhir sesuai status
+// pesanan. Sudah TERKIRIM = tidak dikirim lagi.
 export async function POST(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
@@ -26,35 +31,78 @@ export async function POST(
       );
     }
 
+    const body = (await request.json().catch(() => null)) as Record<
+      string,
+      unknown
+    > | null;
+    let stage: SelfOrderWaStage | null = null;
+    if (body && body.stage !== undefined && body.stage !== null) {
+      if (
+        typeof body.stage !== "string" ||
+        !(SELF_ORDER_WA_STAGES as readonly string[]).includes(body.stage)
+      ) {
+        return NextResponse.json(
+          { error: 'Stage harus "diterima", "ditolak", "siap", atau "lunasDiserahkan".' },
+          { status: 400 }
+        );
+      }
+      stage = body.stage as SelfOrderWaStage;
+    }
+
     const { id } = await params;
-    await ensureSelfOrderTable();
-    const rows = await prisma.$queryRawUnsafe<Parameters<typeof parseSelfOrderRow>[0][]>(
-      `SELECT "id", "companyId", "queueNo", "orderDate", "customerName", "customerPhone",
-              "itemsJson", "total", "paymentMethod", "status", "invoiceId",
-              "waStatus", "waError", "createdAt", "updatedAt"
-       FROM "self_orders" WHERE "id" = ? AND "companyId" = ?`,
-      id,
-      session.companyId
-    );
-    if (!rows[0]) {
+    const order = await getSelfOrderById(session.companyId, id);
+    if (!order) {
       return NextResponse.json({ error: "Pesanan tidak ditemukan." }, { status: 404 });
     }
-    const order = parseSelfOrderRow(rows[0]);
-    if (order.status !== "SELESAI") {
+
+    if (!stage) {
+      stage =
+        order.status === "SELESAI"
+          ? "lunasDiserahkan"
+          : order.status === "DITOLAK"
+            ? "ditolak"
+            : order.status === "SIAP"
+              ? "siap"
+              : order.status === "DITERIMA"
+                ? "diterima"
+                : null;
+      if (!stage) {
+        return NextResponse.json(
+          { error: "WhatsApp dikirim setelah kasir menerima/menolak pesanan." },
+          { status: 409 }
+        );
+      }
+    }
+    if (!isWaStageEligible(order, stage)) {
       return NextResponse.json(
-        { error: "WhatsApp hanya dikirim untuk pesanan yang sudah diterima kasir." },
+        { error: `WhatsApp tahap ${stage} belum bisa dikirim untuk pesanan berstatus ${order.status}.` },
         { status: 409 }
       );
     }
-    if (order.waStatus === "TERKIRIM") {
-      return NextResponse.json({ waStatus: "TERKIRIM", waError: null, alreadySent: true });
+    if (order.wa[stage]?.status === "TERKIRIM") {
+      return NextResponse.json({
+        stage,
+        wa: order.wa,
+        waLog: order.wa,
+        waStatus: "TERKIRIM",
+        waError: null,
+        alreadySent: true,
+      });
     }
-    const result = await sendSelfOrderWhatsApp({
+    const { wa, entry } = await sendSelfOrderStageWhatsApp({
       companyId: session.companyId,
       order,
+      stage,
       force: true,
     });
-    return NextResponse.json(result);
+    return NextResponse.json({
+      stage,
+      wa,
+      waLog: wa,
+      entry,
+      waStatus: entry?.status ?? null,
+      waError: entry?.error ?? null,
+    });
   } catch (err) {
     console.error("[POST /api/self-order/orders/[id]/wa-resend]", err);
     return NextResponse.json({ error: "Gagal mengirim ulang WhatsApp." }, { status: 500 });

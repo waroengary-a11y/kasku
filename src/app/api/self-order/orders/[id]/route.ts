@@ -1,13 +1,27 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { hasPagePermission } from "@/lib/permissions";
-import { SelfOrderError, updateSelfOrderStatus } from "@/lib/self-order";
-import { sendSelfOrderWhatsApp } from "@/lib/fonnte";
+import {
+  SELF_ORDER_STATUS,
+  SelfOrderError,
+  updateSelfOrderStatus,
+  waStageForStatus,
+  type SelfOrderStatus,
+} from "@/lib/self-order";
+import { sendSelfOrderStageWhatsApp } from "@/lib/fonnte";
 
 // PATCH /api/self-order/orders/[id] — kasir/owner (sesi + izin pos).
-// Body: { action: "SELESAI", invoiceId? } | { action: "BATALKAN" }
-// Hanya dari status menunggu dan hanya pesanan company sesi.
-// 404 = tidak ada di company sesi, 409 = sudah selesai/dibatalkan.
+// Body kontrak: { status, invoiceId?, rejectReason? }
+//   status: DITERIMA | DITOLAK | SIAP | SELESAI
+//   transisi sah: MENUNGGU_KONFIRMASI->DITERIMA/DITOLAK,
+//                 DITERIMA->SIAP, SIAP->SELESAI (selain itu 409)
+//   invoiceId: titik checkout — QRIS di muka saat DITERIMA,
+//              bayar di kasir saat SELESAI; tahap akhir QRIS
+//              (Diserahkan) tanpa invoiceId baru.
+//   rejectReason: alasan opsional saat DITOLAK.
+// WA tahap terkait dikirim server-side; kegagalan kirim tidak
+// menggagalkan transisi (status kirim tercatat di order.wa).
+// Legacy { action: "SELESAI"|"BATALKAN" } tetap diterima terpetakan.
 export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
@@ -35,10 +49,29 @@ export async function PATCH(
       return NextResponse.json({ error: "Data tidak valid." }, { status: 400 });
     }
 
-    const action = body.action;
-    if (action !== "SELESAI" && action !== "BATALKAN") {
+    let status: SelfOrderStatus | null = null;
+    if (typeof body.status === "string") {
+      const allowed: string[] = [
+        SELF_ORDER_STATUS.DITERIMA,
+        SELF_ORDER_STATUS.DITOLAK,
+        SELF_ORDER_STATUS.SIAP,
+        SELF_ORDER_STATUS.SELESAI,
+      ];
+      if (!allowed.includes(body.status)) {
+        return NextResponse.json(
+          { error: 'Status harus "DITERIMA", "DITOLAK", "SIAP", atau "SELESAI".' },
+          { status: 400 }
+        );
+      }
+      status = body.status as SelfOrderStatus;
+    } else if (body.action === "SELESAI") {
+      status = SELF_ORDER_STATUS.SELESAI;
+    } else if (body.action === "BATALKAN") {
+      status = SELF_ORDER_STATUS.DITOLAK;
+    }
+    if (!status) {
       return NextResponse.json(
-        { error: 'Action harus "SELESAI" atau "BATALKAN".' },
+        { error: 'Status harus "DITERIMA", "DITOLAK", "SIAP", atau "SELESAI".' },
         { status: 400 }
       );
     }
@@ -51,26 +84,39 @@ export async function PATCH(
       invoiceId = body.invoiceId.trim();
     }
 
+    let rejectReason: string | null = null;
+    if (body.rejectReason !== undefined && body.rejectReason !== null) {
+      if (typeof body.rejectReason !== "string" || body.rejectReason.trim().length > 300) {
+        return NextResponse.json(
+          { error: "Alasan penolakan maksimal 300 karakter." },
+          { status: 400 }
+        );
+      }
+      rejectReason = body.rejectReason.trim() || null;
+    }
+
     const { id } = await params;
     const order = await updateSelfOrderStatus({
       companyId: session.companyId,
       id,
-      action,
+      status,
       invoiceId,
+      rejectReason,
     });
-    // Pesanan diterima kasir -> WhatsApp otomatis via Fonnte.
-    // Kegagalan kirim TIDAK menggagalkan pesanan; statusnya dicatat
-    // di waStatus/waError dan bisa dikirim ulang manual dari panel.
-    // Pesanan dibatalkan tidak dikirimi apa pun.
-    if (action === "SELESAI") {
+
+    // WhatsApp tahap terkait (diterima/ditolak/siap/lunasDiserahkan)
+    // otomatis via Fonnte, idempoten per tahap. Kegagalan kirim
+    // TIDAK menggagalkan transisi; tercatat di order.wa[stage] dan
+    // bisa dikirim ulang manual dari panel.
+    const stage = waStageForStatus(order.status);
+    if (stage) {
       try {
-        const wa = await sendSelfOrderWhatsApp({
+        const { wa } = await sendSelfOrderStageWhatsApp({
           companyId: session.companyId,
           order,
+          stage,
         });
-        return NextResponse.json({
-          order: { ...order, waStatus: wa.waStatus, waError: wa.waError },
-        });
+        return NextResponse.json({ order: { ...order, wa, waLog: wa } });
       } catch (waErr) {
         console.error("[self-order WA]", waErr);
       }

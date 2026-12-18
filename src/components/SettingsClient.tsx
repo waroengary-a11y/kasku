@@ -204,7 +204,12 @@ function FonnteWhatsAppCard() {
   const [hasToken, setHasToken] = useState(false);
   const [tokenLast4, setTokenLast4] = useState("");
   const [token, setToken] = useState("");
-  const [template, setTemplate] = useState("");
+  const [templates, setTemplates] = useState({
+    diterima: "",
+    ditolak: "",
+    siap: "",
+    lunasDiserahkan: "",
+  });
   const [testPhone, setTestPhone] = useState("");
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
@@ -218,7 +223,12 @@ function FonnteWhatsAppCard() {
           setEnabled(data.enabled === true);
           setHasToken(data.hasToken === true);
           setTokenLast4(data.tokenLast4 || "");
-          setTemplate(data.template || "");
+          setTemplates({
+            diterima: data.templates?.diterima || data.template || "",
+            ditolak: data.templates?.ditolak || "",
+            siap: data.templates?.siap || "",
+            lunasDiserahkan: data.templates?.lunasDiserahkan || "",
+          });
         }
       } catch {
         // abaikan, kartu tetap bisa diisi manual
@@ -234,13 +244,13 @@ function FonnteWhatsAppCard() {
       const res = await fetch("/api/self-order/fonnte", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token: token.trim() || undefined, enabled, template }),
+        body: JSON.stringify({ token: token.trim() || undefined, enabled, templates }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) { setError(data.error || "Gagal menyimpan pengaturan Fonnte."); return; }
       setHasToken(data.hasToken === true);
       setTokenLast4(data.tokenLast4 || "");
-      setTemplate(data.template || template);
+      if (data.templates) setTemplates(data.templates);
       setToken("");
       setSaved("Pengaturan WhatsApp Fonnte tersimpan.");
     } catch { setError("Terjadi kesalahan jaringan."); }
@@ -271,8 +281,9 @@ function FonnteWhatsAppCard() {
           WhatsApp Fonnte
         </h2>
         <p className="text-xs text-slate-500 mt-0.5">
-          Saat kasir menerima pesanan self order, pelanggan otomatis menerima
-          WhatsApp lewat Fonnte. Ambil token di dashboard Fonnte, menu Device.
+          Setiap tahap pesanan self order (diterima, ditolak, siap, lunas &amp;
+          diserahkan), pelanggan otomatis menerima WhatsApp lewat Fonnte.
+          Ambil token di dashboard Fonnte, menu Device.
         </p>
       </div>
       {saved && <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-700">{saved}</div>}
@@ -292,11 +303,31 @@ function FonnteWhatsAppCard() {
               autoComplete="off" className={inputCls} />
             {hasToken && <p className="mt-1 text-[11px] text-emerald-600">Token tersimpan (••••{tokenLast4}). Kosongkan bila tidak diganti.</p>}
           </div>
-          <div>
-            <label className="text-xs font-semibold text-slate-600">Template pesan</label>
-            <textarea value={template} onChange={(e) => setTemplate(e.target.value)} rows={8} className={inputCls} />
-            <p className="mt-1 text-[11px] text-slate-500">Placeholder: {"{nama}"} {"{antrian}"} {"{total}"} {"{metode}"} {"{items}"}</p>
-          </div>
+          {(
+            [
+              ["diterima", "Template: Pesanan Diterima (mohon menunggu)"],
+              ["ditolak", "Template: Pesanan Ditolak"],
+              ["siap", "Template: Pesanan Siap (silakan ambil di kasir)"],
+              ["lunasDiserahkan", "Template: Lunas & Diserahkan (cek kembali pesanan)"],
+            ] as const
+          ).map(([stage, label]) => (
+            <div key={stage}>
+              <label className="text-xs font-semibold text-slate-600">{label}</label>
+              <textarea
+                value={templates[stage]}
+                onChange={(e) =>
+                  setTemplates((prev) => ({ ...prev, [stage]: e.target.value }))
+                }
+                rows={6}
+                className={inputCls}
+              />
+            </div>
+          ))}
+          <p className="text-[11px] text-slate-500">
+            Placeholder: {"{nama}"} {"{antrian}"} {"{total}"} {"{metode}"} {"{items}"}{" "}
+            {"{alasan}"} (alasan penolakan; barisnya hilang bila kosong).
+            Kosongkan template untuk kembali ke bawaan.
+          </p>
           <button type="button" disabled={busy} onClick={() => void handleSave()}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium hover:bg-emerald-700 disabled:opacity-60">
             {busy ? "Memproses..." : "Simpan Pengaturan"}

@@ -1,10 +1,17 @@
 // ============================================================
 // Notifikasi WhatsApp via Fonnte untuk pesanan self order.
 //
-// Token Fonnte disimpan server-side per company di tabel runtime
-// `fonnte_settings` (CREATE TABLE IF NOT EXISTS, pola sama dengan
-// self_orders) — TIDAK masuk channel-settings dan TIDAK pernah
-// dikembalikan utuh ke klien (hanya status + 4 karakter terakhir).
+// Token + template per tahap disimpan server-side per company di
+// tabel runtime `fonnte_settings` (CREATE TABLE IF NOT EXISTS,
+// pola sama dengan self_orders) — TIDAK masuk channel-settings
+// dan token TIDAK pernah dikembalikan utuh ke klien (hanya status
+// + 4 karakter terakhir).
+//
+// Tahap WA (satu per transisi kasir, template terpisah bisa
+// diedit owner): diterima, ditolak, siap, lunasDiserahkan.
+// Placeholder: {nama} {antrian} {total} {metode} {items} {alasan}.
+// Status kirim per tahap dicatat di self_orders.waLog (JSON);
+// kegagalan kirim tidak menggagalkan transisi status.
 //
 // API Fonnte (docs.fonnte.com/api-send-message):
 //   POST https://api.fonnte.com/send
@@ -16,25 +23,66 @@
 import { prisma } from "@/lib/prisma";
 import {
   ensureSelfOrderTable,
+  getSelfOrderById,
   isValidIndonesianPhone,
+  SELF_ORDER_WA_STAGES,
   type SelfOrder,
+  type SelfOrderWaLog,
+  type SelfOrderWaLogEntry,
+  type SelfOrderWaStage,
 } from "@/lib/self-order";
 
-export const FONNTE_DEFAULT_TEMPLATE = [
-  "Halo {nama}, pesanan kamu sudah kami terima.",
-  "",
-  "Nomor antrian: {antrian}",
-  "{items}",
-  "Total: {total}",
-  "Pembayaran: {metode}",
-  "",
-  "Silakan ambil di kasir dengan menyebutkan nomor antrian {antrian}. Terima kasih!",
-].join("\n");
+export type FonnteTemplates = Record<SelfOrderWaStage, string>;
+
+export const FONNTE_DEFAULT_TEMPLATES: FonnteTemplates = {
+  diterima: [
+    "Halo {nama}, pesanan kamu sudah kami terima.",
+    "",
+    "Nomor antrian: {antrian}",
+    "{items}",
+    "Total: {total}",
+    "Pembayaran: {metode}",
+    "",
+    "Mohon menunggu, pesananmu sedang kami siapkan. Kami kabari lagi lewat WhatsApp ini kalau sudah siap diambil. Terima kasih!",
+  ].join("\n"),
+  ditolak: [
+    "Halo {nama}, mohon maaf pesanan kamu (antrian {antrian}) tidak dapat kami terima dan terpaksa kami tolak.",
+    "Alasan: {alasan}",
+    "",
+    "{items}",
+    "Total: {total}",
+    "",
+    "Silakan pesan kembali atau hubungi kasir. Terima kasih atas pengertiannya.",
+  ].join("\n"),
+  siap: [
+    "Halo {nama}, pesanan kamu sudah siap!",
+    "",
+    "Nomor antrian: {antrian}",
+    "{items}",
+    "Total: {total}",
+    "",
+    "Silakan ambil di kasir dengan menyebutkan nomor antrian {antrian}. Terima kasih!",
+  ].join("\n"),
+  lunasDiserahkan: [
+    "Halo {nama}, pesanan kamu (antrian {antrian}) sudah dibayar lunas dan telah diserahkan.",
+    "",
+    "{items}",
+    "Total: {total}",
+    "Pembayaran: {metode}",
+    "",
+    "Mohon cek kembali pesananmu. Bila ada yang kurang atau tidak sesuai, segera hubungi kasir. Terima kasih!",
+  ].join("\n"),
+};
+
+/** Template lama tunggal = template tahap diterima (kompatibilitas). */
+export const FONNTE_DEFAULT_TEMPLATE = FONNTE_DEFAULT_TEMPLATES.diterima;
 
 export interface FonnteSettings {
   companyId: string;
   token: string;
   enabled: boolean;
+  templates: FonnteTemplates;
+  /** Alias templates.diterima untuk klien lama. */
   template: string;
 }
 
@@ -43,7 +91,18 @@ interface FonnteRow {
   token: string | null;
   enabled: number;
   template: string | null;
+  templateDiterima: string | null;
+  templateDitolak: string | null;
+  templateSiap: string | null;
+  templateLunasDiserahkan: string | null;
 }
+
+const TEMPLATE_COLUMNS: Record<SelfOrderWaStage, string> = {
+  diterima: "templateDiterima",
+  ditolak: "templateDitolak",
+  siap: "templateSiap",
+  lunasDiserahkan: "templateLunasDiserahkan",
+};
 
 let ensurePromise: Promise<void> | null = null;
 export function ensureFonnteTable(): Promise<void> {
@@ -55,9 +114,25 @@ export function ensureFonnteTable(): Promise<void> {
           "token" TEXT,
           "enabled" INTEGER NOT NULL DEFAULT 0,
           "template" TEXT,
+          "templateDiterima" TEXT,
+          "templateDitolak" TEXT,
+          "templateSiap" TEXT,
+          "templateLunasDiserahkan" TEXT,
           "updatedAt" TEXT NOT NULL
         )`
       );
+      // Kolom template per tahap untuk tabel lama (template tunggal).
+      const cols = await prisma.$queryRawUnsafe<Array<{ name: string }>>(
+        `PRAGMA table_info("fonnte_settings")`
+      );
+      const names = new Set(cols.map((c: { name: string }) => c.name));
+      for (const column of Object.values(TEMPLATE_COLUMNS)) {
+        if (!names.has(column)) {
+          await prisma.$executeRawUnsafe(
+            `ALTER TABLE "fonnte_settings" ADD COLUMN "${column}" TEXT`
+          );
+        }
+      }
     })().catch((err: unknown) => {
       ensurePromise = null;
       throw err;
@@ -66,20 +141,37 @@ export function ensureFonnteTable(): Promise<void> {
   return ensurePromise;
 }
 
+function templatesFromRow(row: FonnteRow | null): FonnteTemplates {
+  return {
+    // Template tunggal lama yang sudah diedit owner dipakai sebagai
+    // template diterima sampai owner menyimpan template per tahap.
+    diterima:
+      row?.templateDiterima || row?.template || FONNTE_DEFAULT_TEMPLATES.diterima,
+    ditolak: row?.templateDitolak || FONNTE_DEFAULT_TEMPLATES.ditolak,
+    siap: row?.templateSiap || FONNTE_DEFAULT_TEMPLATES.siap,
+    lunasDiserahkan:
+      row?.templateLunasDiserahkan || FONNTE_DEFAULT_TEMPLATES.lunasDiserahkan,
+  };
+}
+
 export async function getFonnteSettings(
   companyId: string
 ): Promise<FonnteSettings | null> {
   await ensureFonnteTable();
   const rows = await prisma.$queryRawUnsafe<FonnteRow[]>(
-    `SELECT "companyId", "token", "enabled", "template" FROM "fonnte_settings" WHERE "companyId" = ?`,
+    `SELECT "companyId", "token", "enabled", "template", "templateDiterima",
+            "templateDitolak", "templateSiap", "templateLunasDiserahkan"
+     FROM "fonnte_settings" WHERE "companyId" = ?`,
     companyId
   );
   if (!rows[0]) return null;
+  const templates = templatesFromRow(rows[0]);
   return {
     companyId: rows[0].companyId,
     token: rows[0].token ?? "",
     enabled: Number(rows[0].enabled) === 1,
-    template: rows[0].template || FONNTE_DEFAULT_TEMPLATE,
+    templates,
+    template: templates.diterima,
   };
 }
 
@@ -88,27 +180,56 @@ export async function saveFonnteSettings(input: {
   /** Undefined = token lama dipertahankan; string kosong = hapus token. */
   token?: string;
   enabled: boolean;
-  template: string;
+  /** Template per tahap; tahap yang tidak dikirim/kosong = default. */
+  templates?: Partial<FonnteTemplates>;
+  /** Legacy: template tunggal diperlakukan sebagai template diterima. */
+  template?: string;
 }): Promise<FonnteSettings> {
   await ensureFonnteTable();
   const existing = await getFonnteSettings(input.companyId);
   const token = input.token === undefined ? (existing?.token ?? "") : input.token.trim();
-  const template = input.template.trim() || FONNTE_DEFAULT_TEMPLATE;
+  const merged: Partial<FonnteTemplates> = {
+    ...(existing?.templates ?? {}),
+    ...(input.templates ?? {}),
+  };
+  if (input.template !== undefined && input.templates?.diterima === undefined) {
+    merged.diterima = input.template;
+  }
+  const templates = {} as FonnteTemplates;
+  for (const stage of SELF_ORDER_WA_STAGES) {
+    templates[stage] = merged[stage]?.trim() || FONNTE_DEFAULT_TEMPLATES[stage];
+  }
   await prisma.$executeRawUnsafe(
-    `INSERT INTO "fonnte_settings" ("companyId", "token", "enabled", "template", "updatedAt")
-     VALUES (?, ?, ?, ?, ?)
+    `INSERT INTO "fonnte_settings"
+       ("companyId", "token", "enabled", "template", "templateDiterima",
+        "templateDitolak", "templateSiap", "templateLunasDiserahkan", "updatedAt")
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT("companyId") DO UPDATE SET
        "token" = excluded."token",
        "enabled" = excluded."enabled",
        "template" = excluded."template",
+       "templateDiterima" = excluded."templateDiterima",
+       "templateDitolak" = excluded."templateDitolak",
+       "templateSiap" = excluded."templateSiap",
+       "templateLunasDiserahkan" = excluded."templateLunasDiserahkan",
        "updatedAt" = excluded."updatedAt"`,
     input.companyId,
     token || null,
     input.enabled ? 1 : 0,
-    template,
+    templates.diterima,
+    templates.diterima,
+    templates.ditolak,
+    templates.siap,
+    templates.lunasDiserahkan,
     new Date().toISOString()
   );
-  return { companyId: input.companyId, token, enabled: input.enabled, template };
+  return {
+    companyId: input.companyId,
+    token,
+    enabled: input.enabled,
+    templates,
+    template: templates.diterima,
+  };
 }
 
 /** 0812… / +62812… / 62812… → 62812… ; null bila tidak valid. */
@@ -135,11 +256,26 @@ export function renderFonnteTemplate(template: string, order: SelfOrder): string
     nama: order.customerName,
     antrian: `#${order.queueNo}`,
     total: formatRupiah(order.total),
-    metode: order.paymentMethod === "QRIS" ? "QRIS (sudah dibayar)" : "Bayar di kasir",
+    // QRIS di muka sudah lunas saat kasir menerima; KASIR dibayar
+    // di kasir saat pesanan siap diserahkan.
+    metode:
+      order.paymentMethod === "QRIS"
+        ? "QRIS (sudah dibayar lunas)"
+        : "Bayar di kasir",
     items,
+    alasan: order.rejectReason?.trim() ?? "",
   };
-  return template.replace(/\{(nama|antrian|total|metode|items)\}/g, (_, key: string) =>
-    values[key] ?? ""
+  // Tanpa alasan, baris "Alasan: {alasan}" dibuang seluruhnya
+  // supaya pesan penolakan tidak menggantung.
+  const source = values.alasan
+    ? template
+    : template
+        .split("\n")
+        .filter((line) => !line.includes("{alasan}"))
+        .join("\n");
+  return source.replace(
+    /\{(nama|antrian|total|metode|items|alasan)\}/g,
+    (_, key: string) => values[key] ?? ""
   );
 }
 
@@ -177,76 +313,118 @@ export async function sendFonnteMessage(
   }
 }
 
+/** Status pesanan minimum agar tahap WA ini boleh dikirim. */
+const STAGE_ELIGIBLE_STATUSES: Record<SelfOrderWaStage, string[]> = {
+  diterima: ["DITERIMA", "SIAP", "SELESAI"],
+  ditolak: ["DITOLAK"],
+  siap: ["SIAP", "SELESAI"],
+  lunasDiserahkan: ["SELESAI"],
+};
+
+export function isWaStageEligible(order: SelfOrder, stage: SelfOrderWaStage): boolean {
+  return STAGE_ELIGIBLE_STATUSES[stage].includes(order.status);
+}
+
 /**
- * Kirim WA "pesanan diterima" untuk pesanan SELESAI. Idempoten:
- * klaim atomik waStatus NULL/GAGAL → "MENGIRIM" hanya bila
- * `force` (kirim ulang manual) atau belum pernah dicoba.
- * Kegagalan dicatat di waStatus/waError, tidak melempar.
+ * Kirim WA satu tahap untuk pesanan. Idempoten per tahap: klaim
+ * atomik di waLog (tahap belum ada -> "MENGIRIM"); kirim ulang
+ * manual (`force`) hanya boleh setelah tahap itu GAGAL (atau belum
+ * pernah dicoba, mis. Fonnte baru diaktifkan). Tahap yang sudah
+ * TERKIRIM/MENGIRIM tidak dikirim lagi. Kegagalan dicatat di
+ * waLog tahap itu, tidak melempar — transisi status tidak gagal.
  */
+export async function sendSelfOrderStageWhatsApp(input: {
+  companyId: string;
+  order: SelfOrder;
+  stage: SelfOrderWaStage;
+  force?: boolean;
+}): Promise<{ wa: SelfOrderWaLog; entry: SelfOrderWaLogEntry | null }> {
+  const { companyId, order, stage } = input;
+  await ensureSelfOrderTable();
+
+  const currentEntry = order.wa[stage] ?? null;
+  if (!isWaStageEligible(order, stage)) {
+    return { wa: order.wa, entry: currentEntry };
+  }
+  if (currentEntry?.status === "TERKIRIM" || currentEntry?.status === "MENGIRIM") {
+    return { wa: order.wa, entry: currentEntry };
+  }
+
+  const settings = await getFonnteSettings(companyId).catch(() => null);
+  if (!settings || !settings.enabled || !settings.token) {
+    return { wa: order.wa, entry: currentEntry };
+  }
+
+  // Klaim atomik per tahap lewat JSON1: hanya menang bila tahap ini
+  // belum pernah dicoba, atau (kirim ulang manual) percobaan
+  // terakhirnya GAGAL. `stage` dari whitelist SELF_ORDER_WA_STAGES.
+  const claimEntry: SelfOrderWaLogEntry = {
+    status: "MENGIRIM",
+    error: null,
+    at: new Date().toISOString(),
+  };
+  const claimable = input.force
+    ? `(json_extract(COALESCE("waLog", '{}'), '$.${stage}.status') IS NULL
+        OR json_extract(COALESCE("waLog", '{}'), '$.${stage}.status') = 'GAGAL')`
+    : `(json_extract(COALESCE("waLog", '{}'), '$.${stage}.status') IS NULL)`;
+  const mirrorClaim =
+    stage === "lunasDiserahkan" ? `, "waStatus" = 'MENGIRIM', "waError" = NULL` : "";
+  const claimed = await prisma.$executeRawUnsafe(
+    `UPDATE "self_orders"
+     SET "waLog" = json_set(COALESCE("waLog", '{}'), '$.${stage}', json(?)),
+         "updatedAt" = ?${mirrorClaim}
+     WHERE "id" = ? AND "companyId" = ? AND ${claimable}`,
+    JSON.stringify(claimEntry),
+    claimEntry.at,
+    order.id,
+    companyId
+  );
+  if (claimed === 0) {
+    const fresh = await getSelfOrderById(companyId, order.id).catch(() => null);
+    const wa = fresh?.wa ?? order.wa;
+    return { wa, entry: wa[stage] ?? null };
+  }
+
+  let finalEntry: SelfOrderWaLogEntry;
+  try {
+    const message = renderFonnteTemplate(settings.templates[stage], order);
+    await sendFonnteMessage(settings.token, order.customerPhone, message);
+    finalEntry = { status: "TERKIRIM", error: null, at: new Date().toISOString() };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Gagal mengirim WhatsApp.";
+    finalEntry = {
+      status: "GAGAL",
+      error: message.slice(0, 300),
+      at: new Date().toISOString(),
+    };
+  }
+  const mirrorFinal =
+    stage === "lunasDiserahkan" ? `, "waStatus" = ?, "waError" = ?` : "";
+  const params: unknown[] = [JSON.stringify(finalEntry), finalEntry.at];
+  if (stage === "lunasDiserahkan") params.push(finalEntry.status, finalEntry.error);
+  params.push(order.id, companyId);
+  await prisma
+    .$executeRawUnsafe(
+      `UPDATE "self_orders"
+       SET "waLog" = json_set(COALESCE("waLog", '{}'), '$.${stage}', json(?)),
+           "updatedAt" = ?${mirrorFinal}
+       WHERE "id" = ? AND "companyId" = ?`,
+      ...params
+    )
+    .catch(() => undefined);
+
+  return { wa: { ...order.wa, [stage]: finalEntry }, entry: finalEntry };
+}
+
+/** Legacy: WA tahap akhir (lunasDiserahkan) untuk pemanggil lama. */
 export async function sendSelfOrderWhatsApp(input: {
   companyId: string;
   order: SelfOrder;
   force?: boolean;
 }): Promise<{ waStatus: string | null; waError: string | null }> {
-  const { companyId, order } = input;
-  await ensureSelfOrderTable();
-
-  const settings = await getFonnteSettings(companyId).catch(() => null);
-  if (!settings || !settings.enabled || !settings.token) {
-    return { waStatus: order.waStatus, waError: order.waError };
-  }
-  if (order.status !== "SELESAI") {
-    return { waStatus: order.waStatus, waError: order.waError };
-  }
-
-  // Klaim: cegah kirim ganda saat checkout diulang / dua kasir bersamaan.
-  const claimable = input.force
-    ? `("waStatus" IS NULL OR "waStatus" = 'GAGAL')`
-    : `("waStatus" IS NULL)`;
-  const claimed = await prisma.$executeRawUnsafe(
-    `UPDATE "self_orders" SET "waStatus" = 'MENGIRIM', "waError" = NULL, "updatedAt" = ?
-     WHERE "id" = ? AND "companyId" = ? AND "status" = 'SELESAI' AND ${claimable}`,
-    new Date().toISOString(),
-    order.id,
-    companyId
-  );
-  if (claimed === 0) {
-    const rows = await prisma.$queryRawUnsafe<
-      Array<{ waStatus: string | null; waError: string | null }>
-    >(
-      `SELECT "waStatus", "waError" FROM "self_orders" WHERE "id" = ? AND "companyId" = ?`,
-      order.id,
-      companyId
-    );
-    return {
-      waStatus: rows[0]?.waStatus ?? order.waStatus,
-      waError: rows[0]?.waError ?? order.waError,
-    };
-  }
-
-  try {
-    const message = renderFonnteTemplate(settings.template, order);
-    await sendFonnteMessage(settings.token, order.customerPhone, message);
-    await prisma.$executeRawUnsafe(
-      `UPDATE "self_orders" SET "waStatus" = 'TERKIRIM', "waError" = NULL, "updatedAt" = ?
-       WHERE "id" = ? AND "companyId" = ?`,
-      new Date().toISOString(),
-      order.id,
-      companyId
-    );
-    return { waStatus: "TERKIRIM", waError: null };
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Gagal mengirim WhatsApp.";
-    await prisma
-      .$executeRawUnsafe(
-        `UPDATE "self_orders" SET "waStatus" = 'GAGAL', "waError" = ?, "updatedAt" = ?
-         WHERE "id" = ? AND "companyId" = ?`,
-        message.slice(0, 300),
-        new Date().toISOString(),
-        order.id,
-        companyId
-      )
-      .catch(() => undefined);
-    return { waStatus: "GAGAL", waError: message };
-  }
+  const { entry } = await sendSelfOrderStageWhatsApp({
+    ...input,
+    stage: "lunasDiserahkan",
+  });
+  return { waStatus: entry?.status ?? null, waError: entry?.error ?? null };
 }

@@ -149,7 +149,9 @@ export async function POST(request: Request) {
 }
 
 // GET /api/self-order/orders — kasir/owner (sesi + izin pos).
-// Pesanan company sesi: menunggu (createdAt asc) lalu SELESAI hari ini.
+// Pesanan company sesi: aktif (MENUNGGU_KONFIRMASI/DITERIMA/SIAP,
+// createdAt asc) lalu SELESAI+DITOLAK hari ini. Status selalu
+// status kontrak baru + rejectReason + wa per tahap.
 export async function GET() {
   try {
     const session = await getSession();

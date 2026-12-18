@@ -8,6 +8,14 @@
 -- Tidak ada kolom nomor meja: self order ini pickup.
 -- Nama + nomor telepon pelanggan wajib di level API (kolom nullable
 -- di DB supaya baris lama/parsial tidak menggagalkan pembuatan tabel).
+-- Status kontrak: MENUNGGU_KONFIRMASI -> DITERIMA -> SIAP -> SELESAI,
+-- atau MENUNGGU_KONFIRMASI -> DITOLAK (rejectReason opsional).
+-- waLog: JSON status kirim WhatsApp per tahap
+-- (diterima/ditolak/siap/lunasDiserahkan: {status,error,at});
+-- waStatus/waError cermin legacy tahap lunasDiserahkan.
+-- Tabel fonnte_settings (token + template per tahap) juga runtime
+-- di src/lib/fonnte.ts, kolom templateDiterima/templateDitolak/
+-- templateSiap/templateLunasDiserahkan ditambah aman saat runtime.
 
 CREATE TABLE IF NOT EXISTS "self_orders" (
     "id" TEXT NOT NULL PRIMARY KEY,
@@ -21,6 +29,10 @@ CREATE TABLE IF NOT EXISTS "self_orders" (
     "paymentMethod" TEXT NOT NULL,
     "status" TEXT NOT NULL,
     "invoiceId" TEXT,
+    "rejectReason" TEXT,
+    "waLog" TEXT,
+    "waStatus" TEXT,
+    "waError" TEXT,
     "createdAt" TEXT NOT NULL,
     "updatedAt" TEXT NOT NULL
 );
