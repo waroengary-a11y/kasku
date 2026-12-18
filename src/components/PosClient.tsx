@@ -1561,7 +1561,22 @@ export function PosClient({
             </div>
           </div>
 
-          {/* Daftar menu mobile sama APK: wadah putih radius atas, baris foto 72 + Tambah/stepper */}
+          {/* Daftar menu mobile sama APK: wadah putih radius atas, baris foto 72 + Tambah/stepper.
+              Selama status shift belum diketahui (gateLoading APK: loading || !shiftReady),
+              area daftar memakai SkeletonList APK: 6 kartu putih radius 12, blok #dbe3ef
+              radius 8, pulse opacity 0,5↔1 per 700ms. Chrome (header/cari/kategori) tetap tampil. */}
+          {!shiftReady ? (
+            <div className="flex flex-col gap-3 p-4 lg:hidden" aria-hidden="true">
+              <style>{`@keyframes kasku-skeleton-pulse { from { opacity: 0.5; } to { opacity: 1; } }`}</style>
+              {[0, 1, 2, 3, 4, 5].map((i) => (
+                <div key={i} className="flex flex-col gap-2 rounded-xl bg-white p-[14px]">
+                  <div className="h-4 w-[60%] rounded-lg bg-[#dbe3ef]" style={{ animation: "kasku-skeleton-pulse 700ms ease-in-out infinite alternate" }} />
+                  <div className="h-3 w-[90%] rounded-lg bg-[#dbe3ef]" style={{ animation: "kasku-skeleton-pulse 700ms ease-in-out infinite alternate" }} />
+                  <div className="h-3 w-[40%] rounded-lg bg-[#dbe3ef]" style={{ animation: "kasku-skeleton-pulse 700ms ease-in-out infinite alternate" }} />
+                </div>
+              ))}
+            </div>
+          ) : (
           <div className="mx-3 mt-1.5 overflow-hidden rounded-t-2xl bg-white pb-2 lg:hidden">
             {filteredProducts.map((p) => {
               const lines = cart.filter((it) => it.product.id === p.id);
@@ -1639,6 +1654,7 @@ export function PosClient({
               <div className="p-8 text-center text-sm text-slate-400">Menu / produk tidak ditemukan.</div>
             )}
           </div>
+          )}
 
           {/* Mobile uses compact list rows; desktop keeps product cards. */}
           <div className="hidden lg:grid lg:grid-cols-4 gap-3">
