@@ -102,7 +102,7 @@ const purchaseItems = [
 ];
 
 function getBreadcrumbLabel(pathname: string) {
-  if (pathname === "/") return "Ringkasan";
+  if (pathname === "/home") return "Ringkasan";
   if (pathname.startsWith("/pembelian")) return "Pembelian";
   if (pathname.startsWith("/biaya")) return "Biaya";
   if (pathname.startsWith("/kehadiran")) return "Kehadiran";
@@ -419,15 +419,15 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
             <nav className="space-y-1">
               {/* Beranda (Yellow when active on /) */}
               <Link
-                href="/"
+                href="/home"
                 onClick={() => setMobileOpen(false)}
                 className={`${canAccess("dashboard") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl font-semibold text-sm transition ${
-                  pathname === "/"
+                  pathname === "/home"
                     ? "text-yellow-300 font-bold"
                     : "text-white/90 hover:text-white hover:bg-white/10"
                 }`}
               >
-                <Home size={19} className={pathname === "/" ? "text-yellow-300" : "text-white"} />
+                <Home size={19} className={pathname === "/home" ? "text-yellow-300" : "text-white"} />
                 <span>Beranda</span>
               </Link>
 
@@ -805,9 +805,9 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
         <nav className="kledo-sidebar-nav">
           {(!q || "beranda".includes(q)) && (
             <Link
-              href="/"
+              href="/home"
               title={collapsed ? "Beranda" : undefined}
-              className={`kledo-nav-item ${pathname === "/" ? "kledo-nav-item-active" : ""}`}
+              className={`kledo-nav-item ${pathname === "/home" ? "kledo-nav-item-active" : ""}`}
             >
               <IconBeranda />
               {!collapsed && <span>Beranda</span>}
@@ -986,7 +986,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
             </button>
           ) : <span className="w-6" aria-hidden="true" />}
           <div className="font-bold text-white text-base tracking-tight truncate max-w-[210px] text-center">
-            {pathname === "/" ? companyName : getBreadcrumbLabel(pathname)}
+            {pathname === "/home" ? companyName : getBreadcrumbLabel(pathname)}
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -1166,11 +1166,11 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
           </div>
         )}
 
-        <main className={`kledo-content ${!isOwner ? "employee-bottom-nav-content" : ""} ${pathname === "/" ? "p-0! lg:p-6!" : ""}`}>
+        <main className={`kledo-content ${!isOwner ? "employee-bottom-nav-content" : ""} ${pathname === "/home" ? "p-0! lg:p-6!" : ""}`}>
           {pathname !== "/" && (
             <div className="kledo-breadcrumb hidden lg:flex print:hidden">
               <div className="flex min-w-0 items-center gap-2.5">
-                <Link href="/">Beranda</Link>
+                <Link href="/home">Beranda</Link>
                 <span>·</span>
                 {pathname.startsWith("/penjualan") ? (
                   <>

@@ -31,7 +31,7 @@ export function ReportShell({
       {/* Breadcrumb */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-1.5 text-xs text-slate-500">
-          <Link href="/" className="hover:text-blue-600">
+          <Link href="/home" className="hover:text-blue-600">
             Beranda
           </Link>
           <span>·</span>

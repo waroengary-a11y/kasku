@@ -11,7 +11,7 @@ export default async function EmployeesPage() {
     where: { companyId_userId: { companyId: company.id, userId: session.userId } },
     include: { role: { select: { name: true } } },
   });
-  if (!membership?.isActive || membership.role.name !== "Owner") redirect("/");
+  if (!membership?.isActive || membership.role.name !== "Owner") redirect("/home");
 
   const employees = await prisma.companyUser.findMany({
     where: { companyId: company.id, role: { name: { startsWith: "Karyawan" } } },

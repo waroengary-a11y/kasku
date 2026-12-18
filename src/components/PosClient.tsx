@@ -1045,7 +1045,7 @@ export function PosClient({
       {/* Header mobile sama APK: biru flat, judul kiri, avatar kasir / hamburger owner */}
       <header className="lg:hidden bg-[#1d4ed8] text-white px-3 py-3 flex items-center gap-3 sticky top-0 z-30 print:hidden">
         {isOwner && (
-          <Link href="/" className="p-1.5 -ml-1.5 text-white" aria-label="Kembali ke Beranda">
+          <Link href="/home" className="p-1.5 -ml-1.5 text-white" aria-label="Kembali ke Beranda">
             <ArrowLeft size={24} />
           </Link>
         )}
@@ -1057,7 +1057,7 @@ export function PosClient({
         </div>
         <SelfOrderTrigger variant="mobile" />
         {isOwner ? (
-          <Link href="/" className="flex h-10 w-10 items-center justify-center text-white" aria-label="Menu">
+          <Link href="/home" className="flex h-10 w-10 items-center justify-center text-white" aria-label="Menu">
             <Menu size={22} />
           </Link>
         ) : (
@@ -1113,7 +1113,7 @@ export function PosClient({
       <header className="hidden lg:flex print:hidden bg-white border-b border-slate-200 px-4 py-3 items-center justify-between sticky top-0 z-30">
         <div className="flex items-center gap-2.5 min-w-0">
           <Link
-            href="/"
+            href="/home"
             className="inline-flex p-2 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition shrink-0"
             title="Kembali ke Beranda KASKU"
           >
@@ -1341,7 +1341,7 @@ export function PosClient({
                 </div>
                 {logoutError && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{logoutError}</p>}
                 {isOwner && shiftSummary.cashierId !== cashierId ? (
-                  <button type="button" onClick={() => { setShiftSummary(null); setLogoutAfterClose(false); router.replace("/"); }} className="min-h-12 w-full rounded-xl bg-blue-600 px-4 text-sm font-bold text-white hover:bg-blue-700">Kembali ke Beranda</button>
+                  <button type="button" onClick={() => { setShiftSummary(null); setLogoutAfterClose(false); router.replace("/home"); }} className="min-h-12 w-full rounded-xl bg-blue-600 px-4 text-sm font-bold text-white hover:bg-blue-700">Kembali ke Beranda</button>
                 ) : (
                   <button type="button" onClick={() => void finishShiftSummary(logoutAfterClose)} className="min-h-12 w-full rounded-xl bg-blue-600 px-4 text-sm font-bold text-white hover:bg-blue-700">{logoutAfterClose ? "Selesai dan Keluar" : "Buka Shift Berikutnya"}</button>
                 )}

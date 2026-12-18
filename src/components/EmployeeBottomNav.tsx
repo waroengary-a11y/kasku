@@ -36,7 +36,7 @@ interface MenuItem {
 }
 
 const menuItems: MenuItem[] = [
-  { label: "Beranda", shortLabel: "Beranda", href: "/", permission: "dashboard", Icon: Home },
+  { label: "Beranda", shortLabel: "Beranda", href: "/home", permission: "dashboard", Icon: Home },
   { label: "Kasir POS", shortLabel: "Kasir", href: "/kasir", permission: "pos", Icon: Wallet },
   { label: "Penjualan", shortLabel: "Jual", href: "/penjualan", permission: "sales", Icon: ShoppingBag },
   { label: "Pembelian", shortLabel: "Beli", href: "/pembelian", permission: "purchases", Icon: ShoppingCart },
@@ -60,7 +60,7 @@ const menuItems: MenuItem[] = [
 ];
 
 function matchesPath(pathname: string, href: string) {
-  return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
+  return href === "/home" ? pathname === "/home" : pathname === href || pathname.startsWith(`${href}/`);
 }
 
 export function EmployeeBottomNav({
@@ -87,7 +87,7 @@ export function EmployeeBottomNav({
             (item) =>
               isOwner ||
               hasPagePermission(permissions, item.permission) ||
-              (item.href === "/" && hasPagePermission(permissions, "pos")),
+              (item.href === "/home" && hasPagePermission(permissions, "pos")),
           ),
     [isOwner, permissions, permissionsPending],
   );

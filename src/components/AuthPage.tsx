@@ -48,7 +48,7 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
         setError(data.error || "Terjadi kesalahan.");
         return;
       }
-      router.push(mode === "login" && typeof data.nextPath === "string" ? data.nextPath : "/");
+      router.push(mode === "login" && typeof data.nextPath === "string" && data.nextPath !== "/" ? data.nextPath : "/home");
       router.refresh();
     } catch {
       setError("Gagal terhubung ke server. Silakan coba lagi.");

@@ -77,7 +77,7 @@ export function hasPagePermission(value: string | null | undefined, permission: 
 
 export function getFirstAllowedPage(value: string | null | undefined) {
   const parsed = parsePermissionMap(value);
-  if (Object.keys(parsed).length === 0 || parsed.dashboard) return "/";
+  if (Object.keys(parsed).length === 0 || parsed.dashboard) return "/home";
   const paths: Partial<Record<PagePermission, string>> = {
     pos: "/kasir",
     attendance: "/kehadiran",
