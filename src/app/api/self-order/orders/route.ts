@@ -14,6 +14,7 @@ import {
   validateSelfOrderCustomerNote,
   type SelfOrderPaymentMethod,
 } from "@/lib/self-order";
+import { notifyNewSelfOrder } from "@/lib/push-notifications";
 
 // ─── Rate limit sederhana per IP (in-memory) ────────────────
 // Keterbatasan: Map ini hidup per isolate Cloudflare Worker, jadi
@@ -132,6 +133,16 @@ export async function POST(request: Request) {
       paymentMethod: paymentMethod as SelfOrderPaymentMethod,
       items,
       total,
+    });
+
+    // Push realtime ke APK kasir/owner. Tidak pernah menggagalkan
+    // pesanan (notifyNewSelfOrder menelan semua error-nya).
+    await notifyNewSelfOrder({
+      companyId: company.id,
+      queueNo: order.queueNo,
+      customerName: order.customerName,
+      total: order.total,
+      paymentMethod: order.paymentMethod,
     });
 
     return NextResponse.json(
