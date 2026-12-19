@@ -1,29 +1,39 @@
 // ============================================================
-// Push notification realtime pesanan self order masuk (APK kasir).
+// Push notification realtime pesanan self order masuk (APK kasir)
+// lewat FCM langsung (Firebase Cloud Messaging HTTP v1),
+// TANPA akun Expo/EAS.
 //
-// APK mendaftarkan Expo push token setelah login
-// (POST /api/push-tokens, wajib sesi); token tersimpan per
-// user+company di tabel runtime `push_tokens` (pola sama
-// self_orders/fonte_settings: CREATE TABLE IF NOT EXISTS,
-// tanpa migrasi manual). Saat pesanan self order baru dibuat,
-// server mengirim push lewat Expo Push API ke token owner +
-// user berizin pos perusahaan itu. Kegagalan push TIDAK
-// menggagalkan pesanan; token yang dilaporkan
-// DeviceNotRegistered dihapus.
+// APK mendaftarkan token perangkat FCM setelah login
+// (POST /api/push-tokens, wajib sesi, kind "fcm"); token
+// tersimpan per user+company di tabel runtime `push_tokens`
+// (pola sama self_orders/fonte_settings: CREATE TABLE IF NOT
+// EXISTS, tanpa migrasi manual). Saat pesanan self order baru
+// dibuat, server mengirim push FCM ke token owner + user
+// berizin pos perusahaan itu. Kegagalan push TIDAK
+// menggagalkan pesanan; token yang dilaporkan UNREGISTERED
+// dihapus. Polling/banner existing tetap cadangan.
 //
-// Syarat di sisi APK supaya token bisa didapat & push sampai:
-// EAS projectId (extra.eas.projectId) + kredensial FCM v1
-// terdaftar di proyek Expo + google-services.json di build.
-// Tanpa itu APK melewatkan pendaftaran dan notifikasi tetap
-// jalan lewat polling/banner existing.
+// Kredensial: service account key Firebase diisi owner di
+// Pengaturan (kartu Push Notification FCM), tersimpan
+// server-side per company di tabel runtime `fcm_settings`,
+// TIDAK pernah dikembalikan utuh ke klien. Server menukar
+// JWT RS256 (ditandatangani WebCrypto, tanpa dependency)
+// menjadi OAuth2 access token scope firebase.messaging,
+// lalu POST fcm.googleapis.com/v1/projects/{project}/messages:send.
+//
+// Syarat di sisi APK supaya token FCM bisa didapat:
+// google-services.json (Firebase, package com.kasku.kasir)
+// ikut ter-build (app.json android.googleServicesFile).
+// Tanpa itu APK melewatkan pendaftaran diam-diam dan
+// notifikasi tetap jalan lewat polling/banner existing.
 // ============================================================
 
 import { prisma } from "@/lib/prisma";
 import { hasPagePermission } from "@/lib/permissions";
 
 export const PUSH_CHANNEL_ID = "pesanan-masuk";
-const EXPO_PUSH_SEND_URL = "https://exp.host/--/api/v2/push/send";
-const EXPO_PUSH_TIMEOUT_MS = 8000;
+const FCM_SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
+const FCM_TIMEOUT_MS = 8000;
 
 let ensureTablePromise: Promise<void> | null = null;
 
@@ -37,15 +47,30 @@ export function ensurePushTokenTable(): Promise<void> {
           "companyId" TEXT NOT NULL,
           "token" TEXT NOT NULL,
           "platform" TEXT NOT NULL DEFAULT 'android',
+          "kind" TEXT NOT NULL DEFAULT 'fcm',
           "createdAt" TEXT NOT NULL,
           "updatedAt" TEXT NOT NULL
         )`
       );
+      // Tabel lama (era token Expo) belum punya kolom kind.
+      await prisma
+        .$executeRawUnsafe(
+          `ALTER TABLE "push_tokens" ADD COLUMN "kind" TEXT NOT NULL DEFAULT 'expo'`
+        )
+        .catch(() => undefined);
       await prisma.$executeRawUnsafe(
         `CREATE UNIQUE INDEX IF NOT EXISTS "push_tokens_token_idx" ON "push_tokens"("token")`
       );
       await prisma.$executeRawUnsafe(
         `CREATE INDEX IF NOT EXISTS "push_tokens_companyId_idx" ON "push_tokens"("companyId")`
+      );
+      await prisma.$executeRawUnsafe(
+        `CREATE TABLE IF NOT EXISTS "fcm_settings" (
+          "companyId" TEXT NOT NULL PRIMARY KEY,
+          "serviceAccountJson" TEXT NOT NULL DEFAULT '',
+          "enabled" INTEGER NOT NULL DEFAULT 0,
+          "updatedAt" TEXT NOT NULL
+        )`
       );
     })().catch((err: unknown) => {
       ensureTablePromise = null;
@@ -55,9 +80,14 @@ export function ensurePushTokenTable(): Promise<void> {
   return ensureTablePromise;
 }
 
-/** Bentuk Expo push token: ExponentPushToken[...] / ExpoPushToken[...]. */
-export function isExpoPushToken(token: string): boolean {
-  return /^Expo(nent)?PushToken\[[^\]]+\]$/.test(token.trim());
+/**
+ * Token FCM perangkat: string panjang tanpa spasi, bukan bentuk
+ * ExpoPushToken[...]. Validasi longgar — FCM sendiri yang
+ * menolak token tidak dikenal saat pengiriman.
+ */
+export function isFcmToken(token: string): boolean {
+  const t = token.trim();
+  return t.length >= 20 && t.length <= 4096 && !/\s/.test(t) && !/^Expo(nent)?PushToken\[/.test(t);
 }
 
 export async function registerPushToken(input: {
@@ -65,24 +95,27 @@ export async function registerPushToken(input: {
   companyId: string;
   token: string;
   platform?: string;
+  kind?: string;
 }): Promise<void> {
   await ensurePushTokenTable();
   const now = new Date().toISOString();
   // Satu token = satu perangkat: login user lain di HP yang sama
   // memindahkan kepemilikan token ke user/company terbaru.
   await prisma.$executeRawUnsafe(
-    `INSERT INTO "push_tokens" ("id", "userId", "companyId", "token", "platform", "createdAt", "updatedAt")
-     VALUES (?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO "push_tokens" ("id", "userId", "companyId", "token", "platform", "kind", "createdAt", "updatedAt")
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT("token") DO UPDATE SET
        "userId" = excluded."userId",
        "companyId" = excluded."companyId",
        "platform" = excluded."platform",
+       "kind" = excluded."kind",
        "updatedAt" = excluded."updatedAt"`,
     crypto.randomUUID(),
     input.userId,
     input.companyId,
     input.token.trim(),
     input.platform?.trim() || "android",
+    input.kind?.trim() || "fcm",
     now,
     now
   );
@@ -110,8 +143,271 @@ async function deletePushTokens(tokens: string[]): Promise<void> {
   );
 }
 
+// ------------------------------------------------------------
+// Pengaturan FCM per company (service account key Firebase)
+// ------------------------------------------------------------
+
+export interface FcmServiceAccount {
+  projectId: string;
+  clientEmail: string;
+  privateKey: string;
+}
+
+/** Parse + validasi isi file service account key Firebase. */
+export function parseServiceAccountJson(raw: string): FcmServiceAccount | null {
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const projectId = typeof parsed.project_id === "string" ? parsed.project_id.trim() : "";
+    const clientEmail =
+      typeof parsed.client_email === "string" ? parsed.client_email.trim() : "";
+    const privateKey = typeof parsed.private_key === "string" ? parsed.private_key : "";
+    if (!projectId || !clientEmail.includes("@") || !privateKey.includes("BEGIN PRIVATE KEY")) {
+      return null;
+    }
+    return { projectId, clientEmail, privateKey };
+  } catch {
+    return null;
+  }
+}
+
+export interface FcmSettings {
+  companyId: string;
+  enabled: boolean;
+  serviceAccount: FcmServiceAccount | null;
+}
+
+export async function getFcmSettings(companyId: string): Promise<FcmSettings | null> {
+  await ensurePushTokenTable();
+  const rows: Array<{ serviceAccountJson: string; enabled: number }> =
+    await prisma.$queryRawUnsafe(
+      `SELECT "serviceAccountJson", "enabled" FROM "fcm_settings" WHERE "companyId" = ?`,
+      companyId
+    );
+  if (rows.length === 0) return null;
+  return {
+    companyId,
+    enabled: rows[0].enabled === 1,
+    serviceAccount: rows[0].serviceAccountJson
+      ? parseServiceAccountJson(rows[0].serviceAccountJson)
+      : null,
+  };
+}
+
 /**
- * Token penerima push satu perusahaan: owner + anggota aktif
+ * Simpan pengaturan FCM. serviceAccountJson undefined = pertahankan
+ * lama, "" = hapus key, string JSON valid = ganti.
+ */
+export async function saveFcmSettings(input: {
+  companyId: string;
+  enabled: boolean;
+  serviceAccountJson?: string;
+}): Promise<FcmSettings> {
+  await ensurePushTokenTable();
+  const now = new Date().toISOString();
+  if (input.serviceAccountJson === undefined) {
+    await prisma.$executeRawUnsafe(
+      `INSERT INTO "fcm_settings" ("companyId", "serviceAccountJson", "enabled", "updatedAt")
+       VALUES (?, '', ?, ?)
+       ON CONFLICT("companyId") DO UPDATE SET
+         "enabled" = excluded."enabled",
+         "updatedAt" = excluded."updatedAt"`,
+      input.companyId,
+      input.enabled ? 1 : 0,
+      now
+    );
+  } else {
+    await prisma.$executeRawUnsafe(
+      `INSERT INTO "fcm_settings" ("companyId", "serviceAccountJson", "enabled", "updatedAt")
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT("companyId") DO UPDATE SET
+         "serviceAccountJson" = excluded."serviceAccountJson",
+         "enabled" = excluded."enabled",
+         "updatedAt" = excluded."updatedAt"`,
+      input.companyId,
+      input.serviceAccountJson,
+      input.enabled ? 1 : 0,
+      now
+    );
+  }
+  const saved = await getFcmSettings(input.companyId);
+  return saved ?? { companyId: input.companyId, enabled: input.enabled, serviceAccount: null };
+}
+
+// ------------------------------------------------------------
+// OAuth2 service account -> access token (JWT RS256 WebCrypto)
+// ------------------------------------------------------------
+
+function base64UrlEncode(bytes: Uint8Array): string {
+  let binary = "";
+  for (const b of bytes) binary += String.fromCharCode(b);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function pemToPkcs8(pem: string): ArrayBuffer {
+  const base64 = pem
+    .replace(/-----BEGIN PRIVATE KEY-----/g, "")
+    .replace(/-----END PRIVATE KEY-----/g, "")
+    .replace(/\s/g, "");
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes.buffer;
+}
+
+/** JWT bertanda tangan RS256 untuk ditukar access token Google. */
+export async function createServiceAccountJwt(
+  account: FcmServiceAccount,
+  nowSeconds: number = Math.floor(Date.now() / 1000)
+): Promise<string> {
+  const header = { alg: "RS256", typ: "JWT" };
+  const claims = {
+    iss: account.clientEmail,
+    scope: FCM_SCOPE,
+    aud: "https://oauth2.googleapis.com/token",
+    iat: nowSeconds,
+    exp: nowSeconds + 3600,
+  };
+  const encoder = new TextEncoder();
+  const signingInput = `${base64UrlEncode(encoder.encode(JSON.stringify(header)))}.${base64UrlEncode(
+    encoder.encode(JSON.stringify(claims))
+  )}`;
+  const key = await crypto.subtle.importKey(
+    "pkcs8",
+    pemToPkcs8(account.privateKey),
+    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const signature = await crypto.subtle.sign(
+    "RSASSA-PKCS1-v1_5",
+    key,
+    encoder.encode(signingInput)
+  );
+  return `${signingInput}.${base64UrlEncode(new Uint8Array(signature))}`;
+}
+
+const accessTokenCache = new Map<string, { token: string; expiresAt: number }>();
+
+async function getAccessToken(account: FcmServiceAccount): Promise<string> {
+  const cached = accessTokenCache.get(account.clientEmail);
+  if (cached && cached.expiresAt > Date.now() + 60_000) return cached.token;
+  const jwt = await createServiceAccountJwt(account);
+  const res = await fetchWithTimeout("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+      assertion: jwt,
+    }).toString(),
+  });
+  if (!res.ok) {
+    throw new Error(`OAuth2 Google ${res.status}: ${await res.text().catch(() => "")}`);
+  }
+  const payload = (await res.json()) as { access_token?: string; expires_in?: number };
+  if (!payload.access_token) throw new Error("OAuth2 Google tidak mengembalikan access_token.");
+  accessTokenCache.set(account.clientEmail, {
+    token: payload.access_token,
+    expiresAt: Date.now() + (payload.expires_in ?? 3600) * 1000,
+  });
+  return payload.access_token;
+}
+
+async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FCM_TIMEOUT_MS);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// ------------------------------------------------------------
+// Pengiriman FCM HTTP v1
+// ------------------------------------------------------------
+
+export interface FcmMessage {
+  title: string;
+  body: string;
+  data?: Record<string, string>;
+}
+
+/** Payload messages:send untuk satu token perangkat. */
+export function buildFcmPayload(token: string, message: FcmMessage) {
+  return {
+    message: {
+      token,
+      notification: { title: message.title, body: message.body },
+      data: message.data ?? {},
+      android: {
+        priority: "HIGH",
+        notification: {
+          channel_id: PUSH_CHANNEL_ID,
+          sound: "default",
+          visibility: "PUBLIC",
+        },
+      },
+    },
+  };
+}
+
+export interface FcmSendResult {
+  sent: number;
+  failed: number;
+  errors: string[];
+}
+
+/**
+ * Kirim ke daftar token; token UNREGISTERED/invalid dibersihkan.
+ * Melempar hanya bila kredensial/OAuth gagal total — pemanggil
+ * pesanan menelan error itu, pemanggil tes menampilkannya.
+ */
+export async function sendFcmToTokens(
+  account: FcmServiceAccount,
+  tokens: string[],
+  message: FcmMessage
+): Promise<FcmSendResult> {
+  const accessToken = await getAccessToken(account);
+  const url = `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(
+    account.projectId
+  )}/messages:send`;
+  let sent = 0;
+  const errors: string[] = [];
+  const dead: string[] = [];
+  for (const token of tokens) {
+    try {
+      const res = await fetchWithTimeout(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify(buildFcmPayload(token, message)),
+      });
+      if (res.ok) {
+        sent++;
+        continue;
+      }
+      const text = await res.text().catch(() => "");
+      errors.push(`FCM ${res.status}: ${text.slice(0, 200)}`);
+      // Token mati: aplikasi di-uninstall / token berganti.
+      if (
+        text.includes("UNREGISTERED") ||
+        text.includes("registration-token-not-registered") ||
+        text.includes("INVALID_ARGUMENT") && text.includes("registration token")
+      ) {
+        dead.push(token);
+      }
+    } catch (err) {
+      errors.push(err instanceof Error ? err.message : String(err));
+    }
+  }
+  if (dead.length > 0) await deletePushTokens(dead).catch(() => undefined);
+  return { sent, failed: tokens.length - sent, errors };
+}
+
+/**
+ * Token FCM penerima push satu perusahaan: owner + anggota aktif
  * berizin pos. Izin dibaca dari Role.permissions (JSON string),
  * aturan sama dengan GET /api/self-order/orders.
  */
@@ -131,11 +427,23 @@ async function recipientTokens(companyId: string): Promise<string[]> {
   const placeholders = userIds.map(() => "?").join(", ");
   const rows: Array<{ token: string }> = await prisma.$queryRawUnsafe(
     `SELECT "token" FROM "push_tokens"
-     WHERE "companyId" = ? AND "userId" IN (${placeholders})`,
+     WHERE "companyId" = ? AND "kind" = 'fcm' AND "userId" IN (${placeholders})`,
     companyId,
     ...userIds
   );
-  return [...new Set(rows.map((r) => r.token).filter(isExpoPushToken))];
+  return [...new Set(rows.map((r) => r.token).filter(isFcmToken))];
+}
+
+/** Token FCM milik satu user (untuk tombol tes owner). */
+export async function ownFcmTokens(companyId: string, userId: string): Promise<string[]> {
+  await ensurePushTokenTable();
+  const rows: Array<{ token: string }> = await prisma.$queryRawUnsafe(
+    `SELECT "token" FROM "push_tokens"
+     WHERE "companyId" = ? AND "userId" = ? AND "kind" = 'fcm'`,
+    companyId,
+    userId
+  );
+  return [...new Set(rows.map((r) => r.token).filter(isFcmToken))];
 }
 
 function formatRupiah(value: number): string {
@@ -155,46 +463,20 @@ export async function notifyNewSelfOrder(order: {
   paymentMethod: "QRIS" | "KASIR";
 }): Promise<void> {
   try {
+    const settings = await getFcmSettings(order.companyId);
+    if (!settings?.enabled || !settings.serviceAccount) return;
     const tokens = await recipientTokens(order.companyId);
     if (tokens.length === 0) return;
-    const messages = tokens.map((to) => ({
-      to,
+    const result = await sendFcmToTokens(settings.serviceAccount, tokens, {
       title: `Pesanan Masuk #${order.queueNo}`,
       body: `${order.customerName} · ${formatRupiah(order.total)} · ${
         order.paymentMethod === "QRIS" ? "QRIS" : "Bayar di kasir"
       }`,
-      sound: "default",
-      priority: "high",
-      channelId: PUSH_CHANNEL_ID,
-      data: { route: "/pesanan-masuk", queueNo: order.queueNo },
-    }));
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), EXPO_PUSH_TIMEOUT_MS);
-    let res: Response;
-    try {
-      res = await fetch(EXPO_PUSH_SEND_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify(messages),
-        signal: controller.signal,
-      });
-    } finally {
-      clearTimeout(timer);
+      data: { route: "/pesanan-masuk", queueNo: String(order.queueNo) },
+    });
+    if (result.failed > 0) {
+      console.error("[push] FCM sebagian gagal", result.errors);
     }
-    if (!res.ok) {
-      console.error("[push] Expo Push API", res.status, await res.text().catch(() => ""));
-      return;
-    }
-    // Tiket per pesan seurutan dengan messages; token mati
-    // (aplikasi di-uninstall / token berganti) dibersihkan.
-    const payload = (await res.json().catch(() => null)) as {
-      data?: Array<{ status?: string; details?: { error?: string } }>;
-    } | null;
-    const dead = (payload?.data ?? [])
-      .map((ticket, i) => ({ ticket, token: tokens[i] }))
-      .filter(({ ticket }) => ticket?.details?.error === "DeviceNotRegistered")
-      .map(({ token }) => token);
-    if (dead.length > 0) await deletePushTokens(dead).catch(() => undefined);
   } catch (err) {
     console.error("[push] gagal mengirim notifikasi pesanan masuk", err);
   }

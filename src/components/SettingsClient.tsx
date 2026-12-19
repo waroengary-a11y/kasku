@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { MapPin, MessageCircle, Navigation, QrCode, Send, Sparkles, Trash2, Upload } from "lucide-react";
+import { Bell, MapPin, MessageCircle, Navigation, QrCode, Send, Sparkles, Trash2, Upload } from "lucide-react";
 
 interface CompanyInfo {
   name: string;
@@ -484,6 +484,129 @@ function FonnteWhatsAppCard() {
   );
 }
 
+// Kartu Push Notification FCM langsung (owner): service account key
+// Firebase tersimpan server-side, tidak pernah ditampilkan utuh
+// (hanya status terhubung + project id).
+// API: GET/PUT/POST /api/self-order/fcm
+function FcmPushCard() {
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [enabled, setEnabled] = useState(false);
+  const [hasKey, setHasKey] = useState(false);
+  const [projectId, setProjectId] = useState("");
+  const [keyJson, setKeyJson] = useState("");
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState("");
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const res = await fetch("/api/self-order/fcm", { cache: "no-store" });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+          setEnabled(data.enabled === true);
+          setHasKey(data.hasKey === true);
+          setProjectId(data.projectId || "");
+        }
+      } catch {
+        // abaikan, kartu tetap bisa diisi manual
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, []);
+
+  async function handleSave() {
+    setBusy(true); setError(""); setSaved("");
+    try {
+      const res = await fetch("/api/self-order/fcm", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          serviceAccountJson: keyJson.trim() || undefined,
+          enabled,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { setError(data.error || "Gagal menyimpan pengaturan FCM."); return; }
+      setHasKey(data.hasKey === true);
+      setProjectId(data.projectId || "");
+      setKeyJson("");
+      setSaved("Pengaturan Push Notification FCM tersimpan.");
+    } catch { setError("Terjadi kesalahan jaringan."); }
+    finally { setBusy(false); }
+  }
+
+  async function handleTest() {
+    setBusy(true); setError(""); setSaved("");
+    try {
+      const res = await fetch("/api/self-order/fcm", { method: "POST" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { setError(data.error || "Gagal mengirim tes push notification."); return; }
+      setSaved(`Tes push terkirim ke ${data.sent ?? 1} perangkat kamu. Cek HP-nya.`);
+    } catch { setError("Terjadi kesalahan jaringan."); }
+    finally { setBusy(false); }
+  }
+
+  const inputCls = "w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500";
+  return (
+    <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
+      <div>
+        <h2 className="flex items-center gap-2 font-semibold text-slate-900">
+          <Bell className="w-4 h-4 text-blue-600" />
+          Push Notification FCM
+        </h2>
+        <p className="text-xs text-slate-500 mt-0.5">
+          Pesanan self order baru langsung memunculkan notifikasi di HP
+          kasir/owner lewat Firebase (FCM), walau aplikasi tertutup.
+          Tempel isi file service account key dari Firebase Console
+          &gt; Project settings &gt; Service accounts &gt; Generate new
+          private key. Key tersimpan di server dan tidak ditampilkan lagi.
+        </p>
+      </div>
+      {saved && <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-700">{saved}</div>}
+      {error && <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700">{error}</div>}
+      {loading ? (
+        <div className="h-32 animate-pulse rounded-xl bg-slate-100" />
+      ) : (
+        <>
+          <label className="flex items-center justify-between gap-3 text-sm font-medium text-slate-700">
+            Kirim push notification otomatis
+            <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} className="h-5 w-5 accent-blue-600" />
+          </label>
+          <div>
+            <label className="text-xs font-semibold text-slate-600">Service account key (JSON)</label>
+            <textarea
+              value={keyJson}
+              onChange={(e) => setKeyJson(e.target.value)}
+              rows={4}
+              autoComplete="off"
+              spellCheck={false}
+              placeholder={hasKey ? `Terhubung (project ${projectId}) — tempel JSON baru untuk mengganti` : "Tempel isi file JSON service account key di sini"}
+              className={`${inputCls} font-mono text-xs`}
+            />
+            {hasKey && <p className="mt-1 text-[11px] text-emerald-600">Key tersimpan untuk project {projectId}. Kosongkan bila tidak diganti.</p>}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={busy} onClick={() => void handleSave()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 disabled:opacity-60">
+              {busy ? "Memproses..." : "Simpan Pengaturan"}
+            </button>
+            <button type="button" disabled={busy || !hasKey} onClick={() => void handleTest()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-blue-300 text-sm font-medium text-blue-700 hover:bg-blue-50 disabled:opacity-60">
+              <Send className="w-4 h-4" /> Tes Kirim ke HP Saya
+            </button>
+          </div>
+          <p className="text-[11px] text-slate-500">
+            Tes kirim menuju perangkat yang login sebagai owner di APK
+            KASKU Kasir dan sudah mengizinkan notifikasi.
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
 export function SettingsClient({
   company,
   user,
@@ -825,6 +948,7 @@ export function SettingsClient({
           {isOwner && <SelfOrderQrisCard />}
           {isOwner && <SelfOrderLocationCard />}
           {isOwner && <FonnteWhatsAppCard />}
+          {isOwner && <FcmPushCard />}
 
           <div className="bg-white rounded-xl border border-slate-200 p-6">
             <h2 className="font-semibold text-slate-900 mb-3">Penomoran Otomatis</h2>

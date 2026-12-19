@@ -1,22 +1,25 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import {
-  isExpoPushToken,
+  isFcmToken,
   registerPushToken,
   unregisterPushToken,
 } from "@/lib/push-notifications";
 
-// Pendaftaran Expo push token APK kasir — wajib sesi.
-// POST   { token, platform? } -> daftarkan/perbarui token user sesi.
-// DELETE { token }            -> hapus token (logout).
+// Pendaftaran token FCM APK kasir — wajib sesi.
+// POST   { token, platform?, kind: "fcm" } -> daftarkan/perbarui token user sesi.
+// DELETE { token }                         -> hapus token (logout).
 // Token terikat user+company sesi; satu token satu perangkat.
 
-async function readToken(request: Request): Promise<{ token: string; platform: string } | null> {
+async function readToken(
+  request: Request
+): Promise<{ token: string; platform: string; kind: string } | null> {
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
-  if (!body || typeof body.token !== "string" || !isExpoPushToken(body.token)) return null;
+  if (!body || typeof body.token !== "string" || !isFcmToken(body.token)) return null;
   return {
     token: body.token.trim(),
     platform: typeof body.platform === "string" ? body.platform : "android",
+    kind: body.kind === "fcm" ? "fcm" : "fcm",
   };
 }
 
@@ -34,6 +37,7 @@ export async function POST(request: Request) {
       companyId: session.companyId,
       token: parsed.token,
       platform: parsed.platform,
+      kind: parsed.kind,
     });
     return NextResponse.json({ ok: true });
   } catch (err) {
