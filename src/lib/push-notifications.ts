@@ -4,7 +4,8 @@
 // TANPA akun Expo/EAS.
 //
 // APK mendaftarkan token perangkat FCM setelah login
-// (POST /api/push-tokens, wajib sesi, kind "fcm"); token
+// (POST /api/push-tokens, wajib sesi, kind "fcm", sound
+// pilihan bunyi HP itu: "bro" | "offline"); token
 // tersimpan per user+company di tabel runtime `push_tokens`
 // (pola sama self_orders/fonte_settings: CREATE TABLE IF NOT
 // EXISTS, tanpa migrasi manual). Saat pesanan self order baru
@@ -32,6 +33,32 @@ import { prisma } from "@/lib/prisma";
 import { hasPagePermission } from "@/lib/permissions";
 
 export const PUSH_CHANNEL_ID = "pesanan-masuk-v2";
+export const PUSH_CHANNEL_ID_OFFLINE = "pesanan-masuk-offline";
+
+/**
+ * Pilihan bunyi notifikasi pesanan masuk per HP (kontrak APK):
+ * "bro"     -> channel pesanan-masuk-v2, sound pesanan_baru
+ * "offline" -> channel pesanan-masuk-offline, sound pesanan_offline
+ * Channel Android terikat sound saat dibuat, jadi tiap bunyi
+ * wajib channel sendiri; APK membuat kedua channel itu.
+ */
+export type PushSound = "bro" | "offline";
+
+export interface FcmRecipient {
+  token: string;
+  sound: PushSound;
+}
+
+const PUSH_SOUND_CHANNEL: Record<PushSound, { channelId: string; sound: string }> = {
+  bro: { channelId: PUSH_CHANNEL_ID, sound: "pesanan_baru" },
+  offline: { channelId: PUSH_CHANNEL_ID_OFFLINE, sound: "pesanan_offline" },
+};
+
+/** Hanya "offline" yang diakui; selain itu (termasuk kosong) "bro". */
+export function normalizePushSound(value: unknown): PushSound {
+  return value === "offline" ? "offline" : "bro";
+}
+
 const FCM_SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
 const FCM_TIMEOUT_MS = 8000;
 
@@ -48,6 +75,7 @@ export function ensurePushTokenTable(): Promise<void> {
           "token" TEXT NOT NULL,
           "platform" TEXT NOT NULL DEFAULT 'android',
           "kind" TEXT NOT NULL DEFAULT 'fcm',
+          "sound" TEXT NOT NULL DEFAULT 'bro',
           "createdAt" TEXT NOT NULL,
           "updatedAt" TEXT NOT NULL
         )`
@@ -56,6 +84,13 @@ export function ensurePushTokenTable(): Promise<void> {
       await prisma
         .$executeRawUnsafe(
           `ALTER TABLE "push_tokens" ADD COLUMN "kind" TEXT NOT NULL DEFAULT 'expo'`
+        )
+        .catch(() => undefined);
+      // Tabel lama belum punya pilihan bunyi per HP; baris lama
+      // terisi default 'bro' (bunyi yang selama ini dipakai).
+      await prisma
+        .$executeRawUnsafe(
+          `ALTER TABLE "push_tokens" ADD COLUMN "sound" TEXT NOT NULL DEFAULT 'bro'`
         )
         .catch(() => undefined);
       await prisma.$executeRawUnsafe(
@@ -96,19 +131,22 @@ export async function registerPushToken(input: {
   token: string;
   platform?: string;
   kind?: string;
+  sound?: string;
 }): Promise<void> {
   await ensurePushTokenTable();
   const now = new Date().toISOString();
   // Satu token = satu perangkat: login user lain di HP yang sama
-  // memindahkan kepemilikan token ke user/company terbaru.
+  // memindahkan kepemilikan token ke user/company terbaru,
+  // termasuk pilihan bunyi HP itu.
   await prisma.$executeRawUnsafe(
-    `INSERT INTO "push_tokens" ("id", "userId", "companyId", "token", "platform", "kind", "createdAt", "updatedAt")
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO "push_tokens" ("id", "userId", "companyId", "token", "platform", "kind", "sound", "createdAt", "updatedAt")
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT("token") DO UPDATE SET
        "userId" = excluded."userId",
        "companyId" = excluded."companyId",
        "platform" = excluded."platform",
        "kind" = excluded."kind",
+       "sound" = excluded."sound",
        "updatedAt" = excluded."updatedAt"`,
     crypto.randomUUID(),
     input.userId,
@@ -116,6 +154,7 @@ export async function registerPushToken(input: {
     input.token.trim(),
     input.platform?.trim() || "android",
     input.kind?.trim() || "fcm",
+    normalizePushSound(input.sound),
     now,
     now
   );
@@ -335,8 +374,13 @@ export interface FcmMessage {
   dataOnly?: boolean;
 }
 
-/** Payload messages:send untuk satu token perangkat. */
-export function buildFcmPayload(token: string, message: FcmMessage) {
+/**
+ * Payload messages:send untuk satu perangkat. Channel + sound
+ * mengikuti pilihan bunyi HP penerima; data-only tidak berubah
+ * (tanpa blok notification, APK yang membunyikan sendiri).
+ */
+export function buildFcmPayload(recipient: FcmRecipient, message: FcmMessage) {
+  const { token } = recipient;
   if (message.dataOnly) {
     return {
       message: {
@@ -346,6 +390,7 @@ export function buildFcmPayload(token: string, message: FcmMessage) {
       },
     };
   }
+  const channel = PUSH_SOUND_CHANNEL[normalizePushSound(recipient.sound)];
   return {
     message: {
       token,
@@ -354,8 +399,8 @@ export function buildFcmPayload(token: string, message: FcmMessage) {
       android: {
         priority: "HIGH",
         notification: {
-          channel_id: PUSH_CHANNEL_ID,
-          sound: "pesanan_baru",
+          channel_id: channel.channelId,
+          sound: channel.sound,
           visibility: "PUBLIC",
         },
       },
@@ -396,13 +441,14 @@ function describeFcmError(status: number, text: string): string {
 }
 
 /**
- * Kirim ke daftar token; token UNREGISTERED/invalid dibersihkan.
+ * Kirim ke daftar penerima {token, sound}; tiap HP dibunyikan
+ * sesuai pilihannya. Token UNREGISTERED/invalid dibersihkan.
  * Melempar hanya bila kredensial/OAuth gagal total — pemanggil
  * pesanan menelan error itu, pemanggil tes menampilkannya.
  */
 export async function sendFcmToTokens(
   account: FcmServiceAccount,
-  tokens: string[],
+  recipients: FcmRecipient[],
   message: FcmMessage
 ): Promise<FcmSendResult> {
   const accessToken = await getAccessToken(account);
@@ -412,7 +458,7 @@ export async function sendFcmToTokens(
   let sent = 0;
   const errors: string[] = [];
   const dead: string[] = [];
-  for (const token of tokens) {
+  for (const recipient of recipients) {
     try {
       const res = await fetchWithTimeout(url, {
         method: "POST",
@@ -420,7 +466,7 @@ export async function sendFcmToTokens(
           "Content-Type": "application/json",
           Authorization: `Bearer ${accessToken}`,
         },
-        body: JSON.stringify(buildFcmPayload(token, message)),
+        body: JSON.stringify(buildFcmPayload(recipient, message)),
       });
       if (res.ok) {
         sent++;
@@ -434,22 +480,33 @@ export async function sendFcmToTokens(
         text.includes("registration-token-not-registered") ||
         text.includes("INVALID_ARGUMENT") && text.includes("registration token")
       ) {
-        dead.push(token);
+        dead.push(recipient.token);
       }
     } catch (err) {
       errors.push(`Jaringan ke FCM gagal: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
   if (dead.length > 0) await deletePushTokens(dead).catch(() => undefined);
-  return { sent, failed: tokens.length - sent, errors };
+  return { sent, failed: recipients.length - sent, errors };
+}
+
+/** Baris push_tokens -> penerima unik per token, sound tervalidasi. */
+function toRecipients(rows: Array<{ token: string; sound: string | null }>): FcmRecipient[] {
+  const byToken = new Map<string, FcmRecipient>();
+  for (const row of rows) {
+    if (!isFcmToken(row.token) || byToken.has(row.token)) continue;
+    byToken.set(row.token, { token: row.token, sound: normalizePushSound(row.sound) });
+  }
+  return [...byToken.values()];
 }
 
 /**
  * Token FCM penerima push satu perusahaan: owner + anggota aktif
- * berizin pos. Izin dibaca dari Role.permissions (JSON string),
- * aturan sama dengan GET /api/self-order/orders.
+ * berizin pos, lengkap dengan pilihan bunyi tiap HP. Izin dibaca
+ * dari Role.permissions (JSON string), aturan sama dengan
+ * GET /api/self-order/orders.
  */
-async function recipientTokens(companyId: string): Promise<string[]> {
+async function recipientTokens(companyId: string): Promise<FcmRecipient[]> {
   await ensurePushTokenTable();
   const members = await prisma.companyUser.findMany({
     where: { companyId, isActive: true },
@@ -463,25 +520,33 @@ async function recipientTokens(companyId: string): Promise<string[]> {
     .map((m: { userId: string }) => m.userId);
   if (userIds.length === 0) return [];
   const placeholders = userIds.map(() => "?").join(", ");
-  const rows: Array<{ token: string }> = await prisma.$queryRawUnsafe(
-    `SELECT "token" FROM "push_tokens"
-     WHERE "companyId" = ? AND "kind" = 'fcm' AND "userId" IN (${placeholders})`,
-    companyId,
-    ...userIds
-  );
-  return [...new Set(rows.map((r) => r.token).filter(isFcmToken))];
+  const rows: Array<{ token: string; sound: string | null }> =
+    await prisma.$queryRawUnsafe(
+      `SELECT "token", "sound" FROM "push_tokens"
+       WHERE "companyId" = ? AND "kind" = 'fcm' AND "userId" IN (${placeholders})`,
+      companyId,
+      ...userIds
+    );
+  return toRecipients(rows);
 }
 
-/** Token FCM milik satu user (untuk tombol tes owner). */
-export async function ownFcmTokens(companyId: string, userId: string): Promise<string[]> {
+/**
+ * Token FCM milik satu user + pilihan bunyi tiap HP-nya (untuk
+ * tombol tes owner: tes berbunyi sesuai pilihan HP itu).
+ */
+export async function ownFcmTokens(
+  companyId: string,
+  userId: string
+): Promise<FcmRecipient[]> {
   await ensurePushTokenTable();
-  const rows: Array<{ token: string }> = await prisma.$queryRawUnsafe(
-    `SELECT "token" FROM "push_tokens"
-     WHERE "companyId" = ? AND "userId" = ? AND "kind" = 'fcm'`,
-    companyId,
-    userId
-  );
-  return [...new Set(rows.map((r) => r.token).filter(isFcmToken))];
+  const rows: Array<{ token: string; sound: string | null }> =
+    await prisma.$queryRawUnsafe(
+      `SELECT "token", "sound" FROM "push_tokens"
+       WHERE "companyId" = ? AND "userId" = ? AND "kind" = 'fcm'`,
+      companyId,
+      userId
+    );
+  return toRecipients(rows);
 }
 
 function formatRupiah(value: number): string {
@@ -504,14 +569,15 @@ export async function notifyNewSelfOrder(order: {
   try {
     const settings = await getFcmSettings(order.companyId);
     if (!settings?.enabled || !settings.serviceAccount) return;
-    const tokens = await recipientTokens(order.companyId);
-    if (tokens.length === 0) return;
+    const recipients = await recipientTokens(order.companyId);
+    if (recipients.length === 0) return;
     const title = `Pesanan Masuk #${order.queueNo}`;
     const body = `${order.customerName} · ${formatRupiah(order.total)} · ${
       order.paymentMethod === "QRIS" ? "QRIS" : "Bayar di kasir"
     }`;
-    // 1) Pesan notifikasi: sistem menampilkan + membunyikan sekali.
-    const result = await sendFcmToTokens(settings.serviceAccount, tokens, {
+    // 1) Pesan notifikasi: sistem menampilkan + membunyikan sekali,
+    // channel/sound per token mengikuti pilihan bunyi HP itu.
+    const result = await sendFcmToTokens(settings.serviceAccount, recipients, {
       title,
       body,
       data: {
@@ -524,13 +590,26 @@ export async function notifyNewSelfOrder(order: {
       console.error("[push] FCM sebagian gagal", result.errors);
     }
     // 2) Pesan data-only ring: APK menjadwalkan bunyi berulang
-    // tiap 10 detik maks 5 menit sampai diterima/ditolak.
-    await sendFcmToTokens(settings.serviceAccount, tokens, {
-      title,
-      body,
-      dataOnly: true,
-      data: { type: "ring", orderId: order.orderId, route: "/pesanan-masuk", title, body },
-    }).catch((err) => console.error("[push] ring gagal", err));
+    // tiap 10 detik maks 5 menit sampai diterima/ditolak. Dikirim
+    // per kelompok bunyi supaya data.sound = sound id pilihan HP
+    // itu dan dering APK memakai bunyi yang sama.
+    for (const sound of ["bro", "offline"] as const) {
+      const group = recipients.filter((r) => r.sound === sound);
+      if (group.length === 0) continue;
+      await sendFcmToTokens(settings.serviceAccount, group, {
+        title,
+        body,
+        dataOnly: true,
+        data: {
+          type: "ring",
+          orderId: order.orderId,
+          route: "/pesanan-masuk",
+          title,
+          body,
+          sound,
+        },
+      }).catch((err) => console.error("[push] ring gagal", err));
+    }
   } catch (err) {
     console.error("[push] gagal mengirim notifikasi pesanan masuk", err);
   }
@@ -547,9 +626,9 @@ export async function notifyStopRinging(input: {
   try {
     const settings = await getFcmSettings(input.companyId);
     if (!settings?.enabled || !settings.serviceAccount) return;
-    const tokens = await recipientTokens(input.companyId);
-    if (tokens.length === 0) return;
-    await sendFcmToTokens(settings.serviceAccount, tokens, {
+    const recipients = await recipientTokens(input.companyId);
+    if (recipients.length === 0) return;
+    await sendFcmToTokens(settings.serviceAccount, recipients, {
       title: "",
       body: "",
       dataOnly: true,
