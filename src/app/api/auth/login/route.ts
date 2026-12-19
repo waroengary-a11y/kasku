@@ -8,6 +8,21 @@ import { hashPassword, needsRehash, verifyPassword } from "@/lib/password";
 // cabang demo@kasku.id lewat import dinamis di bawah, supaya cold start
 // login normal tidak memuat rantai modul seed.
 
+// Kuota D1 gratis habis (rows written >100 rb/hari) membuat semua
+// tulisan gagal sampai reset tengah malam UTC = 07.00 WIB. Login
+// TIDAK boleh ikut gagal karenanya: password sudah terverifikasi dari
+// bacaan saja, sesi JWT diterbitkan tanpa tulisan. Tulisan tendang
+// kasir di bawah bersifat penegakan "satu kasir aktif" — bila gagal
+// karena kuota, login tetap berhasil dan penegakan itu tertunda
+// sampai kuota reset (risiko: sesi kasir lama belum tertendang).
+function isQuotaError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /quota|exceeded|too many|limit.*(write|row)|d1.*(limit|quota)/i.test(msg);
+}
+
+const QUOTA_MESSAGE =
+  "Kuota database hari ini habis, reset jam 07.00 WIB. Coba lagi setelah itu.";
+
 export async function POST(req: Request) {
   try {
     const { email, password } = await req.json();
@@ -75,6 +90,12 @@ export async function POST(req: Request) {
 
     const isOwner = companyUser.role.name === "Owner";
     let sessionVersion = user.sessionVersion;
+    let loginWarning: string | undefined;
+    // Owner: nol tulisan (rehash di atas sudah tidak menggagalkan).
+    // Kasir: tulisan tendang di dalam try — gagal tulis (kuota D1
+    // habis) tidak menggagalkan login, sesi diterbitkan dengan
+    // sessionVersion lama dari bacaan.
+    try {
     if (!isOwner && hasPagePermission(companyUser.role.permissions, "pos")) {
       // Satu kasir aktif per toko (17 Des 2026): kasir yang login
       // menendang kasir aktif sebelumnya. Shift kasir lama yang masih
@@ -158,6 +179,17 @@ export async function POST(req: Request) {
       });
       sessionVersion = bumped.sessionVersion;
     }
+    } catch (kickErr) {
+      // Tulisan tendang/tutup shift gagal. Password sudah benar, jadi
+      // login tetap diterbitkan; penegakan satu kasir aktif tertunda.
+      // Shift lama mungkin masih terbuka — kasir bisa perlu menutupnya
+      // manual, dan sesi kasir lain belum tertendang sampai login
+      // berikutnya setelah kuota reset.
+      console.error("Tendang kasir saat login gagal (login tetap lanjut):", kickErr);
+      loginWarning = isQuotaError(kickErr)
+        ? QUOTA_MESSAGE
+        : "Login berhasil, tapi sesi kasir sebelumnya belum bisa dimatikan. Coba login lagi nanti.";
+    }
 
     await setSessionCookie({
       userId: user.id,
@@ -171,9 +203,13 @@ export async function POST(req: Request) {
       user: { id: user.id, name: user.name, email: user.email },
       company: companyUser.company,
       nextPath: !isOwner && hasPagePermission(companyUser.role.permissions, "pos") ? "/kasir" : "/",
+      ...(loginWarning ? { warning: loginWarning } : {}),
     });
   } catch (err) {
     console.error("Login error:", err);
+    if (isQuotaError(err)) {
+      return NextResponse.json({ error: QUOTA_MESSAGE }, { status: 503 });
+    }
     return NextResponse.json({ error: "Terjadi kesalahan saat login." }, { status: 500 });
   }
 }
