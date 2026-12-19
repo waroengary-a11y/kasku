@@ -4,10 +4,11 @@ import { prisma } from "@/lib/prisma";
 // pola yang sama seperti ensureSelfOrderTable/push_tokens
 // (CREATE INDEX IF NOT EXISTS, sekali per isolate). Tanpa index ini
 // D1 memindai seluruh tabel untuk:
-// - StockMovement PURCHASE terbaru per gudang+produk (inventori),
+// - StockMovement PURCHASE terbaru per gudang+produk (inventori;
+//   covering: id+unitCost ikut supaya window scan tanpa lookup tabel),
 // - daftar SalesQuote/PurchaseOrder per company urut transDate.
 const INDEX_SQL = [
-  `CREATE INDEX IF NOT EXISTS "StockMovement_sourceType_warehouseId_productId_movementDate_idx" ON "StockMovement"("sourceType", "warehouseId", "productId", "movementDate")`,
+  `CREATE INDEX IF NOT EXISTS "StockMovement_sourceType_warehouseId_productId_movementDate_idx" ON "StockMovement"("sourceType", "warehouseId", "productId", "movementDate", "id", "unitCost")`,
   `CREATE INDEX IF NOT EXISTS "SalesQuote_companyId_transDate_idx" ON "SalesQuote"("companyId", "transDate")`,
   `CREATE INDEX IF NOT EXISTS "PurchaseOrder_companyId_transDate_idx" ON "PurchaseOrder"("companyId", "transDate")`,
 ];
