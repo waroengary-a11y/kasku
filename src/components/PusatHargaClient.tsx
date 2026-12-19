@@ -24,14 +24,8 @@ const UP_CHANNEL_LABELS: Record<OnlineChannelId, string> = {
 type Draft = { dasar: string } & Record<OnlineChannelId, string>;
 type ProductChannelVisibility = Record<string, Partial<Record<ChannelId, boolean>>>;
 
-const VISIBILITY_CHANNEL_LABELS: Record<ChannelId, string> = {
-  offline: "Offline",
-  gofood: "GoFood",
-  grabfood: "Grab",
-  shopeefood: "Shopee",
-};
 const VISIBILITY_CHANNEL_TITLES: Record<ChannelId, string> = {
-  offline: "Offline / Dine In (termasuk self order)",
+  offline: "Offline",
   gofood: "GoFood",
   grabfood: "GrabFood",
   shopeefood: "ShopeeFood",
@@ -357,46 +351,54 @@ export function PusatHargaClient({
     }
   }
 
-  function renderVisibilityToggles(p: ProductItem) {
-    const vis = visibilityOf(p);
+  // Toggle kecil tampil/sembunyi per channel, tanpa tulisan — nempel di
+  // samping kolom harga channel-nya. Nonaktif = harga redup, tetap bisa diedit.
+  function renderVisibilityToggle(p: ProductItem, ch: ChannelId) {
+    const visible = visibilityOf(p)[ch];
+    const label = `${visible ? "Tampil" : "Sembunyi"} di ${VISIBILITY_CHANNEL_TITLES[ch]}`;
     return (
-      <div className="flex flex-wrap gap-1" role="group" aria-label={`Tampil di channel untuk ${p.name}`}>
-        {CHANNEL_IDS.map((ch) => (
-          <button
-            key={ch}
-            type="button"
-            onClick={() => toggleVisibility(p, ch)}
-            aria-pressed={vis[ch]}
-            title={`${VISIBILITY_CHANNEL_TITLES[ch]}: ${vis[ch] ? "tampil — klik untuk sembunyikan" : "sembunyi — klik untuk tampilkan"}`}
-            className={`px-2 py-1 rounded-md border text-[11px] font-bold transition ${
-              vis[ch]
-                ? "bg-emerald-100 text-emerald-800 border-emerald-300 hover:bg-emerald-200"
-                : "bg-white text-slate-300 border-slate-200 line-through hover:text-slate-500"
-            }`}
-          >
-            {VISIBILITY_CHANNEL_LABELS[ch]}
-          </button>
-        ))}
-      </div>
+      <button
+        type="button"
+        onClick={() => toggleVisibility(p, ch)}
+        aria-pressed={visible}
+        aria-label={label}
+        title={label}
+        className={`relative shrink-0 w-8 h-[18px] rounded-full transition-colors ${
+          visible ? "bg-blue-600" : "bg-slate-300"
+        }`}
+      >
+        <span
+          className={`absolute top-[2px] w-[14px] h-[14px] rounded-full bg-white shadow transition-all ${
+            visible ? "left-[16px]" : "left-[2px]"
+          }`}
+        />
+      </button>
     );
   }
 
   function renderPriceInput(p: ProductItem, field: "dasar" | OnlineChannelId, label?: string) {
     const d = draftOf(p);
-    const input = (
-      <CurrencyInput
-        value={d[field]}
-        onValueChange={(v) => setDrafts((prev) => ({ ...prev, [p.id]: { ...draftOf(p), [field]: v } }))}
-        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-sm font-bold text-right bg-white"
-        placeholder={field === "dasar" ? "0" : "Kosong = Dasar"}
-      />
+    const ch: ChannelId = field === "dasar" ? "offline" : field;
+    const visible = visibilityOf(p)[ch];
+    const row = (
+      <div className="flex items-center gap-2">
+        <CurrencyInput
+          value={d[field]}
+          onValueChange={(v) => setDrafts((prev) => ({ ...prev, [p.id]: { ...draftOf(p), [field]: v } }))}
+          className={`flex-1 min-w-0 px-2.5 py-1.5 border border-slate-300 rounded-lg text-sm font-bold text-right bg-white ${
+            visible ? "" : "opacity-40"
+          }`}
+          placeholder={field === "dasar" ? "0" : "Kosong = Dasar"}
+        />
+        {renderVisibilityToggle(p, ch)}
+      </div>
     );
-    if (!label) return input;
+    if (!label) return row;
     return (
-      <label className="block">
+      <div>
         <span className="block text-[11px] font-semibold text-slate-500 uppercase mb-1">{label}</span>
-        {input}
-      </label>
+        {row}
+      </div>
     );
   }
 
@@ -411,8 +413,8 @@ export function PusatHargaClient({
             Atur <b>Harga Dasar</b> dan <b>Harga UP per channel</b> semua menu yang dijual dari satu tempat.
             Offline tampil UP tertinggi dengan coret/diskon otomatis ke Harga Dasar; GoFood/GrabFood/ShopeeFood
             harga fix sesuai UP masing-masing (UP kosong = ikut Harga Dasar).
-            Kolom <b>Tampil di</b> mengatur menu tampil/sembunyi per channel di kasir
-            (Offline juga berlaku untuk self order); klik toggle lalu Simpan Semua.
+            Toggle kecil di samping harga mengatur menu tampil/sembunyi per channel di kasir
+            (Offline juga berlaku untuk self order); harga redup berarti sembunyi di channel itu.
           </p>
         </div>
         <button
@@ -547,10 +549,6 @@ export function PusatHargaClient({
                   <div key={ch}>{renderPriceInput(p, ch, UP_CHANNEL_LABELS[ch])}</div>
                 ))}
               </div>
-              <div>
-                <span className="block text-[11px] font-semibold text-slate-500 uppercase mb-1">Tampil di</span>
-                {renderVisibilityToggles(p)}
-              </div>
             </div>
           );
         })}
@@ -562,7 +560,7 @@ export function PusatHargaClient({
       </div>
 
       <div className="hidden md:block bg-white rounded-xl border border-slate-200 overflow-hidden overflow-x-auto">
-        <table className="w-full text-sm min-w-[1180px]">
+        <table className="w-full text-sm min-w-[980px]">
           <thead className="bg-slate-50 border-b border-slate-200 text-left text-xs font-semibold text-slate-500 uppercase">
             <tr>
               <th className="px-4 py-3">Menu</th>
@@ -571,7 +569,6 @@ export function PusatHargaClient({
               {ONLINE_CHANNEL_IDS.map((ch) => (
                 <th key={ch} className="px-4 py-3 text-right w-40">{UP_CHANNEL_LABELS[ch]}</th>
               ))}
-              <th className="px-4 py-3 w-52">Tampil di</th>
               <th className="px-4 py-3 text-right">Laba Offline</th>
             </tr>
           </thead>
@@ -594,7 +591,6 @@ export function PusatHargaClient({
                   {ONLINE_CHANNEL_IDS.map((ch) => (
                     <td key={ch} className="px-4 py-3">{renderPriceInput(p, ch)}</td>
                   ))}
-                  <td className="px-4 py-3">{renderVisibilityToggles(p)}</td>
                   <td className={`px-4 py-3 text-right font-semibold ${dasar - hpp >= 0 ? "text-emerald-600" : "text-rose-600"}`}>
                     {hpp > 0 ? money(Math.round(dasar - hpp)) : <span className="text-slate-300">—</span>}
                   </td>
@@ -603,7 +599,7 @@ export function PusatHargaClient({
             })}
             {menus.length === 0 && (
               <tr>
-                <td colSpan={8} className="px-4 py-10 text-center text-sm text-slate-400">
+                <td colSpan={7} className="px-4 py-10 text-center text-sm text-slate-400">
                   Belum ada menu yang dijual.
                 </td>
               </tr>
@@ -616,7 +612,7 @@ export function PusatHargaClient({
         <Info className="w-4 h-4 shrink-0 mt-0.5" />
         <p>
           Baris berwarna kuning berarti belum disimpan. UP satu channel dikosongkan = channel itu memakai
-          Harga Dasar. Toggle Tampil di yang dicoret berarti menu disembunyikan di channel itu (kasir channel
+          Harga Dasar. Toggle mati (harga redup) berarti menu disembunyikan di channel itu (kasir channel
           tersebut, dan self order untuk Offline); menu tetap ada di Produk/Pusat Harga. Estimasi HPP
           mengikuti resep menu (termasuk resep dasar).
         </p>
