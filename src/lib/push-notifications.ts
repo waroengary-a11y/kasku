@@ -31,7 +31,7 @@
 import { prisma } from "@/lib/prisma";
 import { hasPagePermission } from "@/lib/permissions";
 
-export const PUSH_CHANNEL_ID = "pesanan-masuk";
+export const PUSH_CHANNEL_ID = "pesanan-masuk-v2";
 const FCM_SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
 const FCM_TIMEOUT_MS = 8000;
 
@@ -343,7 +343,7 @@ export function buildFcmPayload(token: string, message: FcmMessage) {
         priority: "HIGH",
         notification: {
           channel_id: PUSH_CHANNEL_ID,
-          sound: "default",
+          sound: "pesanan_baru",
           visibility: "PUBLIC",
         },
       },
