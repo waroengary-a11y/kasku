@@ -9,6 +9,7 @@ import {
   type SelfOrderStatus,
 } from "@/lib/self-order";
 import { sendSelfOrderStageWhatsApp } from "@/lib/fonnte";
+import { notifyStopRinging } from "@/lib/push-notifications";
 
 // PATCH /api/self-order/orders/[id] — kasir/owner (sesi + izin pos).
 // Body kontrak: { status, invoiceId?, rejectReason? }
@@ -103,6 +104,15 @@ export async function PATCH(
       invoiceId,
       rejectReason,
     });
+
+    // Bunyi berulang di HP kasir berhenti begitu pesanan
+    // diterima/ditolak, dari perangkat mana pun.
+    if (
+      order.status === SELF_ORDER_STATUS.DITERIMA ||
+      order.status === SELF_ORDER_STATUS.DITOLAK
+    ) {
+      await notifyStopRinging({ companyId: session.companyId, orderId: order.id });
+    }
 
     // WhatsApp tahap terkait (diterima/ditolak/siap/lunasDiserahkan)
     // otomatis via Fonnte, idempoten per tahap. Kegagalan kirim

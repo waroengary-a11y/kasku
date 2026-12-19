@@ -146,6 +146,7 @@ export async function POST(request: Request) {
     // pesanan (notifyNewSelfOrder menelan semua error-nya).
     await notifyNewSelfOrder({
       companyId: company.id,
+      orderId: order.id,
       queueNo: order.queueNo,
       customerName: order.customerName,
       total: order.total,

@@ -330,10 +330,22 @@ export interface FcmMessage {
   title: string;
   body: string;
   data?: Record<string, string>;
+  // Data-only: tanpa blok notification, membangunkan background
+  // task APK (headless) untuk bunyi berulang / penghentinya.
+  dataOnly?: boolean;
 }
 
 /** Payload messages:send untuk satu token perangkat. */
 export function buildFcmPayload(token: string, message: FcmMessage) {
+  if (message.dataOnly) {
+    return {
+      message: {
+        token,
+        data: message.data ?? {},
+        android: { priority: "HIGH" },
+      },
+    };
+  }
   return {
     message: {
       token,
@@ -483,6 +495,7 @@ function formatRupiah(value: number): string {
  */
 export async function notifyNewSelfOrder(order: {
   companyId: string;
+  orderId: string;
   queueNo: number;
   customerName: string;
   total: number;
@@ -493,17 +506,56 @@ export async function notifyNewSelfOrder(order: {
     if (!settings?.enabled || !settings.serviceAccount) return;
     const tokens = await recipientTokens(order.companyId);
     if (tokens.length === 0) return;
+    const title = `Pesanan Masuk #${order.queueNo}`;
+    const body = `${order.customerName} · ${formatRupiah(order.total)} · ${
+      order.paymentMethod === "QRIS" ? "QRIS" : "Bayar di kasir"
+    }`;
+    // 1) Pesan notifikasi: sistem menampilkan + membunyikan sekali.
     const result = await sendFcmToTokens(settings.serviceAccount, tokens, {
-      title: `Pesanan Masuk #${order.queueNo}`,
-      body: `${order.customerName} · ${formatRupiah(order.total)} · ${
-        order.paymentMethod === "QRIS" ? "QRIS" : "Bayar di kasir"
-      }`,
-      data: { route: "/pesanan-masuk", queueNo: String(order.queueNo) },
+      title,
+      body,
+      data: {
+        route: "/pesanan-masuk",
+        queueNo: String(order.queueNo),
+        orderId: order.orderId,
+      },
     });
     if (result.failed > 0) {
       console.error("[push] FCM sebagian gagal", result.errors);
     }
+    // 2) Pesan data-only ring: APK menjadwalkan bunyi berulang
+    // tiap 10 detik maks 5 menit sampai diterima/ditolak.
+    await sendFcmToTokens(settings.serviceAccount, tokens, {
+      title,
+      body,
+      dataOnly: true,
+      data: { type: "ring", orderId: order.orderId, route: "/pesanan-masuk", title, body },
+    }).catch((err) => console.error("[push] ring gagal", err));
   } catch (err) {
     console.error("[push] gagal mengirim notifikasi pesanan masuk", err);
+  }
+}
+
+/**
+ * Hentikan bunyi berulang di semua HP perusahaan saat pesanan
+ * diterima/ditolak (dari HP mana pun atau web). Tidak melempar.
+ */
+export async function notifyStopRinging(input: {
+  companyId: string;
+  orderId: string;
+}): Promise<void> {
+  try {
+    const settings = await getFcmSettings(input.companyId);
+    if (!settings?.enabled || !settings.serviceAccount) return;
+    const tokens = await recipientTokens(input.companyId);
+    if (tokens.length === 0) return;
+    await sendFcmToTokens(settings.serviceAccount, tokens, {
+      title: "",
+      body: "",
+      dataOnly: true,
+      data: { type: "stop-ring", orderId: input.orderId },
+    });
+  } catch (err) {
+    console.error("[push] stop-ring gagal", err);
   }
 }
