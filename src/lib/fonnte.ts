@@ -352,6 +352,17 @@ export async function saveFonnteSettings(input: {
   for (const stage of SELF_ORDER_WA_STAGES) {
     templates[stage] = merged[stage]?.trim() || FONNTE_DEFAULT_TEMPLATES[stage];
   }
+  // Simpan ulang tanpa perubahan tidak menulis apa pun (hemat
+  // rows-written D1): token/enabled/template hasil merge sama
+  // persis dengan yang tersimpan.
+  if (
+    existing &&
+    existing.token === token &&
+    existing.enabled === input.enabled &&
+    SELF_ORDER_WA_STAGES.every((stage) => existing.templates[stage] === templates[stage])
+  ) {
+    return existing;
+  }
   await prisma.$executeRawUnsafe(
     `INSERT INTO "fonnte_settings"
        ("companyId", "token", "enabled", "template", "templateTerkirim", "templateDiterima",

@@ -1068,3 +1068,25 @@ export async function updateSelfOrderStatus(input: {
   if (!updated) throw new SelfOrderError("Pesanan tidak ditemukan.", 404);
   return updated;
 }
+
+/**
+ * Jumlah badge nav: MENUNGGU_KONFIRMASI (termasuk status mentah
+ * lama) + SIAP — yang butuh tindakan kasir sekarang. COUNT ringan
+ * lewat indeks (companyId, status, createdAt), tanpa membaca
+ * baris pesanan/itemsJson seperti listSelfOrdersForCashier.
+ */
+export async function countSelfOrderBadge(companyId: string): Promise<number> {
+  await ensureSelfOrderTable();
+  const raw = [
+    ...rawStatusesFor(SELF_ORDER_STATUS.MENUNGGU_KONFIRMASI),
+    ...rawStatusesFor(SELF_ORDER_STATUS.SIAP),
+  ];
+  const placeholders = raw.map(() => "?").join(", ");
+  const rows = await prisma.$queryRawUnsafe<Array<{ count: number | bigint }>>(
+    `SELECT COUNT(*) AS "count" FROM "self_orders"
+     WHERE "companyId" = ? AND "status" IN (${placeholders})`,
+    companyId,
+    ...raw
+  );
+  return Number(rows[0]?.count ?? 0) || 0;
+}

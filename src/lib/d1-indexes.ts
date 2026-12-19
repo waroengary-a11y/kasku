@@ -6,11 +6,30 @@ import { prisma } from "@/lib/prisma";
 // D1 memindai seluruh tabel untuk:
 // - StockMovement PURCHASE terbaru per gudang+produk (inventori;
 //   covering: id+unitCost ikut supaya window scan tanpa lookup tabel),
-// - daftar SalesQuote/PurchaseOrder per company urut transDate.
+// - daftar SalesQuote/PurchaseOrder per company urut transDate,
+// - StockMovement per sumber (sourceType+sourceId: hapus/cek mutasi
+//   milik satu dokumen sumber),
+// - JournalEntry per company urut transDate (daftar jurnal, delta
+//   snapshot saldo di accounting.ts; createdAt ikut covering),
+// - JournalEntry per company+status rentang createdAt (ringkasan
+//   shift pos-shift.ts: semantiknya createdAt, BUKAN transDate —
+//   jurnal backdate yang dibuat saat shift tetap harus terhitung,
+//   jadi index ini yang membuat filter createdAt jadi range scan),
+// - self_orders per company+tanggal+status urut createdAt (antrean
+//   pesanan masuk hari ini),
+// - SalesInvoice per company+kontak+status (piutang per kontak),
+// - CompanyUser per userId (login: company milik user; unique
+//   companyId+userId tidak membantu lookup dari sisi userId).
 const INDEX_SQL = [
   `CREATE INDEX IF NOT EXISTS "StockMovement_sourceType_warehouseId_productId_movementDate_idx" ON "StockMovement"("sourceType", "warehouseId", "productId", "movementDate", "id", "unitCost")`,
   `CREATE INDEX IF NOT EXISTS "SalesQuote_companyId_transDate_idx" ON "SalesQuote"("companyId", "transDate")`,
   `CREATE INDEX IF NOT EXISTS "PurchaseOrder_companyId_transDate_idx" ON "PurchaseOrder"("companyId", "transDate")`,
+  `CREATE INDEX IF NOT EXISTS "StockMovement_sourceType_sourceId_idx" ON "StockMovement"("sourceType", "sourceId")`,
+  `CREATE INDEX IF NOT EXISTS "JournalEntry_companyId_transDate_createdAt_idx" ON "JournalEntry"("companyId", "transDate", "createdAt")`,
+  `CREATE INDEX IF NOT EXISTS "JournalEntry_companyId_status_createdAt_idx" ON "JournalEntry"("companyId", "status", "createdAt")`,
+  `CREATE INDEX IF NOT EXISTS "self_orders_companyId_orderDate_status_createdAt_idx" ON "self_orders"("companyId", "orderDate", "status", "createdAt")`,
+  `CREATE INDEX IF NOT EXISTS "SalesInvoice_companyId_contactId_status_idx" ON "SalesInvoice"("companyId", "contactId", "status")`,
+  `CREATE INDEX IF NOT EXISTS "CompanyUser_userId_idx" ON "CompanyUser"("userId")`,
 ];
 
 let ensurePromise: Promise<void> | null = null;
@@ -20,7 +39,10 @@ export function ensureD1Indexes(): Promise<void> {
     ensurePromise = (async () => {
       for (const sql of INDEX_SQL) {
         // Tabel bisa belum ada di database lama: lewati index itu saja,
-        // jangan gagalkan request pemanggil.
+        // jangan gagalkan request pemanggil. (Index yang terlewat
+        // dicoba lagi isolate berikutnya; self_orders juga dibuat
+        // ensureSelfOrderTable, tapi index gabungan di atas hanya
+        // dari sini.)
         await prisma.$executeRawUnsafe(sql).catch(() => undefined);
       }
     })().catch((err) => {

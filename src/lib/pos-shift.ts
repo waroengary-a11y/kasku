@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { ensureD1Indexes } from "./d1-indexes";
 
 export async function getShiftCashSummary(
   companyId: string,
@@ -7,6 +8,15 @@ export async function getShiftCashSummary(
   openedAt: Date,
   asOf = new Date(),
 ) {
+  // Index JournalEntry(companyId,status,createdAt) dari
+  // ensureD1Indexes membuat filter createdAt di bawah jadi range
+  // scan jendela shift saja (sekali per isolate). Filter itu SENGAJA
+  // tetap createdAt, bukan transDate: mutasi kas shift adalah uang
+  // yang bergerak/dicatat selama shift, jadi jurnal backdate (atau
+  // future-date) yang dibuat saat shift tetap harus terhitung —
+  // mengganti ke transDate, walau rentangnya diperlebar, bisa
+  // menghilangkan jurnal backdate jauh dan menggeser expectedCash.
+  await ensureD1Indexes().catch(() => undefined);
   // cashSales = total uang TUNAI yang masuk laci dari penjualan shift ini.
   // Dulu: jumlah grandTotal transaksi paymentMethod persis "Tunai" — itu
   // SALAH untuk pembayaran gabungan ("Tunai + QRIS"): grandTotal penuh

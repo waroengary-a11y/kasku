@@ -61,10 +61,25 @@ export async function getChannelSettings(companyId: string): Promise<ChannelSett
 
 export async function saveChannelSettings(companyId: string, settings: ChannelSettingsPayload) {
   const raw = KEY_PREFIX + JSON.stringify(settings);
-  await prisma.company.update({
-    where: { id: companyId },
+  // Tulis hanya bila berubah (hemat rows-written D1): updateMany
+  // bersyarat planTier <> raw — blob yang sama persis dengan isi
+  // DB tidak menulis baris Company + updatedAt-nya. Simpan
+  // berulang dari Pusat Harga / Resep / Konversi dengan isi sama
+  // jadi 0 rows written. (Bukan shortcut cache isolate: isi DB
+  // dari isolate lain tetap otoritatif.)
+  const updated = await prisma.company.updateMany({
+    where: { id: companyId, planTier: { not: raw } },
     data: { planTier: raw },
   });
+  if (updated.count === 0) {
+    // 0 baris = isi DB sudah sama, atau company tidak ada.
+    // Yang kedua dulu melempar dari company.update — pertahankan.
+    const exists = await prisma.company.findUnique({
+      where: { id: companyId },
+      select: { id: true },
+    });
+    if (!exists) throw new Error(`Company ${companyId} tidak ditemukan.`);
+  }
   // Invalidasi + isi ulang cache isolate ini dengan nilai yang baru
   // saja ditulis, supaya pembacaan berikutnya tidak menunggu TTL.
   rawCache.set(companyId, { raw, expiresAt: Date.now() + CACHE_TTL_MS });

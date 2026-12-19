@@ -18,36 +18,49 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   // tidak dijual, hanya jadi bahan sub-resep; stoknya tidak dilacak.
   const isBaseRecipe = !purchased && !sold;
 
-  const product = await prisma.product.update({
-    where: { id },
-    data: {
-      sku: body.sku !== undefined ? String(body.sku).trim() : existing.sku,
-      barcode: body.barcode !== undefined ? body.barcode || null : existing.barcode,
-      name: body.name !== undefined ? String(body.name).trim() : existing.name,
-      type: body.type ?? existing.type,
-      unit: body.unit ?? existing.unit,
-      buyPrice: purchased ? (body.buyPrice !== undefined ? Number(body.buyPrice) : existing.buyPrice) : 0,
-      sellPrice: sold ? (body.sellPrice !== undefined ? Number(body.sellPrice) : existing.sellPrice) : 0,
-      isPurchased: purchased,
-      isSold: sold,
-      purchaseAccountId: purchased
-        ? body.purchaseAccountId !== undefined
-          ? body.purchaseAccountId || null
-          : existing.purchaseAccountId
-        : null,
-      salesAccountId: sold
-        ? body.salesAccountId !== undefined
-          ? body.salesAccountId || null
-          : existing.salesAccountId
-        : null,
-      categoryId: body.categoryId !== undefined ? body.categoryId || null : existing.categoryId,
-      trackInventory: isBaseRecipe
-        ? false
-        : body.trackInventory !== undefined
-          ? Boolean(body.trackInventory)
-          : existing.trackInventory,
-    },
-  });
+  const next = {
+    sku: body.sku !== undefined ? String(body.sku).trim() : existing.sku,
+    barcode: body.barcode !== undefined ? body.barcode || null : existing.barcode,
+    name: body.name !== undefined ? String(body.name).trim() : existing.name,
+    type: body.type ?? existing.type,
+    unit: body.unit ?? existing.unit,
+    buyPrice: purchased ? (body.buyPrice !== undefined ? Number(body.buyPrice) : Number(existing.buyPrice)) : 0,
+    sellPrice: sold ? (body.sellPrice !== undefined ? Number(body.sellPrice) : Number(existing.sellPrice)) : 0,
+    isPurchased: purchased,
+    isSold: sold,
+    purchaseAccountId: purchased
+      ? body.purchaseAccountId !== undefined
+        ? body.purchaseAccountId || null
+        : existing.purchaseAccountId
+      : null,
+    salesAccountId: sold
+      ? body.salesAccountId !== undefined
+        ? body.salesAccountId || null
+        : existing.salesAccountId
+      : null,
+    categoryId: body.categoryId !== undefined ? body.categoryId || null : existing.categoryId,
+    trackInventory: isBaseRecipe
+      ? false
+      : body.trackInventory !== undefined
+        ? Boolean(body.trackInventory)
+        : existing.trackInventory,
+  };
+  // Tulis hanya kolom yang berubah (hemat rows-written D1):
+  // update semua kolom ikut menulis ulang entri index
+  // (companyId+isSold+name, companyId+isPurchased+name,
+  // companyId+sku) walau yang berubah cuma sellPrice dari Pusat
+  // Harga. PATCH tanpa perubahan nyata tidak menulis apa pun.
+  const data: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(next)) {
+    const current = (existing as Record<string, unknown>)[key];
+    const same =
+      typeof value === "number" ? Number(current) === value : current === value;
+    if (!same) data[key] = value;
+  }
+  const product =
+    Object.keys(data).length === 0
+      ? existing
+      : await prisma.product.update({ where: { id }, data });
 
   return NextResponse.json({
     product: { ...product, buyPrice: Number(product.buyPrice), sellPrice: Number(product.sellPrice) },

@@ -41,12 +41,14 @@ async function rescaleInventoryForConversions(
     });
 
     for (const stock of stocks) {
+      const qtyOnHand = Number(stock.qtyOnHand) * ratio;
+      const avgCost = Number(stock.avgCost) / ratio;
+      // Baris 0/0 tidak berubah oleh rescale — jangan tulis
+      // (hemat rows-written D1).
+      if (qtyOnHand === Number(stock.qtyOnHand) && avgCost === Number(stock.avgCost)) continue;
       await prisma.warehouseStock.update({
         where: { id: stock.id },
-        data: {
-          qtyOnHand: Number(stock.qtyOnHand) * ratio,
-          avgCost: Number(stock.avgCost) / ratio,
-        },
+        data: { qtyOnHand, avgCost },
       });
     }
 
@@ -56,9 +58,11 @@ async function rescaleInventoryForConversions(
     });
 
     for (const movement of movements) {
+      const unitCost = Number(movement.unitCost) / ratio;
+      if (unitCost === Number(movement.unitCost)) continue;
       await prisma.stockMovement.update({
         where: { id: movement.id },
-        data: { unitCost: Number(movement.unitCost) / ratio },
+        data: { unitCost },
       });
     }
   }

@@ -80,19 +80,26 @@ export function ensurePushTokenTable(): Promise<void> {
           "updatedAt" TEXT NOT NULL
         )`
       );
-      // Tabel lama (era token Expo) belum punya kolom kind.
-      await prisma
-        .$executeRawUnsafe(
+      // Tabel lama (era token Expo) belum punya kolom kind/sound.
+      // Cek PRAGMA dulu (pola self_orders/fonnte_settings): ALTER
+      // buta yang gagal "duplicate column" di tiap isolate dingin
+      // membuang 2 query D1 percuma.
+      const cols = await prisma.$queryRawUnsafe<Array<{ name: string }>>(
+        `PRAGMA table_info("push_tokens")`
+      );
+      const names = new Set(cols.map((c: { name: string }) => c.name));
+      if (!names.has("kind")) {
+        await prisma.$executeRawUnsafe(
           `ALTER TABLE "push_tokens" ADD COLUMN "kind" TEXT NOT NULL DEFAULT 'expo'`
-        )
-        .catch(() => undefined);
-      // Tabel lama belum punya pilihan bunyi per HP; baris lama
-      // terisi default 'bro' (bunyi yang selama ini dipakai).
-      await prisma
-        .$executeRawUnsafe(
+        );
+      }
+      // Pilihan bunyi per HP; baris lama terisi default 'bro'
+      // (bunyi yang selama ini dipakai).
+      if (!names.has("sound")) {
+        await prisma.$executeRawUnsafe(
           `ALTER TABLE "push_tokens" ADD COLUMN "sound" TEXT NOT NULL DEFAULT 'bro'`
-        )
-        .catch(() => undefined);
+        );
+      }
       await prisma.$executeRawUnsafe(
         `CREATE UNIQUE INDEX IF NOT EXISTS "push_tokens_token_idx" ON "push_tokens"("token")`
       );
@@ -138,6 +145,12 @@ export async function registerPushToken(input: {
   // Satu token = satu perangkat: login user lain di HP yang sama
   // memindahkan kepemilikan token ke user/company terbaru,
   // termasuk pilihan bunyi HP itu.
+  // WHERE bersyarat (hemat rows-written D1): pendaftaran ulang yang
+  // isinya sama persis — pola APK tiap login/buka aplikasi/pindah
+  // perusahaan — tidak menulis baris apa pun (0 rows written,
+  // termasuk entri index companyId). updatedAt hanya bergerak bila
+  // kepemilikan/platform/kind/bunyi benar-benar berubah; tidak ada
+  // pembaca updatedAt push_tokens.
   await prisma.$executeRawUnsafe(
     `INSERT INTO "push_tokens" ("id", "userId", "companyId", "token", "platform", "kind", "sound", "createdAt", "updatedAt")
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -147,7 +160,12 @@ export async function registerPushToken(input: {
        "platform" = excluded."platform",
        "kind" = excluded."kind",
        "sound" = excluded."sound",
-       "updatedAt" = excluded."updatedAt"`,
+       "updatedAt" = excluded."updatedAt"
+     WHERE "push_tokens"."userId" IS NOT excluded."userId"
+        OR "push_tokens"."companyId" IS NOT excluded."companyId"
+        OR "push_tokens"."platform" IS NOT excluded."platform"
+        OR "push_tokens"."kind" IS NOT excluded."kind"
+        OR "push_tokens"."sound" IS NOT excluded."sound"`,
     crypto.randomUUID(),
     input.userId,
     input.companyId,
@@ -242,6 +260,26 @@ export async function saveFcmSettings(input: {
   serviceAccountJson?: string;
 }): Promise<FcmSettings> {
   await ensurePushTokenTable();
+  // Simpan ulang tanpa perubahan (tombol Simpan ditekan lagi /
+  // toggle bolak-balik ke nilai sama) tidak menulis apa pun:
+  // rows-written D1 hanya untuk perubahan nyata. Perbandingan key
+  // pada hasil parse, jadi beda format JSON saja juga dilewati.
+  const existing = await getFcmSettings(input.companyId);
+  if (existing && existing.enabled === input.enabled) {
+    if (input.serviceAccountJson === undefined) return existing;
+    const nextAccount = input.serviceAccountJson
+      ? parseServiceAccountJson(input.serviceAccountJson)
+      : null;
+    const prevAccount = existing.serviceAccount;
+    const sameAccount =
+      (nextAccount === null && prevAccount === null) ||
+      (nextAccount !== null &&
+        prevAccount !== null &&
+        nextAccount.projectId === prevAccount.projectId &&
+        nextAccount.clientEmail === prevAccount.clientEmail &&
+        nextAccount.privateKey === prevAccount.privateKey);
+    if (sameAccount) return existing;
+  }
   const now = new Date().toISOString();
   if (input.serviceAccountJson === undefined) {
     await prisma.$executeRawUnsafe(

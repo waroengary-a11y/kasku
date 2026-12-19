@@ -211,6 +211,10 @@ export async function rebuildWarehouseStockAvgCosts(
         ? 0
         : Number(currentStock.avgCost);
     result.set(key, avgCost);
+    // Tulis hanya bila berubah (hemat rows-written D1): rebuild
+    // sesudah edit faktur sering menghasilkan avgCost yang sama
+    // persis untuk sebagian kelompok gudang+produk.
+    if (Number((currentStock as { avgCost: unknown }).avgCost) === avgCost) continue;
     await prisma.warehouseStock.updateMany({
       where: { warehouseId: group.warehouseId, productId: group.productId },
       data: { avgCost },

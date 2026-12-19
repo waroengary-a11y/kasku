@@ -60,6 +60,21 @@ const menuItems: MenuItem[] = [
   { label: "Daftar Perusahaan", shortLabel: "Perusahaan", href: "/perusahaan", permission: "companies", Icon: Building2 },
 ];
 
+// Menu disembunyikan dari navigasi (keputusan hemat D1 / fokus resto
+// ayam geprek, 2026-12-19): fitur, data, dan route TIDAK dihapus —
+// halaman tetap bisa dibuka langsung via URL-nya. Untuk memunculkan
+// lagi, hapus href dari daftar ini (samakan dengan daftar di
+// AppShell.tsx). /perusahaan: satu resto, ganti perusahaan tetap ada
+// di dropdown header owner.
+const HIDDEN_NAV_HREFS = new Set([
+  "/penggajian",
+  "/akun",
+  "/jurnal",
+  "/konversi",
+  "/pengaturan/pemetaan-pembayaran",
+  "/perusahaan",
+]);
+
 // Bottom nav kasir (samakan APK): Beranda, Belanja, Kasir tengah,
 // Pesanan Masuk, Laporan. Kehadiran pindah ke menu balon avatar kasir.
 const kasirNavItems = [
@@ -96,9 +111,10 @@ export function EmployeeBottomNav({
         ? []
         : menuItems.filter(
             (item) =>
-              isOwner ||
+              !HIDDEN_NAV_HREFS.has(item.href) &&
+              (isOwner ||
               hasPagePermission(permissions, item.permission) ||
-              (item.href === "/home" && hasPagePermission(permissions, "pos")),
+              (item.href === "/home" && hasPagePermission(permissions, "pos"))),
           ),
     [isOwner, permissions, permissionsPending],
   );

@@ -13,6 +13,7 @@
 // pesanan ber-invoiceId dianggap sudah lunas.
 // Kontrak API:
 //   GET   /api/self-order/orders            -> { orders: SelfOrder[] }
+//   GET   /api/self-order/badge             -> { count } (badge nav, COUNT ringan)
 //   PATCH /api/self-order/orders/{id}       -> { status, invoiceId?, rejectReason? }
 //   POST  /api/self-order/orders/{id}/wa-resend -> { stage }
 // Tampilan gaya merchant (GoFood/ShopeeFood): tab atas "Dalam
@@ -397,7 +398,20 @@ export function SelfOrderProvider({
   // sekarang = menunggu konfirmasi + siap diambil.
   const badgeCount = menunggu.length + siap.length;
 
-  const fetchOrders = useCallback(async () => {
+  // Dedupe hemat D1: mount + panelOpen (pageMode) + visibilitychange
+  // beruntun tidak boleh menarik daftar penuh berkali-kali. Request
+  // bersamaan berbagi satu promise; fetch ulang <2 detik setelah
+  // fetch terakhir selesai diabaikan kecuali force (refresh manual
+  // / sesudah aksi kasir).
+  const fetchInFlightRef = useRef<Promise<void> | null>(null);
+  const lastFetchAtRef = useRef(0);
+
+  const fetchOrders = useCallback((force = false): Promise<void> => {
+    if (fetchInFlightRef.current) return fetchInFlightRef.current;
+    if (!force && Date.now() - lastFetchAtRef.current < 2000) {
+      return Promise.resolve();
+    }
+    const run = (async () => {
     setLoading(true);
     try {
       const res = await fetch("/api/self-order/orders", { cache: "no-store" });
@@ -430,11 +444,26 @@ export function SelfOrderProvider({
         }
       }
       setOrders(list);
+      // Samakan badge nav dari daftar yang sudah terambil ini,
+      // tanpa fetch badge terpisah.
+      publishSelfOrderBadgeCount(
+        list.filter((o) => {
+          const s = normalizeStatus(o);
+          return s === "MENUNGGU_KONFIRMASI" || s === "SIAP";
+        }).length,
+      );
     } catch {
       setLoadError("Terjadi kesalahan jaringan saat memuat pesanan masuk.");
     } finally {
       setLoading(false);
+      lastFetchAtRef.current = Date.now();
     }
+    })();
+    fetchInFlightRef.current = run;
+    void run.finally(() => {
+      if (fetchInFlightRef.current === run) fetchInFlightRef.current = null;
+    });
+    return run;
   }, []);
 
   // TANPA polling (keputusan user 2026-12-19, hemat D1; push FCM
@@ -581,7 +610,7 @@ export function SelfOrderProvider({
         setConfirm(null);
         setRejectReason("");
         setPayChoiceId(null);
-        await fetchOrders();
+        await fetchOrders(true);
       }
     } catch {
       setOrderError(order.id, "Terjadi kesalahan jaringan.");
@@ -692,7 +721,7 @@ export function SelfOrderProvider({
       if (ok) {
         setConfirm(null);
         setPayChoiceId(null);
-        await fetchOrders();
+        await fetchOrders(true);
       }
     } catch {
       setOrderError(order.id, "Terjadi kesalahan jaringan.");
@@ -714,7 +743,7 @@ export function SelfOrderProvider({
       if (!res.ok) {
         setOrderError(order.id, data.error || "Gagal mengirim ulang WhatsApp.");
       }
-      await fetchOrders();
+      await fetchOrders(true);
     } catch {
       setOrderError(order.id, "Terjadi kesalahan jaringan.");
     } finally {
@@ -1769,7 +1798,7 @@ export function SelfOrderProvider({
                 {renderWidthSelector()}
                 <button
                   type="button"
-                  onClick={() => void fetchOrders()}
+                  onClick={() => void fetchOrders(true)}
                   disabled={loading}
                   className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:opacity-50"
                   aria-label="Muat ulang pesanan masuk"
@@ -1943,42 +1972,79 @@ export function SelfOrderTrigger({
 }
 
 /**
+ * Sumber badge bersama (module-level): SelfOrderNavBadge ter-mount
+ * 2–3× sekaligus (sidebar, drawer, bottom nav) — semua berbagi satu
+ * cache + satu fetch ke endpoint COUNT ringan /api/self-order/badge,
+ * bukan daftar penuh /api/self-order/orders per mount. Refresh saat
+ * mount pertama dan visibilitychange (listener global sekali),
+ * request bersamaan di-dedupe, fetch ulang <2 detik diabaikan.
+ * SelfOrderProvider ikut menerbitkan hitungan dari daftar yang
+ * sudah ia ambil (publishSelfOrderBadgeCount) supaya badge langsung
+ * segar sesudah aksi kasir tanpa fetch tambahan.
+ */
+let badgeCountCache = 0;
+let badgeInFlight: Promise<void> | null = null;
+let badgeLastFetchAt = 0;
+let badgeVisibilityBound = false;
+const badgeListeners = new Set<() => void>();
+
+function emitBadgeCount() {
+  badgeListeners.forEach((listener) => listener());
+}
+
+function publishSelfOrderBadgeCount(count: number) {
+  badgeLastFetchAt = Date.now();
+  if (count !== badgeCountCache) {
+    badgeCountCache = count;
+    emitBadgeCount();
+  }
+}
+
+function refreshSelfOrderBadge(): Promise<void> {
+  if (badgeInFlight) return badgeInFlight;
+  if (Date.now() - badgeLastFetchAt < 2000) return Promise.resolve();
+  badgeInFlight = (async () => {
+    try {
+      const res = await fetch("/api/self-order/badge", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json().catch(() => ({}));
+      const count = Number(data.count);
+      if (Number.isFinite(count)) publishSelfOrderBadgeCount(Math.max(0, count));
+    } catch {
+      // diam: badge bukan jalur kritis
+    } finally {
+      badgeLastFetchAt = Date.now();
+      badgeInFlight = null;
+    }
+  })();
+  return badgeInFlight;
+}
+
+function subscribeSelfOrderBadge(onChange: () => void): () => void {
+  badgeListeners.add(onChange);
+  if (!badgeVisibilityBound) {
+    badgeVisibilityBound = true;
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") void refreshSelfOrderBadge();
+    });
+  }
+  void refreshSelfOrderBadge();
+  return () => {
+    badgeListeners.delete(onChange);
+  };
+}
+
+/**
  * Badge nav (bottom nav mobile + sidebar desktop):
  * MENUNGGU_KONFIRMASI + SIAP. TANPA polling: dimuat saat mount
  * dan saat tab kembali fokus; bunyi/toast dari SelfOrderProvider.
  */
 export function SelfOrderNavBadge({ className = "" }: { className?: string }) {
-  const [count, setCount] = useState(0);
-  useEffect(() => {
-    let alive = true;
-    const load = async () => {
-      try {
-        const res = await fetch("/api/self-order/orders", { cache: "no-store" });
-        if (!res.ok) return;
-        const data = await res.json().catch(() => ({}));
-        const list: SelfOrder[] = Array.isArray(data.orders) ? data.orders : [];
-        if (alive) {
-          setCount(
-            list.filter((o) => {
-              const s = normalizeStatus(o);
-              return s === "MENUNGGU_KONFIRMASI" || s === "SIAP";
-            }).length,
-          );
-        }
-      } catch {
-        // diam: badge bukan jalur kritis
-      }
-    };
-    void load();
-    const onVisible = () => {
-      if (document.visibilityState === "visible") void load();
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      alive = false;
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, []);
+  const count = useSyncExternalStore(
+    subscribeSelfOrderBadge,
+    () => badgeCountCache,
+    () => 0,
+  );
   if (count === 0) return null;
   return (
     <span
