@@ -16,6 +16,7 @@ import {
   type SelfOrderPaymentMethod,
 } from "@/lib/self-order";
 import { notifyNewSelfOrder } from "@/lib/push-notifications";
+import { sendSelfOrderStageWhatsApp } from "@/lib/fonnte";
 
 // ─── Rate limit sederhana per IP (in-memory) ────────────────
 // Keterbatasan: Map ini hidup per isolate Cloudflare Worker, jadi
@@ -151,6 +152,16 @@ export async function POST(request: Request) {
       paymentMethod: order.paymentMethod,
     });
 
+    // WhatsApp pertama ke pelanggan: pesanan sudah disampaikan ke
+    // resto, mohon tunggu konfirmasi, disertai link tracking.
+    // Idempoten per tahap; kegagalan tidak menggagalkan pesanan.
+    await sendSelfOrderStageWhatsApp({
+      companyId: company.id,
+      order,
+      stage: "terkirim",
+      origin: new URL(request.url).origin,
+    }).catch((waErr) => console.error("[self-order WA terkirim]", waErr));
+
     return NextResponse.json(
       {
         id: order.id,
@@ -159,6 +170,7 @@ export async function POST(request: Request) {
         total: order.total,
         paymentMethod: order.paymentMethod,
         status: order.status,
+        trackingToken: order.trackingToken,
         qrisAvailable: await isSelfOrderQrisAvailable(company.id),
       },
       { status: 201 }

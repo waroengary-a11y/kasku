@@ -115,6 +115,7 @@ export async function PATCH(
           companyId: session.companyId,
           order,
           stage,
+          origin: new URL(request.url).origin,
         });
         return NextResponse.json({ order: { ...order, wa, waLog: wa } });
       } catch (waErr) {

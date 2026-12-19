@@ -335,6 +335,7 @@ function FonnteWhatsAppCard() {
   const [tokenLast4, setTokenLast4] = useState("");
   const [token, setToken] = useState("");
   const [templates, setTemplates] = useState({
+    terkirim: "",
     diterima: "",
     ditolak: "",
     siap: "",
@@ -354,6 +355,7 @@ function FonnteWhatsAppCard() {
           setHasToken(data.hasToken === true);
           setTokenLast4(data.tokenLast4 || "");
           setTemplates({
+            terkirim: data.templates?.terkirim || "",
             diterima: data.templates?.diterima || data.template || "",
             ditolak: data.templates?.ditolak || "",
             siap: data.templates?.siap || "",
@@ -435,6 +437,7 @@ function FonnteWhatsAppCard() {
           </div>
           {(
             [
+              ["terkirim", "Template: Pesanan Terkirim (tunggu konfirmasi resto)"],
               ["diterima", "Template: Pesanan Diterima (mohon menunggu)"],
               ["ditolak", "Template: Pesanan Ditolak"],
               ["siap", "Template: Pesanan Siap (silakan ambil di kasir)"],
@@ -460,7 +463,9 @@ function FonnteWhatsAppCard() {
             template bawaan Pesanan Siap sudah memakainya){" "}
             {"{catatan}"} (catatan global pelanggan untuk resto; barisnya
             hilang bila kosong; template bawaan Diterima + Pesanan Siap
-            sudah memakainya).
+            sudah memakainya){" "}
+            {"{tracking}"} (link halaman tracking pesanan pelanggan;
+            template bawaan semua tahap sudah memakainya).
             Kosongkan template untuk kembali ke bawaan.
           </p>
           <button type="button" disabled={busy} onClick={() => void handleSave()}

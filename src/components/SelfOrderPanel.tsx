@@ -71,7 +71,7 @@ export type SelfOrderStatus =
   | "SELESAI"
   | "DITOLAK";
 
-export type SelfOrderWaStage = "diterima" | "ditolak" | "siap" | "lunasDiserahkan";
+export type SelfOrderWaStage = "terkirim" | "diterima" | "ditolak" | "siap" | "lunasDiserahkan";
 
 export interface SelfOrderWaEntry {
   status: "MENGIRIM" | "TERKIRIM" | "GAGAL";
@@ -132,6 +132,7 @@ const STATUS_LABEL: Record<SelfOrderStatus, string> = {
 };
 
 const WA_STAGE_LABEL: Record<SelfOrderWaStage, string> = {
+  terkirim: "WA Terkirim",
   diterima: "WA Diterima",
   ditolak: "WA Ditolak",
   siap: "WA Siap",
@@ -252,16 +253,16 @@ function receiptWidthSnapshot(): 58 | 80 {
 /** Tahap WA yang sudah seharusnya terkirim untuk status ini. */
 function waStagesReached(order: SelfOrder): SelfOrderWaStage[] {
   const byStatus: Record<SelfOrderStatus, SelfOrderWaStage[]> = {
-    MENUNGGU_KONFIRMASI: [],
-    DITERIMA: ["diterima"],
-    SIAP: ["diterima", "siap"],
-    SELESAI: ["diterima", "siap", "lunasDiserahkan"],
-    DITOLAK: ["ditolak"],
+    MENUNGGU_KONFIRMASI: ["terkirim"],
+    DITERIMA: ["terkirim", "diterima"],
+    SIAP: ["terkirim", "diterima", "siap"],
+    SELESAI: ["terkirim", "diterima", "siap", "lunasDiserahkan"],
+    DITOLAK: ["terkirim", "ditolak"],
   };
   const stages = new Set<SelfOrderWaStage>(byStatus[normalizeStatus(order)]);
   const log = order.wa ?? order.waLog ?? {};
   (Object.keys(log) as SelfOrderWaStage[]).forEach((stage) => stages.add(stage));
-  return (["diterima", "ditolak", "siap", "lunasDiserahkan"] as SelfOrderWaStage[]).filter(
+  return (["terkirim", "diterima", "ditolak", "siap", "lunasDiserahkan"] as SelfOrderWaStage[]).filter(
     (stage) => stages.has(stage),
   );
 }

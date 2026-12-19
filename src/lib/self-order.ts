@@ -100,6 +100,7 @@ export const SELF_ORDER_ACTIVE_STATUSES: SelfOrderStatus[] = [
 // dicatat di kolom waLog (JSON) dan dikembalikan di GET sebagai
 // `wa` (alias `waLog`).
 export const SELF_ORDER_WA_STAGES = [
+  "terkirim",
   "diterima",
   "ditolak",
   "siap",
@@ -196,6 +197,9 @@ export interface SelfOrder {
   /** Legacy: cermin tahap lunasDiserahkan untuk klien lama. */
   waStatus: string | null;
   waError: string | null;
+  /** Token acak link tracking publik /tracking/[token]; null hanya
+   *  pada baris lama sebelum backfill ensureSelfOrderTrackingToken. */
+  trackingToken: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -217,13 +221,14 @@ interface SelfOrderRow {
   waLog: string | null;
   waStatus: string | null;
   waError: string | null;
+  trackingToken: string | null;
   createdAt: string;
   updatedAt: string;
 }
 
 export const SELF_ORDER_COLUMNS =
   '"id", "companyId", "queueNo", "orderDate", "customerName", "customerPhone", "customerNote", ' +
-  '"itemsJson", "total", "paymentMethod", "status", "invoiceId", "rejectReason", "waLog", "waStatus", "waError", "createdAt", "updatedAt"';
+  '"itemsJson", "total", "paymentMethod", "status", "invoiceId", "rejectReason", "waLog", "waStatus", "waError", "trackingToken", "createdAt", "updatedAt"';
 
 function parseItemsJson(itemsJson: string): SelfOrderItemSnapshot[] {
   try {
@@ -309,6 +314,7 @@ export function parseSelfOrderRow(row: SelfOrderRow): SelfOrder {
     waLog: wa,
     waStatus: row.waStatus ?? wa.lunasDiserahkan?.status ?? null,
     waError: row.waError ?? wa.lunasDiserahkan?.error ?? null,
+    trackingToken: row.trackingToken ?? null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -333,6 +339,7 @@ export const SELF_ORDERS_CREATE_TABLE_SQL = `CREATE TABLE IF NOT EXISTS "self_or
     "waLog" TEXT,
     "waStatus" TEXT,
     "waError" TEXT,
+    "trackingToken" TEXT,
     "createdAt" TEXT NOT NULL,
     "updatedAt" TEXT NOT NULL
 )`;
@@ -340,6 +347,7 @@ export const SELF_ORDERS_CREATE_TABLE_SQL = `CREATE TABLE IF NOT EXISTS "self_or
 const SELF_ORDERS_INDEX_SQL = [
   `CREATE INDEX IF NOT EXISTS "self_orders_companyId_status_createdAt_idx" ON "self_orders"("companyId", "status", "createdAt")`,
   `CREATE INDEX IF NOT EXISTS "self_orders_companyId_orderDate_queueNo_idx" ON "self_orders"("companyId", "orderDate", "queueNo")`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "self_orders_trackingToken_idx" ON "self_orders"("trackingToken")`,
 ];
 
 // Cache per isolate: DDL cukup sekali selama isolate hidup.
@@ -357,7 +365,7 @@ export function ensureSelfOrderTable(): Promise<void> {
         `PRAGMA table_info("self_orders")`
       );
       const names = new Set(cols.map((c: { name: string }) => c.name));
-      for (const column of ["waStatus", "waError", "rejectReason", "waLog", "customerNote"]) {
+      for (const column of ["waStatus", "waError", "rejectReason", "waLog", "customerNote", "trackingToken"]) {
         if (!names.has(column)) {
           await prisma.$executeRawUnsafe(
             `ALTER TABLE "self_orders" ADD COLUMN "${column}" TEXT`
@@ -826,6 +834,60 @@ export async function isSelfOrderQrisAvailable(companyId: string): Promise<boole
   }
 }
 
+// ─── Token tracking pelanggan ───────────────────────────────
+/** Token acak 192-bit base64url: link /tracking/[token] tidak bisa ditebak. */
+export function generateTrackingToken(): string {
+  const bytes = new Uint8Array(24);
+  crypto.getRandomValues(bytes);
+  let binary = "";
+  for (const b of bytes) binary += String.fromCharCode(b);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+export function isValidTrackingToken(token: string): boolean {
+  return /^[A-Za-z0-9_-]{20,64}$/.test(token);
+}
+
+/** Samarkan nomor telepon untuk halaman publik: 0812••••7890. */
+export function maskCustomerPhone(phone: string): string {
+  const digits = phone.replace(/[^0-9]/g, "");
+  if (digits.length < 8) return "••••";
+  return `${digits.slice(0, 4)}••••${digits.slice(-4)}`;
+}
+
+/**
+ * Pastikan pesanan punya token tracking (backfill aman baris lama:
+ * UPDATE bersyarat token kosong, balapan hanya satu yang menang).
+ */
+export async function ensureSelfOrderTrackingToken(order: SelfOrder): Promise<SelfOrder> {
+  if (order.trackingToken) return order;
+  await ensureSelfOrderTable();
+  const token = generateTrackingToken();
+  const affected = await prisma.$executeRawUnsafe(
+    `UPDATE "self_orders" SET "trackingToken" = ?
+     WHERE "id" = ? AND ("trackingToken" IS NULL OR "trackingToken" = '')`,
+    token,
+    order.id
+  );
+  if (affected > 0) return { ...order, trackingToken: token };
+  const rows = await prisma.$queryRawUnsafe<SelfOrderRow[]>(
+    `SELECT ${SELF_ORDER_COLUMNS} FROM "self_orders" WHERE "id" = ?`,
+    order.id
+  );
+  return rows[0] ? parseSelfOrderRow(rows[0]) : order;
+}
+
+/** Pesanan dari token tracking publik, atau null (token salah/format rusak). */
+export async function getSelfOrderByTrackingToken(token: string): Promise<SelfOrder | null> {
+  if (!isValidTrackingToken(token)) return null;
+  await ensureSelfOrderTable();
+  const rows = await prisma.$queryRawUnsafe<SelfOrderRow[]>(
+    `SELECT ${SELF_ORDER_COLUMNS} FROM "self_orders" WHERE "trackingToken" = ?`,
+    token
+  );
+  return rows[0] ? parseSelfOrderRow(rows[0]) : null;
+}
+
 // ─── Buat / daftar / ubah status pesanan ────────────────────
 export async function createSelfOrder(input: {
   companyId: string;
@@ -845,13 +907,14 @@ export async function createSelfOrder(input: {
   // dianggap lunas saat kasir menekan "Sudah Dibayar & Terima".
   const status = SELF_ORDER_STATUS.MENUNGGU_KONFIRMASI;
   const nowIso = now.toISOString();
+  const trackingToken = generateTrackingToken();
 
   // Nomor antrian harian per company dihitung di statement INSERT yang
   // sama (INSERT ... SELECT COALESCE(MAX(queueNo),0)+1) supaya dua
   // pesanan bersamaan tidak membaca MAX yang sama dari aplikasi.
   await prisma.$executeRawUnsafe(
     `INSERT INTO "self_orders" (${SELF_ORDER_COLUMNS})
-     SELECT ?, ?, COALESCE(MAX("queueNo"), 0) + 1, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, ?, ?
+     SELECT ?, ?, COALESCE(MAX("queueNo"), 0) + 1, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, ?, ?, ?
      FROM "self_orders"
      WHERE "companyId" = ? AND "orderDate" = ?`,
     id,
@@ -864,6 +927,7 @@ export async function createSelfOrder(input: {
     input.total,
     input.paymentMethod,
     status,
+    trackingToken,
     nowIso,
     nowIso,
     input.companyId,
@@ -889,7 +953,7 @@ export async function getSelfOrderById(
     id,
     companyId
   );
-  return rows[0] ? parseSelfOrderRow(rows[0]) : null;
+  return rows[0] ? ensureSelfOrderTrackingToken(parseSelfOrderRow(rows[0])) : null;
 }
 
 /**
@@ -925,7 +989,9 @@ export async function listSelfOrdersForCashier(companyId: string): Promise<SelfO
     ...finishedRaw,
     jakartaDateString()
   );
-  return [...active, ...finishedToday].map(parseSelfOrderRow);
+  const orders = [...active, ...finishedToday].map(parseSelfOrderRow);
+  // Backfill token pesanan lama supaya link tracking selalu tersedia.
+  return Promise.all(orders.map((o) => ensureSelfOrderTrackingToken(o)));
 }
 
 /**

@@ -75,6 +75,8 @@ interface OrderResult {
   total: number;
   paymentMethod: "QRIS" | "KASIR";
   status: string;
+  /** Token link tracking /tracking/[token]. */
+  trackingToken?: string | null;
   qrisAvailable: boolean;
 }
 
@@ -501,10 +503,24 @@ export function SelfOrderClient() {
                 </div>
               )}
 
+              {orderResult.trackingToken && (
+                <a
+                  href={`/tracking/${orderResult.trackingToken}`}
+                  className="mt-6 flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#1d4ed8] py-3.5 text-[15px] font-extrabold text-white active:bg-[#1e40af]"
+                >
+                  <Navigation size={17} />
+                  Lacak Pesanan
+                </a>
+              )}
+
               <button
                 type="button"
                 onClick={orderAgain}
-                className="mt-6 w-full rounded-xl bg-[#1d4ed8] py-3.5 text-[15px] font-extrabold text-white active:bg-[#1e40af]"
+                className={
+                  orderResult.trackingToken
+                    ? "mt-3 w-full rounded-xl border-2 border-[#1d4ed8] py-3.5 text-[15px] font-extrabold text-[#1d4ed8] active:bg-[#dbeafe]"
+                    : "mt-6 w-full rounded-xl bg-[#1d4ed8] py-3.5 text-[15px] font-extrabold text-white active:bg-[#1e40af]"
+                }
               >
                 Pesan Lagi
               </button>

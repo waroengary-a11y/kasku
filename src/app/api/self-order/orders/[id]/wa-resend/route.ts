@@ -42,7 +42,7 @@ export async function POST(
         !(SELF_ORDER_WA_STAGES as readonly string[]).includes(body.stage)
       ) {
         return NextResponse.json(
-          { error: 'Stage harus "diterima", "ditolak", "siap", atau "lunasDiserahkan".' },
+          { error: 'Stage harus "terkirim", "diterima", "ditolak", "siap", atau "lunasDiserahkan".' },
           { status: 400 }
         );
       }
@@ -65,13 +65,7 @@ export async function POST(
               ? "siap"
               : order.status === "DITERIMA"
                 ? "diterima"
-                : null;
-      if (!stage) {
-        return NextResponse.json(
-          { error: "WhatsApp dikirim setelah kasir menerima/menolak pesanan." },
-          { status: 409 }
-        );
-      }
+                : "terkirim";
     }
     if (!isWaStageEligible(order, stage)) {
       return NextResponse.json(
@@ -94,6 +88,7 @@ export async function POST(
       order,
       stage,
       force: true,
+      origin: new URL(request.url).origin,
     });
     return NextResponse.json({
       stage,

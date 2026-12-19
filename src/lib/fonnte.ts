@@ -13,8 +13,10 @@
 // {maps} (link Google Maps resto, sama dengan tombol Petunjuk Arah
 // di halaman self order; template bawaan tahap siap memakainya)
 // {catatan} (catatan global pelanggan; template bawaan tahap
-// diterima + siap memakainya). Baris ber-{alasan}/{maps}/{catatan}
-// dibuang bila nilainya kosong.
+// diterima + siap memakainya) {tracking} (link halaman tracking
+// pesanan pelanggan; template bawaan semua tahap memakainya).
+// Baris ber-{alasan}/{maps}/{catatan}/{tracking} dibuang bila
+// nilainya kosong.
 // Status kirim per tahap dicatat di self_orders.waLog (JSON);
 // kegagalan kirim tidak menggagalkan transisi status.
 //
@@ -28,6 +30,7 @@
 import { prisma } from "@/lib/prisma";
 import {
   ensureSelfOrderTable,
+  ensureSelfOrderTrackingToken,
   getResolvedSelfOrderLocation,
   getSelfOrderById,
   isValidIndonesianPhone,
@@ -41,6 +44,73 @@ import {
 export type FonnteTemplates = Record<SelfOrderWaStage, string>;
 
 export const FONNTE_DEFAULT_TEMPLATES: FonnteTemplates = {
+  terkirim: [
+    "Halo {nama}, pesanan kamu sudah kami terima di sistem dan sudah disampaikan ke resto.",
+    "",
+    "Nomor antrian: {antrian}",
+    "{items}",
+    "Total: {total}",
+    "Pembayaran: {metode}",
+    "Catatan kamu: {catatan}",
+    "",
+    "Mohon tunggu konfirmasi selanjutnya dari resto ya. Lacak status pesananmu di sini: {tracking}",
+    "Terima kasih!",
+  ].join("\n"),
+  diterima: [
+    "Halo {nama}, pesanan kamu sudah kami terima.",
+    "",
+    "Nomor antrian: {antrian}",
+    "{items}",
+    "Total: {total}",
+    "Pembayaran: {metode}",
+    "Catatan kamu: {catatan}",
+    "",
+    "Mohon menunggu, pesananmu sedang kami siapkan. Kami kabari lagi lewat WhatsApp ini kalau sudah siap diambil.",
+    "Lacak pesananmu di sini: {tracking}",
+    "Terima kasih!",
+  ].join("\n"),
+  ditolak: [
+    "Halo {nama}, mohon maaf pesanan kamu (antrian {antrian}) tidak dapat kami terima dan terpaksa kami tolak.",
+    "Alasan: {alasan}",
+    "",
+    "{items}",
+    "Total: {total}",
+    "",
+    "Silakan pesan kembali atau hubungi kasir. Terima kasih atas pengertiannya.",
+    "Detail pesanan: {tracking}",
+  ].join("\n"),
+  siap: [
+    "Halo {nama}, pesanan kamu sudah siap!",
+    "",
+    "Nomor antrian: {antrian}",
+    "{items}",
+    "Total: {total}",
+    "Catatan kamu: {catatan}",
+    "",
+    "Silakan ambil di kasir dengan menyebutkan nomor antrian {antrian}.",
+    "Petunjuk arah ke resto: {maps}",
+    "Lacak pesananmu di sini: {tracking}",
+    "",
+    "Terima kasih!",
+  ].join("\n"),
+  lunasDiserahkan: [
+    "Halo {nama}, pesanan kamu (antrian {antrian}) sudah dibayar lunas dan telah diserahkan.",
+    "",
+    "{items}",
+    "Total: {total}",
+    "Pembayaran: {metode}",
+    "",
+    "Mohon cek kembali pesananmu. Bila ada yang kurang atau tidak sesuai, segera hubungi kasir.",
+    "Detail pesanan: {tracking}",
+    "Terima kasih!",
+  ].join("\n"),
+};
+
+/** Template bawaan SEBELUM placeholder {tracking}: yang tersimpan
+ *  persis ini diperlakukan sebagai bawaan (ikut template baru);
+ *  ubahan owner tidak disentuh. */
+const FONNTE_DEFAULT_TEMPLATES_TANPA_TRACKING: FonnteTemplates = {
+  terkirim: "",
   diterima: [
     "Halo {nama}, pesanan kamu sudah kami terima.",
     "",
@@ -84,6 +154,7 @@ export const FONNTE_DEFAULT_TEMPLATES: FonnteTemplates = {
     "Mohon cek kembali pesananmu. Bila ada yang kurang atau tidak sesuai, segera hubungi kasir. Terima kasih!",
   ].join("\n"),
 };
+
 
 /**
  * Template bawaan tahap siap SEBELUM ada placeholder {maps}. Bila
@@ -150,6 +221,7 @@ interface FonnteRow {
   token: string | null;
   enabled: number;
   template: string | null;
+  templateTerkirim: string | null;
   templateDiterima: string | null;
   templateDitolak: string | null;
   templateSiap: string | null;
@@ -157,6 +229,7 @@ interface FonnteRow {
 }
 
 const TEMPLATE_COLUMNS: Record<SelfOrderWaStage, string> = {
+  terkirim: "templateTerkirim",
   diterima: "templateDiterima",
   ditolak: "templateDitolak",
   siap: "templateSiap",
@@ -173,6 +246,7 @@ export function ensureFonnteTable(): Promise<void> {
           "token" TEXT,
           "enabled" INTEGER NOT NULL DEFAULT 0,
           "template" TEXT,
+          "templateTerkirim" TEXT,
           "templateDiterima" TEXT,
           "templateDitolak" TEXT,
           "templateSiap" TEXT,
@@ -205,20 +279,31 @@ function templatesFromRow(row: FonnteRow | null): FonnteTemplates {
   // template diterima sampai owner menyimpan template per tahap.
   const storedDiterima = row?.templateDiterima || row?.template;
   return {
+    terkirim: row?.templateTerkirim || FONNTE_DEFAULT_TEMPLATES.terkirim,
     diterima:
       !storedDiterima ||
-      storedDiterima === FONNTE_DEFAULT_TEMPLATE_DITERIMA_TANPA_CATATAN
+      storedDiterima === FONNTE_DEFAULT_TEMPLATE_DITERIMA_TANPA_CATATAN ||
+      storedDiterima === FONNTE_DEFAULT_TEMPLATES_TANPA_TRACKING.diterima
         ? FONNTE_DEFAULT_TEMPLATES.diterima
         : storedDiterima,
-    ditolak: row?.templateDitolak || FONNTE_DEFAULT_TEMPLATES.ditolak,
+    ditolak:
+      !row?.templateDitolak ||
+      row.templateDitolak === FONNTE_DEFAULT_TEMPLATES_TANPA_TRACKING.ditolak
+        ? FONNTE_DEFAULT_TEMPLATES.ditolak
+        : row.templateDitolak,
     siap:
       !row?.templateSiap ||
       row.templateSiap === FONNTE_DEFAULT_TEMPLATE_SIAP_TANPA_MAPS ||
-      row.templateSiap === FONNTE_DEFAULT_TEMPLATE_SIAP_TANPA_CATATAN
+      row.templateSiap === FONNTE_DEFAULT_TEMPLATE_SIAP_TANPA_CATATAN ||
+      row.templateSiap === FONNTE_DEFAULT_TEMPLATES_TANPA_TRACKING.siap
         ? FONNTE_DEFAULT_TEMPLATES.siap
         : row.templateSiap,
     lunasDiserahkan:
-      row?.templateLunasDiserahkan || FONNTE_DEFAULT_TEMPLATES.lunasDiserahkan,
+      !row?.templateLunasDiserahkan ||
+      row.templateLunasDiserahkan ===
+        FONNTE_DEFAULT_TEMPLATES_TANPA_TRACKING.lunasDiserahkan
+        ? FONNTE_DEFAULT_TEMPLATES.lunasDiserahkan
+        : row.templateLunasDiserahkan,
   };
 }
 
@@ -227,7 +312,7 @@ export async function getFonnteSettings(
 ): Promise<FonnteSettings | null> {
   await ensureFonnteTable();
   const rows = await prisma.$queryRawUnsafe<FonnteRow[]>(
-    `SELECT "companyId", "token", "enabled", "template", "templateDiterima",
+    `SELECT "companyId", "token", "enabled", "template", "templateTerkirim", "templateDiterima",
             "templateDitolak", "templateSiap", "templateLunasDiserahkan"
      FROM "fonnte_settings" WHERE "companyId" = ?`,
     companyId
@@ -269,13 +354,14 @@ export async function saveFonnteSettings(input: {
   }
   await prisma.$executeRawUnsafe(
     `INSERT INTO "fonnte_settings"
-       ("companyId", "token", "enabled", "template", "templateDiterima",
+       ("companyId", "token", "enabled", "template", "templateTerkirim", "templateDiterima",
         "templateDitolak", "templateSiap", "templateLunasDiserahkan", "updatedAt")
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT("companyId") DO UPDATE SET
        "token" = excluded."token",
        "enabled" = excluded."enabled",
        "template" = excluded."template",
+       "templateTerkirim" = excluded."templateTerkirim",
        "templateDiterima" = excluded."templateDiterima",
        "templateDitolak" = excluded."templateDitolak",
        "templateSiap" = excluded."templateSiap",
@@ -285,6 +371,7 @@ export async function saveFonnteSettings(input: {
     token || null,
     input.enabled ? 1 : 0,
     templates.diterima,
+    templates.terkirim,
     templates.diterima,
     templates.ditolak,
     templates.siap,
@@ -322,7 +409,8 @@ function formatRupiah(value: number): string {
 export function renderFonnteTemplate(
   template: string,
   order: SelfOrder,
-  mapsUrl = ""
+  mapsUrl = "",
+  trackingUrl = ""
 ): string {
   const items = order.items
     .map((it) => {
@@ -345,6 +433,7 @@ export function renderFonnteTemplate(
     alasan: order.rejectReason?.trim() ?? "",
     maps: mapsUrl.trim(),
     catatan: order.customerNote?.trim() ?? "",
+    tracking: trackingUrl.trim(),
   };
   // Tanpa alasan / tanpa link maps / tanpa catatan, baris
   // ber-placeholder itu dibuang seluruhnya supaya pesan tidak
@@ -355,11 +444,12 @@ export function renderFonnteTemplate(
       (line) =>
         (values.alasan || !line.includes("{alasan}")) &&
         (values.maps || !line.includes("{maps}")) &&
-        (values.catatan || !line.includes("{catatan}"))
+        (values.catatan || !line.includes("{catatan}")) &&
+        (values.tracking || !line.includes("{tracking}"))
     )
     .join("\n");
   return source.replace(
-    /\{(nama|antrian|total|metode|items|alasan|maps|catatan)\}/g,
+    /\{(nama|antrian|total|metode|items|alasan|maps|catatan|tracking)\}/g,
     (_, key: string) => values[key] ?? ""
   );
 }
@@ -400,6 +490,7 @@ export async function sendFonnteMessage(
 
 /** Status pesanan minimum agar tahap WA ini boleh dikirim. */
 const STAGE_ELIGIBLE_STATUSES: Record<SelfOrderWaStage, string[]> = {
+  terkirim: ["MENUNGGU_KONFIRMASI", "DITERIMA", "SIAP", "SELESAI", "DITOLAK"],
   diterima: ["DITERIMA", "SIAP", "SELESAI"],
   ditolak: ["DITOLAK"],
   siap: ["SIAP", "SELESAI"],
@@ -423,6 +514,9 @@ export async function sendSelfOrderStageWhatsApp(input: {
   order: SelfOrder;
   stage: SelfOrderWaStage;
   force?: boolean;
+  /** Origin situs dari permintaan kasir (mis. https://www.geprekary.com)
+   *  untuk link {tracking}; kosong = baris {tracking} dibuang. */
+  origin?: string | null;
 }): Promise<{ wa: SelfOrderWaLog; entry: SelfOrderWaLogEntry | null }> {
   const { companyId, order, stage } = input;
   await ensureSelfOrderTable();
@@ -493,7 +587,23 @@ export async function sendSelfOrderStageWhatsApp(input: {
         )?.mapsUrl ?? "";
       }
     }
-    const message = renderFonnteTemplate(settings.templates[stage], order, mapsUrl);
+    // Placeholder {tracking}: link halaman tracking pelanggan.
+    // Token dibuat/di-backfill di sini supaya pesanan lama pun punya
+    // link; origin mengikuti host permintaan kasir, tidak hardcode.
+    let trackingUrl = "";
+    const origin = input.origin?.trim().replace(/\/+$/, "") ?? "";
+    if (origin && settings.templates[stage].includes("{tracking}")) {
+      const withToken = await ensureSelfOrderTrackingToken(order).catch(() => order);
+      if (withToken.trackingToken) {
+        trackingUrl = `${origin}/tracking/${withToken.trackingToken}`;
+      }
+    }
+    const message = renderFonnteTemplate(
+      settings.templates[stage],
+      order,
+      mapsUrl,
+      trackingUrl
+    );
     await sendFonnteMessage(settings.token, order.customerPhone, message);
     finalEntry = { status: "TERKIRIM", error: null, at: new Date().toISOString() };
   } catch (err) {

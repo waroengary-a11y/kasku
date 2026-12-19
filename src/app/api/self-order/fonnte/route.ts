@@ -11,7 +11,7 @@ import {
 
 // Pengaturan WhatsApp Fonnte — OWNER saja.
 // GET    -> { enabled, hasToken, tokenLast4, templates, template } (token TIDAK utuh)
-// PUT    -> { token?, enabled, templates: {diterima,ditolak,siap,lunasDiserahkan} }
+// PUT    -> { token?, enabled, templates: {terkirim,diterima,ditolak,siap,lunasDiserahkan} }
 //           (template tunggal legacy = templates.diterima)
 //           token kosong = pertahankan lama,
 //           token null = hapus token
@@ -65,13 +65,13 @@ export async function PUT(request: Request) {
     if (template !== undefined && template.length > 2000) {
       return NextResponse.json({ error: "Template maksimal 2000 karakter." }, { status: 400 });
     }
-    let templates: Partial<Record<"diterima" | "ditolak" | "siap" | "lunasDiserahkan", string>> | undefined;
+    let templates: Partial<Record<"terkirim" | "diterima" | "ditolak" | "siap" | "lunasDiserahkan", string>> | undefined;
     if (body.templates !== undefined) {
       if (!body.templates || typeof body.templates !== "object" || Array.isArray(body.templates)) {
         return NextResponse.json({ error: "Templates tidak valid." }, { status: 400 });
       }
       templates = {};
-      for (const stage of ["diterima", "ditolak", "siap", "lunasDiserahkan"] as const) {
+      for (const stage of ["terkirim", "diterima", "ditolak", "siap", "lunasDiserahkan"] as const) {
         const value = (body.templates as Record<string, unknown>)[stage];
         if (value === undefined) continue;
         if (typeof value !== "string" || value.length > 2000) {
