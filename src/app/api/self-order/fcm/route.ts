@@ -30,11 +30,12 @@ async function requireOwner() {
   return { session };
 }
 
-function publicView(settings: FcmSettings | null) {
+function publicView(settings: FcmSettings | null, deviceCount = 0) {
   return {
     enabled: settings?.enabled ?? false,
     hasKey: !!settings?.serviceAccount,
     projectId: settings?.serviceAccount?.projectId ?? "",
+    deviceCount,
   };
 }
 
@@ -42,7 +43,11 @@ export async function GET() {
   const { session, error } = await requireOwner();
   if (error || !session) return error;
   try {
-    return NextResponse.json(publicView(await getFcmSettings(session.companyId)));
+    const [settings, tokens] = await Promise.all([
+      getFcmSettings(session.companyId),
+      ownFcmTokens(session.companyId, session.userId),
+    ]);
+    return NextResponse.json(publicView(settings, tokens.length));
   } catch (err) {
     console.error("[GET /api/self-order/fcm]", err);
     return NextResponse.json({ error: "Gagal memuat pengaturan FCM." }, { status: 500 });
@@ -96,6 +101,17 @@ export async function PUT(request: Request) {
   }
 }
 
+function describeTestError(err: unknown): string {
+  const message = err instanceof Error ? err.message : "kesalahan tidak dikenal";
+  if (message.startsWith("OAuth2 Google")) {
+    return `Google menolak service account key (${message.slice(0, 200)}). Pastikan key dari project Firebase yang sama dan belum dicabut.`;
+  }
+  if (/abort|timeout|fetch failed|network/i.test(message)) {
+    return `jaringan server ke Google gagal (${message.slice(0, 160)}). Coba lagi sebentar.`;
+  }
+  return message.slice(0, 240);
+}
+
 export async function POST() {
   const { session, error } = await requireOwner();
   if (error || !session) return error;
@@ -103,7 +119,7 @@ export async function POST() {
     const settings = await getFcmSettings(session.companyId);
     if (!settings?.serviceAccount) {
       return NextResponse.json(
-        { error: "Service account key belum diisi. Simpan dulu, baru tes kirim." },
+        { code: "NO_KEY", error: "Service account key belum diisi. Tempel key dari Firebase lalu Simpan Pengaturan, baru tes kirim." },
         { status: 400 }
       );
     }
@@ -111,8 +127,9 @@ export async function POST() {
     if (tokens.length === 0) {
       return NextResponse.json(
         {
+          code: "NO_DEVICE",
           error:
-            "Belum ada perangkat kamu yang terdaftar. Buka APK KASKU Kasir, login sebagai owner, izinkan notifikasi, lalu tes lagi.",
+            "Belum ada HP kamu yang terdaftar menerima push. Install APK KASKU Kasir terbaru (build dengan google-services.json), login sebagai owner, izinkan notifikasi, lalu tes lagi.",
         },
         { status: 400 }
       );
@@ -124,7 +141,7 @@ export async function POST() {
     });
     if (result.sent === 0) {
       return NextResponse.json(
-        { error: `Tes gagal terkirim. ${result.errors[0] ?? ""}`.trim() },
+        { code: "FCM_REJECTED", error: `Tes gagal terkirim. ${result.errors[0] ?? "Google tidak memberi sebab."}`.trim() },
         { status: 502 }
       );
     }
@@ -133,7 +150,8 @@ export async function POST() {
     console.error("[POST /api/self-order/fcm]", err);
     return NextResponse.json(
       {
-        error: `Tes gagal: ${err instanceof Error ? err.message : "kesalahan tidak dikenal"}`,
+        code: "FCM_ERROR",
+        error: `Tes gagal: ${describeTestError(err)}`,
       },
       { status: 502 }
     );

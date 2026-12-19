@@ -357,6 +357,32 @@ export interface FcmSendResult {
   errors: string[];
 }
 
+
+/** Ringkas error FCM Google jadi sebab yang bisa ditindaklanjuti (tanpa key/token). */
+function describeFcmError(status: number, text: string): string {
+  let googleStatus = "";
+  let googleMessage = "";
+  try {
+    const parsed = JSON.parse(text) as { error?: { status?: string; message?: string } };
+    googleStatus = parsed.error?.status ?? "";
+    googleMessage = parsed.error?.message ?? "";
+  } catch { /* badan bukan JSON */ }
+  const code = googleStatus || `HTTP ${status}`;
+  if (googleStatus === "UNREGISTERED" || text.includes("registration-token-not-registered")) {
+    return `Token perangkat sudah tidak terdaftar di Google (${code}). Install APK terbaru, login owner, izinkan notifikasi, lalu tes lagi.`;
+  }
+  if (googleStatus === "INVALID_ARGUMENT") {
+    return `Google menolak token/format pesan (${code})${googleMessage ? `: ${googleMessage.slice(0, 160)}` : ""}. Login ulang di APK terbaru agar token terdaftar ulang.`;
+  }
+  if (status === 401 || status === 403 || googleStatus === "PERMISSION_DENIED" || googleStatus === "UNAUTHENTICATED") {
+    return `Google menolak kredensial service account (${code}). Pastikan key berasal dari project Firebase yang sama dan Firebase Cloud Messaging API aktif.`;
+  }
+  if (status === 404 || googleStatus === "NOT_FOUND") {
+    return `Project Firebase tidak ditemukan Google (${code}). Periksa project pada service account key.`;
+  }
+  return `FCM menolak kiriman (${code})${googleMessage ? `: ${googleMessage.slice(0, 160)}` : ""}.`;
+}
+
 /**
  * Kirim ke daftar token; token UNREGISTERED/invalid dibersihkan.
  * Melempar hanya bila kredensial/OAuth gagal total — pemanggil
@@ -389,7 +415,7 @@ export async function sendFcmToTokens(
         continue;
       }
       const text = await res.text().catch(() => "");
-      errors.push(`FCM ${res.status}: ${text.slice(0, 200)}`);
+      errors.push(describeFcmError(res.status, text));
       // Token mati: aplikasi di-uninstall / token berganti.
       if (
         text.includes("UNREGISTERED") ||
@@ -399,7 +425,7 @@ export async function sendFcmToTokens(
         dead.push(token);
       }
     } catch (err) {
-      errors.push(err instanceof Error ? err.message : String(err));
+      errors.push(`Jaringan ke FCM gagal: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
   if (dead.length > 0) await deletePushTokens(dead).catch(() => undefined);

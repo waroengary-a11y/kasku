@@ -494,6 +494,7 @@ function FcmPushCard() {
   const [enabled, setEnabled] = useState(false);
   const [hasKey, setHasKey] = useState(false);
   const [projectId, setProjectId] = useState("");
+  const [deviceCount, setDeviceCount] = useState<number | null>(null);
   const [keyJson, setKeyJson] = useState("");
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
@@ -507,6 +508,7 @@ function FcmPushCard() {
           setEnabled(data.enabled === true);
           setHasKey(data.hasKey === true);
           setProjectId(data.projectId || "");
+          setDeviceCount(typeof data.deviceCount === "number" ? data.deviceCount : null);
         }
       } catch {
         // abaikan, kartu tetap bisa diisi manual
@@ -542,9 +544,9 @@ function FcmPushCard() {
     try {
       const res = await fetch("/api/self-order/fcm", { method: "POST" });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) { setError(data.error || "Gagal mengirim tes push notification."); return; }
+      if (!res.ok) { setError(data.error || `Gagal mengirim tes push notification (server menjawab HTTP ${res.status} tanpa sebab). Coba refresh halaman lalu tes lagi.`); return; }
       setSaved(`Tes push terkirim ke ${data.sent ?? 1} perangkat kamu. Cek HP-nya.`);
-    } catch { setError("Terjadi kesalahan jaringan."); }
+    } catch { setError("Jaringan ke server KASKU gagal saat tes kirim. Periksa koneksi lalu coba lagi."); }
     finally { setBusy(false); }
   }
 
@@ -600,6 +602,9 @@ function FcmPushCard() {
           <p className="text-[11px] text-slate-500">
             Tes kirim menuju perangkat yang login sebagai owner di APK
             KASKU Kasir dan sudah mengizinkan notifikasi.
+            {deviceCount !== null && (deviceCount > 0
+              ? ` Saat ini ${deviceCount} perangkat kamu terdaftar.`
+              : " Saat ini belum ada perangkat kamu terdaftar — install APK terbaru, login owner, izinkan notifikasi.")}
           </p>
         </>
       )}
