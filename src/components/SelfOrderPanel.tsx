@@ -436,11 +436,23 @@ export function SelfOrderProvider({
     }
   }, []);
 
+  // TANPA polling (keputusan user 2026-12-19, hemat D1; push FCM
+  // jalur utama di APK). Muat saat halaman dibuka, panel dibuka,
+  // tab kembali fokus (visibilitychange sekali), dan tombol
+  // refresh manual. Toast+bunyi hanya dari pesanan baru yang
+  // terlihat pada muatan-muatan itu.
   useEffect(() => {
     void fetchOrders();
-    const timer = window.setInterval(() => void fetchOrders(), 15000);
-    return () => window.clearInterval(timer);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void fetchOrders();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
   }, [fetchOrders]);
+
+  useEffect(() => {
+    if (panelOpen) void fetchOrders();
+  }, [panelOpen, fetchOrders]);
 
   useEffect(() => {
     const tick = window.setInterval(() => setNowMs(Date.now()), 30000);
@@ -1931,8 +1943,8 @@ export function SelfOrderTrigger({
 
 /**
  * Badge nav (bottom nav mobile + sidebar desktop):
- * MENUNGGU_KONFIRMASI + SIAP. Polling diam 15 detik; bunyi/toast
- * tetap dari SelfOrderProvider agar tidak dobel.
+ * MENUNGGU_KONFIRMASI + SIAP. TANPA polling: dimuat saat mount
+ * dan saat tab kembali fokus; bunyi/toast dari SelfOrderProvider.
  */
 export function SelfOrderNavBadge({ className = "" }: { className?: string }) {
   const [count, setCount] = useState(0);
@@ -1957,10 +1969,13 @@ export function SelfOrderNavBadge({ className = "" }: { className?: string }) {
       }
     };
     void load();
-    const timer = window.setInterval(() => void load(), 15000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void load();
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       alive = false;
-      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, []);
   if (count === 0) return null;
