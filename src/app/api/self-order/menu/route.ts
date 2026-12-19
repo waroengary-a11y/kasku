@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getChannelSettings } from "@/lib/channel-settings-server";
-import { getProductVariantGroups, resolveChannelPrice } from "@/lib/channel-settings";
+import { getProductVariantGroups, isProductVisibleInChannel, resolveChannelPrice } from "@/lib/channel-settings";
 import {
   getPublicSelfOrderCompany,
   getResolvedSelfOrderLocation,
@@ -57,8 +57,13 @@ export async function GET() {
       category: { id: string; name: string } | null;
     };
     type MenuCategoryRow = { id: string; name: string };
+    // Self order mengikuti visibilitas Offline (Pusat Harga): menu yang
+    // disembunyikan di Offline tidak dikirim ke menu publik sama sekali.
+    const visibleProducts = products.filter((p: MenuProductRow) =>
+      isProductVisibleInChannel(settings, p.id, "offline")
+    );
     const usedCategoryIds = new Set(
-      products
+      visibleProducts
         .map((p: MenuProductRow) => p.categoryId)
         .filter((id: string | null): id is string => Boolean(id))
     );
@@ -73,7 +78,7 @@ export async function GET() {
         },
         // Hanya kategori yang punya produk dijual, supaya tab menu tidak kosong.
         categories: categories.filter((c: MenuCategoryRow) => usedCategoryIds.has(c.id)),
-        products: products.map((product: MenuProductRow) => {
+        products: visibleProducts.map((product: MenuProductRow) => {
           const resolved = resolveChannelPrice(
             Math.round(Number(product.sellPrice) || 0),
             product.id,

@@ -31,6 +31,7 @@ export async function getChannelSettings(companyId: string): Promise<ChannelSett
       promoPrograms: Array.isArray(parsed.promoPrograms) ? parsed.promoPrograms : [],
       strikePromos: typeof parsed.strikePromos === "object" && parsed.strikePromos ? parsed.strikePromos : {},
       upPrices: typeof parsed.upPrices === "object" && parsed.upPrices ? parsed.upPrices : {},
+      productChannelVisibility: typeof parsed.productChannelVisibility === "object" && parsed.productChannelVisibility ? parsed.productChannelVisibility : {},
       variantGroups: Array.isArray(parsed.variantGroups) ? parsed.variantGroups : [],
       productVariants: typeof parsed.productVariants === "object" && parsed.productVariants ? parsed.productVariants : {},
       unitConversions: typeof parsed.unitConversions === "object" && parsed.unitConversions ? parsed.unitConversions : {},

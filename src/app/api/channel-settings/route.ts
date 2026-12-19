@@ -95,6 +95,7 @@ export async function POST(req: Request) {
       unitConversions: body.unitConversions ?? existing.unitConversions ?? {},
       recipes: body.recipes ?? existing.recipes ?? {},
       upPrices: body.upPrices ?? existing.upPrices ?? {},
+      productChannelVisibility: body.productChannelVisibility ?? existing.productChannelVisibility ?? {},
       minStocks: body.minStocks ?? existing.minStocks ?? {},
       paymentAccountMappings: body.paymentAccountMappings ?? existing.paymentAccountMappings ?? {},
     };
@@ -120,6 +121,10 @@ export async function PATCH(req: Request) {
     const merged: ChannelSettingsPayload = {
       ...existing,
       ...patch,
+      // PATCH parsial tanpa field ini tidak menghapus visibilitas;
+      // PATCH yang mengirimnya mengganti map itu utuh.
+      productChannelVisibility:
+        patch.productChannelVisibility ?? existing.productChannelVisibility ?? {},
     };
     if (patch.unitConversions) {
       await rescaleInventoryForConversions(

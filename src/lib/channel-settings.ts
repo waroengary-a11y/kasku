@@ -142,6 +142,19 @@ export function hasUpPrice(entry: UpPriceEntry | undefined): boolean {
   return getUpPriceForChannel(entry, "offline") > 0;
 }
 
+/**
+ * Visibilitas menu per channel (Pusat Harga). Kontrak sama dengan APK:
+ * productChannelVisibility[productId][channelId] === false berarti menu
+ * disembunyikan di channel itu; kosong/undefined/true = tampil (bawaan).
+ */
+export function isProductVisibleInChannel(
+  settings: Pick<ChannelSettingsPayload, "productChannelVisibility">,
+  productId: string,
+  channelId: ChannelId
+): boolean {
+  return settings.productChannelVisibility?.[productId]?.[channelId] !== false;
+}
+
 /** Ringkasan UP untuk label daftar produk, mis. "UP Go 25.000 · Grab 24.000 · Shopee 25.000". */
 export function formatUpPriceSummary(
   entry: UpPriceEntry | undefined,
@@ -163,6 +176,7 @@ export interface ChannelSettingsPayload {
   promoPrograms: PromoProgram[];
   strikePromos: Record<string, number>;  // productId -> harga coret global (backward compat)
   upPrices?: Record<string, UpPriceEntry>; // productId -> Harga UP per channel online (Pusat Harga)
+  productChannelVisibility?: Record<string, Partial<Record<ChannelId, boolean>>>; // productId -> tampil per channel; kosong/undefined = tampil semua, false = sembunyi di channel itu
   variantGroups?: MenuVariantGroup[];    // Grup variasi & tambahan menu
   productVariants?: Record<string, string[]>; // productId -> list of MenuVariantGroup.id
   unitConversions?: Record<string, ProductUnitConversion>; // productId -> konversi satuan beli
@@ -217,6 +231,7 @@ export const DEFAULT_CHANNEL_SETTINGS: ChannelSettingsPayload = {
   promoPrograms: [],
   strikePromos: {},
   upPrices: {},
+  productChannelVisibility: {},
   variantGroups: [],
   productVariants: {},
   unitConversions: {},

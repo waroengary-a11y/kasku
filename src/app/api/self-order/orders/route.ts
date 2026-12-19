@@ -3,6 +3,7 @@ import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { hasPagePermission } from "@/lib/permissions";
 import { getChannelSettings } from "@/lib/channel-settings-server";
+import { isProductVisibleInChannel } from "@/lib/channel-settings";
 import {
   SelfOrderError,
   createSelfOrder,
@@ -116,7 +117,12 @@ export async function POST(request: Request) {
     ]);
 
     const { items, total } = priceSelfOrderItems(
-      products.map((p: { id: string; name: string; sellPrice: unknown }) => ({
+      // Menu sembunyi di Offline (Pusat Harga) tidak bisa dipesan via
+      // self order walau productId dikirim manual — diperlakukan sama
+      // seperti produk tidak dijual.
+      products
+        .filter((p: { id: string }) => isProductVisibleInChannel(settings, p.id, "offline"))
+        .map((p: { id: string; name: string; sellPrice: unknown }) => ({
           id: p.id,
           name: p.name,
           sellPrice: Number(p.sellPrice) || 0,

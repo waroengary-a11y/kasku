@@ -57,6 +57,7 @@ export default async function PusatHargaPage() {
         initialRecipes={channelSettings.recipes ?? {}}
         initialUnitConversions={channelSettings.unitConversions ?? {}}
         initialUpPrices={channelSettings.upPrices ?? {}}
+        initialProductChannelVisibility={channelSettings.productChannelVisibility ?? {}}
         initialStrikePromos={channelSettings.strikePromos ?? {}}
         stockAvgCosts={stockAvgCosts}
         latestPurchaseCosts={latestPurchaseCosts}

@@ -47,7 +47,7 @@ import {
   ChannelSettingsPayload, DEFAULT_CHANNEL_SETTINGS, ChannelId,
   CHANNEL_META, CHANNEL_IDS, resolveChannelPrice,
   getProductFixedCommission, calculateCartNetRevenue, DEFAULT_SCHEMES,
-  getProductVariantGroups,
+  getProductVariantGroups, isProductVisibleInChannel,
 } from "@/lib/channel-settings";
 import { ChannelLogo } from "@/components/ChannelLogo";
 import {
@@ -627,9 +627,21 @@ export function PosClient({
 
   const getProductPrice = (p: ProductItem) => getProductPriceInfo(p).price;
 
-  // Filter Produk
+  // Menu yang tampil di channel Jenis Pesanan terpilih (Pusat Harga:
+  // productChannelVisibility false = sembunyi di channel itu).
+  const channelVisibleProducts = useMemo(
+    () => products.filter((p) => isProductVisibleInChannel(channelSettings, p.id, channel)),
+    [products, channelSettings, channel]
+  );
+  const visibleCategories = useMemo(
+    () => categories.filter((c) => channelVisibleProducts.some((p) => p.categoryId === c.id)),
+    [categories, channelVisibleProducts]
+  );
+
+  // Filter Produk (pencarian & kategori hanya dari menu yang tampil
+  // di channel terpilih)
   const filteredProducts = useMemo(() => {
-    return products.filter((p) => {
+    return channelVisibleProducts.filter((p) => {
       const matchCat = selectedCat === "all" || p.categoryId === selectedCat;
       const q = search.trim().toLowerCase();
       const matchSearch =
@@ -638,7 +650,7 @@ export function PosClient({
         p.sku.toLowerCase().includes(q);
       return matchCat && matchSearch;
     });
-  }, [products, selectedCat, search]);
+  }, [channelVisibleProducts, selectedCat, search]);
 
   // Cart operations
   function addToCart(p: ProductItem) {
@@ -1574,9 +1586,9 @@ export function PosClient({
                 }`}
               >
                 <LayoutGrid size={15} className={selectedCat === "all" ? "text-white lg:hidden" : "text-[#2563eb] lg:hidden"} />
-                Semua ({products.length})
+                Semua ({channelVisibleProducts.length})
               </button>
-              {categories.map((c) => (
+              {visibleCategories.map((c) => (
                 <button
                   key={c.id}
                   type="button"
