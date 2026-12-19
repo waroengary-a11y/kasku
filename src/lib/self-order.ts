@@ -399,18 +399,35 @@ export interface PublicSelfOrderCompany {
  * 3. fallback company tertua apa pun.
  * Null bila belum ada company sama sekali.
  */
+// Cache per isolate TTL 5 menit: fungsi ini dipanggil tiap foto/menu
+// publik, padahal company publik praktis tidak berubah. Hasil null
+// tidak di-cache supaya company yang baru dibuat langsung terlihat.
+let publicCompanyCache: { value: PublicSelfOrderCompany; expiresAt: number } | null = null;
+
 export async function getPublicSelfOrderCompany(): Promise<PublicSelfOrderCompany | null> {
-  const companies = await prisma.company.findMany({
-    select: { id: true, name: true, address: true, phone: true, isDemo: true },
-    orderBy: { createdAt: "asc" },
-  });
-  if (companies.length === 0) return null;
-  type CompanyRow = PublicSelfOrderCompany & { isDemo: boolean };
+  if (publicCompanyCache && publicCompanyCache.expiresAt > Date.now()) {
+    return publicCompanyCache.value;
+  }
+  const select = { id: true, name: true, address: true, phone: true } as const;
+  // Query dipersempit (dulu findMany semua company): contains SQLite
+  // memakai LIKE yang case-insensitive untuk ASCII, setara
+  // toLowerCase().includes() lama untuk nama ini; take 1 tertua.
   const picked =
-    companies.find((c: CompanyRow) => c.name.toLowerCase().includes("ayam geprek ary")) ??
-    companies.find((c: CompanyRow) => !c.isDemo) ??
-    companies[0];
-  return { id: picked.id, name: picked.name, address: picked.address, phone: picked.phone };
+    (await prisma.company.findFirst({
+      where: { name: { contains: "Ayam Geprek ARY" } },
+      select,
+      orderBy: { createdAt: "asc" },
+    })) ??
+    (await prisma.company.findFirst({
+      where: { isDemo: false },
+      select,
+      orderBy: { createdAt: "asc" },
+    })) ??
+    (await prisma.company.findFirst({ select, orderBy: { createdAt: "asc" } }));
+  if (!picked) return null;
+  const value = { id: picked.id, name: picked.name, address: picked.address, phone: picked.phone };
+  publicCompanyCache = { value, expiresAt: Date.now() + 5 * 60_000 };
+  return value;
 }
 
 // ─── Lokasi resto (alamat tampil + link Google Maps) ────────

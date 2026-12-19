@@ -9,9 +9,20 @@ export default async function SalesPage() {
 
   const invoices = await prisma.salesInvoice.findMany({
     where: { companyId: company.id },
-    include: { contact: { select: { id: true, name: true } }, _count: { select: { items: true } } },
+    include: { contact: { select: { id: true, name: true } } },
     orderBy: [{ transDate: "desc" }, { createdAt: "desc" }],
+    take: 100,
   });
+  const itemCounts = invoices.length
+    ? await prisma.salesInvoiceItem.groupBy({
+        by: ["salesInvoiceId"],
+        where: { salesInvoiceId: { in: invoices.map((i: { id: string }) => i.id) } },
+        _count: { _all: true },
+      })
+    : [];
+  const itemCountById = new Map(
+    itemCounts.map((r: { salesInvoiceId: string; _count: { _all: number } }) => [r.salesInvoiceId, r._count._all])
+  );
 
   return (
     <AppShell companyName={company.name} userName={session.name} isDemo={company.isDemo} isOwner={isOwner}>
@@ -25,7 +36,7 @@ export default async function SalesPage() {
           grandTotal: Number(invoice.grandTotal),
           balanceDue: Number(invoice.balanceDue),
           contact: invoice.contact,
-          itemCount: invoice._count.items,
+          itemCount: itemCountById.get(invoice.id) ?? 0,
         }))}
       />
     </AppShell>

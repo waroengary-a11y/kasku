@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { getCashBankAccountsWithBalance } from "@/lib/accounting";
 
 // Dashboard owner versi mobile (dipakai Beranda owner di APK).
 // Mengembalikan 4 widget yang tampil di tampilan mobile web
@@ -97,100 +96,122 @@ export async function GET() {
     });
     const journalStartIso = journalStart.toISOString();
 
-    // Agregasi jurnal dihitung di SQL (bukan tarik semua baris lalu
-    // hitung di JS): monthlyAgg + cashAfterAgg di bawah hanya
-    // mengembalikan puluhan baris agregat. Filter keduanya SAMA
-    // seperti findMany lama: companyId + status POSTED +
-    // transDate >= journalStart.
-    const [accounts, cashBalances, monthlyAgg, cashAfterAgg, openPurchases, openExpenses] =
-      await Promise.all([
-        prisma.account.findMany({
-          where: { companyId },
-          select: {
-            id: true,
-            code: true,
-            name: true,
-            category: true,
-            isCashBank: true,
-            normalBalance: true,
-            subCategory: true,
-          },
-          orderBy: { code: "asc" },
-        }),
-        getCashBankAccountsWithBalance(companyId),
-        // monthlyAgg: per (akun, bulan) total debit/kredit — untuk laba
-        // rugi, donut biaya, dan laba tahun berjalan. strftime('%Y-%m')
-        // == getFullYear()/getMonth() JS (keduanya UTC di worker).
-        prisma.$queryRaw<
-          Array<{ accountId: string; monthKey: string; debit: number; credit: number }>
-        >`
-          SELECT
-            jl."accountId" AS "accountId",
-            strftime('%Y-%m', je."transDate") AS "monthKey",
-            COALESCE(SUM(CAST(jl."debit" AS REAL)), 0) AS "debit",
-            COALESCE(SUM(CAST(jl."credit" AS REAL)), 0) AS "credit"
-          FROM "JournalLine" jl
-          JOIN "JournalEntry" je ON je."id" = jl."journalEntryId"
-          WHERE je."companyId" = ${companyId}
-            AND je."status" = 'POSTED'
-            AND je."transDate" >= ${journalStartIso}
-          GROUP BY jl."accountId", strftime('%Y-%m', je."transDate")
-        `,
-        // cashAfterAgg: per akun, gerakan (debit-kredit) SETELAH akhir
-        // tiap bulan — untuk seri saldo kas 6 bulan. julianday()
-        // membandingkan instan yang sama seperti
-        // `new Date(transDate) > endOfMonth` di kode lama, termasuk
-        // sepersekian detik.
-        prisma.$queryRaw<
-          Array<{
-            accountId: string;
-            after0: number;
-            after1: number;
-            after2: number;
-            after3: number;
-            after4: number;
-            after5: number;
-          }>
-        >`
-          SELECT
-            jl."accountId" AS "accountId",
-            COALESCE(SUM(CASE WHEN julianday(je."transDate") > julianday(${endOfMonthStr[0]}) THEN CAST(jl."debit" AS REAL) - CAST(jl."credit" AS REAL) ELSE 0 END), 0) AS "after0",
-            COALESCE(SUM(CASE WHEN julianday(je."transDate") > julianday(${endOfMonthStr[1]}) THEN CAST(jl."debit" AS REAL) - CAST(jl."credit" AS REAL) ELSE 0 END), 0) AS "after1",
-            COALESCE(SUM(CASE WHEN julianday(je."transDate") > julianday(${endOfMonthStr[2]}) THEN CAST(jl."debit" AS REAL) - CAST(jl."credit" AS REAL) ELSE 0 END), 0) AS "after2",
-            COALESCE(SUM(CASE WHEN julianday(je."transDate") > julianday(${endOfMonthStr[3]}) THEN CAST(jl."debit" AS REAL) - CAST(jl."credit" AS REAL) ELSE 0 END), 0) AS "after3",
-            COALESCE(SUM(CASE WHEN julianday(je."transDate") > julianday(${endOfMonthStr[4]}) THEN CAST(jl."debit" AS REAL) - CAST(jl."credit" AS REAL) ELSE 0 END), 0) AS "after4",
-            COALESCE(SUM(CASE WHEN julianday(je."transDate") > julianday(${endOfMonthStr[5]}) THEN CAST(jl."debit" AS REAL) - CAST(jl."credit" AS REAL) ELSE 0 END), 0) AS "after5"
-          FROM "JournalLine" jl
-          JOIN "JournalEntry" je ON je."id" = jl."journalEntryId"
-          WHERE je."companyId" = ${companyId}
-            AND je."status" = 'POSTED'
-            AND je."transDate" >= ${journalStartIso}
-          GROUP BY jl."accountId"
-        `,
-        prisma.purchaseInvoice.findMany({
-          where: { companyId, status: { in: ["OPEN", "PARTIAL"] } },
-          select: { dueDate: true, balanceDue: true, transDate: true },
-        }),
-        prisma.expense.findMany({
-          where: { companyId, status: { not: "PAID" } },
-          select: { dueDate: true, transDate: true, grandTotal: true, paidAmount: true },
-        }),
-      ]);
+    // Akun dibaca SEKALI (dulu getCashBankAccountsWithBalance membaca
+    // ulang akun kas/bank): saldo kas dihitung dari daftar ini.
+    const accounts: Array<{
+      id: string;
+      code: string;
+      name: string;
+      category: string;
+      isCashBank: boolean;
+      normalBalance: string;
+      subCategory: string | null;
+    }> = await prisma.account.findMany({
+      where: { companyId },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        category: true,
+        isCashBank: true,
+        normalBalance: true,
+        subCategory: true,
+      },
+      orderBy: { code: "asc" },
+    });
+    const cashAccountIds = accounts.filter((a) => a.isCashBank).map((a) => a.id);
+
+    // Agregasi jurnal dihitung di SQL dalam SATU pemindaian rentang
+    // JournalLine (dulu monthlyAgg + cashAfterAgg memindai rentang yang
+    // sama 2x, cashAfterAgg untuk semua akun padahal hanya kas/bank
+    // yang dipakai): per (akun, bulan) total debit/kredit untuk laba
+    // rugi/donut/laba tahun berjalan, plus kolom after0..after5 =
+    // gerakan (debit-kredit) SETELAH akhir tiap bulan untuk seri saldo
+    // kas (dijumlahkan per akun di JS). Filter sama seperti semula:
+    // companyId + status POSTED + transDate >= journalStart.
+    // strftime('%Y-%m') == getFullYear()/getMonth() JS (UTC di worker);
+    // julianday() membandingkan instan yang sama seperti
+    // `new Date(transDate) > endOfMonth`, termasuk sepersekian detik.
+    const [cashGrouped, monthlyAgg, openPurchases, openExpenses] = await Promise.all([
+      // Saldo kas/bank all-time: groupBy hanya akun kas/bank (sama
+      // seperti getCashBankAccountsWithBalance, tanpa baca akun ulang).
+      cashAccountIds.length === 0
+        ? Promise.resolve([] as Array<{ accountId: string; _sum: { debit: unknown; credit: unknown } }>)
+        : prisma.journalLine.groupBy({
+            by: ["accountId"],
+            where: {
+              accountId: { in: cashAccountIds },
+              journalEntry: { companyId, status: "POSTED" },
+            },
+            _sum: { debit: true, credit: true },
+          }),
+      prisma.$queryRaw<
+        Array<{
+          accountId: string;
+          monthKey: string;
+          debit: number;
+          credit: number;
+          after0: number;
+          after1: number;
+          after2: number;
+          after3: number;
+          after4: number;
+          after5: number;
+        }>
+      >`
+        SELECT
+          jl."accountId" AS "accountId",
+          strftime('%Y-%m', je."transDate") AS "monthKey",
+          COALESCE(SUM(CAST(jl."debit" AS REAL)), 0) AS "debit",
+          COALESCE(SUM(CAST(jl."credit" AS REAL)), 0) AS "credit",
+          COALESCE(SUM(CASE WHEN julianday(je."transDate") > julianday(${endOfMonthStr[0]}) THEN CAST(jl."debit" AS REAL) - CAST(jl."credit" AS REAL) ELSE 0 END), 0) AS "after0",
+          COALESCE(SUM(CASE WHEN julianday(je."transDate") > julianday(${endOfMonthStr[1]}) THEN CAST(jl."debit" AS REAL) - CAST(jl."credit" AS REAL) ELSE 0 END), 0) AS "after1",
+          COALESCE(SUM(CASE WHEN julianday(je."transDate") > julianday(${endOfMonthStr[2]}) THEN CAST(jl."debit" AS REAL) - CAST(jl."credit" AS REAL) ELSE 0 END), 0) AS "after2",
+          COALESCE(SUM(CASE WHEN julianday(je."transDate") > julianday(${endOfMonthStr[3]}) THEN CAST(jl."debit" AS REAL) - CAST(jl."credit" AS REAL) ELSE 0 END), 0) AS "after3",
+          COALESCE(SUM(CASE WHEN julianday(je."transDate") > julianday(${endOfMonthStr[4]}) THEN CAST(jl."debit" AS REAL) - CAST(jl."credit" AS REAL) ELSE 0 END), 0) AS "after4",
+          COALESCE(SUM(CASE WHEN julianday(je."transDate") > julianday(${endOfMonthStr[5]}) THEN CAST(jl."debit" AS REAL) - CAST(jl."credit" AS REAL) ELSE 0 END), 0) AS "after5"
+        FROM "JournalLine" jl
+        JOIN "JournalEntry" je ON je."id" = jl."journalEntryId"
+        WHERE je."companyId" = ${companyId}
+          AND je."status" = 'POSTED'
+          AND je."transDate" >= ${journalStartIso}
+        GROUP BY jl."accountId", strftime('%Y-%m', je."transDate")
+      `,
+      prisma.purchaseInvoice.findMany({
+        where: { companyId, status: { in: ["OPEN", "PARTIAL"] } },
+        select: { dueDate: true, balanceDue: true, transDate: true },
+      }),
+      prisma.expense.findMany({
+        where: { companyId, status: { not: "PAID" } },
+        select: { dueDate: true, transDate: true, grandTotal: true, paidAmount: true },
+      }),
+    ]);
 
     const cashAccounts = accounts.filter((a) => a.isCashBank);
-    const cashBalanceById = new Map(cashBalances.map((account) => [account.id, Number(account.balance)]));
+    const cashTotals = new Map<string, { debit: number; credit: number }>(
+      cashGrouped.map((g) => [
+        g.accountId,
+        { debit: Number(g._sum.debit ?? 0), credit: Number(g._sum.credit ?? 0) },
+      ])
+    );
+    const cashBalanceById = new Map(
+      cashAccounts.map((acc) => {
+        const t = cashTotals.get(acc.id) ?? { debit: 0, credit: 0 };
+        const balance = acc.normalBalance === "DEBIT" ? t.debit - t.credit : t.credit - t.debit;
+        return [acc.id, balance] as const;
+      })
+    );
 
     // 1. Per-cash-account running balance over 6 months.
     //    Saldo akhir bulan = totalBalance - gerakan setelah akhir
     //    bulan itu (sudah diagregasi di SQL sebagai after0..after5).
-    const afterByAccount = new Map<string, number[]>(
-      cashAfterAgg.map(
-        (r): [string, number[]] => [
-          r.accountId,
-          [r.after0, r.after1, r.after2, r.after3, r.after4, r.after5].map((v) => Number(v)),
-        ]
-      )
-    );
+    const afterByAccount = new Map<string, number[]>();
+    for (const r of monthlyAgg) {
+      const cur = afterByAccount.get(r.accountId) ?? [0, 0, 0, 0, 0, 0];
+      const vals = [r.after0, r.after1, r.after2, r.after3, r.after4, r.after5];
+      for (let i = 0; i < 6; i++) cur[i] += Number(vals[i]);
+      afterByAccount.set(r.accountId, cur);
+    }
     const cashWidgets = cashAccounts.map((acc) => {
       const totalBalance = cashBalanceById.get(acc.id) ?? 0;
       const after = afterByAccount.get(acc.id) ?? [0, 0, 0, 0, 0, 0];
@@ -203,18 +224,18 @@ export async function GET() {
 
     // 2. Aging tagihan yang perlu dibayar (PurchaseInvoice + Expense belum lunas)
     const openPayables = [
-      ...openPurchases.map((p) => ({
+      ...openPurchases.map((p: { dueDate: Date; balanceDue: unknown; transDate: Date }) => ({
         dueDate: p.dueDate,
         transDate: p.transDate,
         balanceDue: Number(p.balanceDue),
       })),
       ...openExpenses
-        .map((e) => ({
+        .map((e: { dueDate: Date | null; transDate: Date; grandTotal: unknown; paidAmount: unknown }) => ({
           dueDate: e.dueDate ?? e.transDate,
           transDate: e.transDate,
           balanceDue: Math.max(0, Number(e.grandTotal) - Number(e.paidAmount)),
         }))
-        .filter((e) => e.balanceDue > 0),
+        .filter((e: { balanceDue: number }) => e.balanceDue > 0),
     ];
     const apAging = buildAgingBuckets(openPayables, now);
 

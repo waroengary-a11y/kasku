@@ -3,7 +3,7 @@ import { KonversiClient } from "@/components/KonversiClient";
 import { requirePageSession } from "@/lib/require-page-session";
 import { prisma } from "@/lib/prisma";
 import { getChannelSettings } from "@/lib/channel-settings-server";
-import { pickLatestPurchaseCosts } from "@/lib/stock-cost";
+import { getLatestPurchaseCostsByProduct } from "@/lib/stock-cost";
 
 export default async function KonversiPage() {
   const { session, company } = await requirePageSession("conversions");
@@ -20,11 +20,9 @@ export default async function KonversiPage() {
       where: { warehouse: { companyId: company.id } },
       select: { productId: true, avgCost: true, qtyOnHand: true },
     }),
-    prisma.stockMovement.findMany({
-      where: { sourceType: "PURCHASE", product: { companyId: company.id } },
-      orderBy: [{ movementDate: "desc" }, { id: "desc" }],
-      select: { productId: true, unitCost: true },
-    }),
+    // Harga pembelian terakhir per produk via window SQL (dulu
+    // seluruh StockMovement PURCHASE ditarik ke JS).
+    getLatestPurchaseCostsByProduct(company.id),
   ]);
 
   const stockAvgCosts: Record<string, number> = {};
@@ -36,7 +34,7 @@ export default async function KonversiPage() {
   }
 
   const latestPurchaseCosts: Record<string, number> = Object.fromEntries(
-    pickLatestPurchaseCosts(latestPurchases),
+    latestPurchases,
   );
 
   return (

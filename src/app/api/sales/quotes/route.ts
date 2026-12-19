@@ -2,12 +2,14 @@ import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getNextDocNumber } from "@/lib/accounting";
+import { ensureD1Indexes } from "@/lib/d1-indexes";
 
 export async function GET() {
   try {
     const session = await getSession();
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
+    await ensureD1Indexes();
     const quotes = await prisma.salesQuote.findMany({
       where: { companyId: session.companyId },
       include: {

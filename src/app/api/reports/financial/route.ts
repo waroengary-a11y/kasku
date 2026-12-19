@@ -27,14 +27,82 @@ export async function GET(req: Request) {
     const prevStart = new Date(yearParam - 1, 0, 1);
     const prevEnd = new Date(yearParam - 1, 11, 31, 23, 59, 59, 999);
 
-    const [curTB, prevTB] = await Promise.all([
-      getTrialBalance(companyId, curStart, curEnd),
-      compare ? getTrialBalance(companyId, prevStart, prevEnd) : Promise.resolve(null),
+    // Satu pemindaian JournalLine untuk periode berjalan + pembanding
+    // (dulu getTrialBalance 2x: akun dibaca 2x, jurnal dipindai 2x).
+    // CASE per rentang independen, jadi rentang custom yang tumpang
+    // tindih dengan tahun pembanding tetap exact seperti semula.
+    const curStartIso = curStart.toISOString();
+    const curEndIso = curEnd.toISOString();
+    const prevStartIso = prevStart.toISOString();
+    const prevEndIso = prevEnd.toISOString();
+    const rangeWhere = compare
+      ? `AND ((je."transDate" >= ? AND je."transDate" <= ?) OR (je."transDate" >= ? AND je."transDate" <= ?))`
+      : `AND je."transDate" >= ? AND je."transDate" <= ?`;
+    const rangeParams = compare
+      ? [curStartIso, curEndIso, prevStartIso, prevEndIso]
+      : [curStartIso, curEndIso];
+    const [plAccounts, plGrouped] = await Promise.all([
+      prisma.account.findMany({
+        where: { companyId },
+        select: { id: true, code: true, name: true, category: true, normalBalance: true },
+        orderBy: { code: "asc" },
+      }) as Promise<
+        Array<{ id: string; code: string; name: string; category: string; normalBalance: string }>
+      >,
+      prisma.$queryRawUnsafe(
+        `SELECT
+          jl."accountId" AS "accountId",
+          COALESCE(SUM(CASE WHEN je."transDate" >= ? AND je."transDate" <= ? THEN CAST(jl."debit" AS REAL) ELSE 0 END), 0) AS "curDebit",
+          COALESCE(SUM(CASE WHEN je."transDate" >= ? AND je."transDate" <= ? THEN CAST(jl."credit" AS REAL) ELSE 0 END), 0) AS "curCredit",
+          COALESCE(SUM(CASE WHEN je."transDate" >= ? AND je."transDate" <= ? THEN CAST(jl."debit" AS REAL) ELSE 0 END), 0) AS "prevDebit",
+          COALESCE(SUM(CASE WHEN je."transDate" >= ? AND je."transDate" <= ? THEN CAST(jl."credit" AS REAL) ELSE 0 END), 0) AS "prevCredit"
+        FROM "JournalLine" jl
+        JOIN "JournalEntry" je ON je."id" = jl."journalEntryId"
+        WHERE je."companyId" = ?
+          AND je."status" = 'POSTED'
+          ${rangeWhere}
+        GROUP BY jl."accountId"`,
+        curStartIso, curEndIso, curStartIso, curEndIso,
+        prevStartIso, prevEndIso, prevStartIso, prevEndIso,
+        companyId,
+        ...rangeParams,
+      ) as Promise<
+        Array<{
+          accountId: string;
+          curDebit: number;
+          curCredit: number;
+          prevDebit: number;
+          prevCredit: number;
+        }>
+      >,
     ]);
-
+    const plTotals = new Map(plGrouped.map((g: { accountId: string; curDebit: number; curCredit: number; prevDebit: number; prevCredit: number }) => [g.accountId, g] as const));
+    const endingOf = (
+      acc: { id: string; normalBalance: string },
+      debit: number,
+      credit: number
+    ) => (acc.normalBalance === "DEBIT" ? debit - credit : credit - debit);
+    const curTB = {
+      rows: plAccounts.map((acc) => {
+        const g = plTotals.get(acc.id);
+        return {
+          id: acc.id,
+          code: acc.code,
+          name: acc.name,
+          category: acc.category,
+          endingBalance: endingOf(acc, Number(g?.curDebit ?? 0), Number(g?.curCredit ?? 0)),
+        };
+      }),
+    };
     const prevMap = new Map<string, number>();
-    if (prevTB) {
-      for (const r of prevTB.rows) prevMap.set(r.id, r.endingBalance);
+    if (compare) {
+      for (const acc of plAccounts) {
+        const g = plTotals.get(acc.id);
+        prevMap.set(
+          acc.id,
+          endingOf(acc, Number(g?.prevDebit ?? 0), Number(g?.prevCredit ?? 0))
+        );
+      }
     }
 
     const mergeRows = (cat: string, filterFn?: (r: (typeof curTB.rows)[number]) => boolean) =>

@@ -11,6 +11,9 @@ export default async function JournalsPage() {
     prisma.journalEntry.findMany({
       where: { companyId: company.id },
       orderBy: [{ transDate: "desc" }, { createdAt: "desc" }],
+      // take sama seperti GET /api/journals: dulu tanpa batas, seluruh
+      // jurnal + lines dibaca tiap buka halaman.
+      take: 100,
       include: {
         lines: {
           include: {

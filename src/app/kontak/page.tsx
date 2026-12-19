@@ -9,6 +9,7 @@ export default async function ContactsPage() {
   const contacts = await prisma.contact.findMany({
     where: { companyId: company.id },
     orderBy: { name: "asc" },
+    take: 200,
   });
 
   return (

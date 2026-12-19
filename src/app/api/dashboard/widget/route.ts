@@ -91,7 +91,13 @@ export async function GET(req: Request) {
   // Select akun sempit: hanya id, category, isCashBank.
   const monthKeyOf = (m: { year: number; month: number }) =>
     `${m.year}-${String(m.month + 1).padStart(2, "0")}`;
-  const monthlyRows = await prisma.$queryRaw<
+  // Query jurnal + akun hanya untuk widget yang membutuhkannya
+  // (cashflow/pl); widget=sales dan widget tak dikenal tidak membayar
+  // pemindaian JournalLine + account.findMany ini.
+  const needsJournal = widget === "cashflow" || widget === "pl";
+  const monthlyRows = !needsJournal
+    ? []
+    : await prisma.$queryRaw<
     Array<{ accountId: string; monthKey: string; debit: number; credit: number }>
   >`
     SELECT
@@ -107,10 +113,12 @@ export async function GET(req: Request) {
       AND je."transDate" <= ${endIso}
     GROUP BY jl."accountId", strftime('%Y-%m', je."transDate")
   `;
-  const widgetAccounts = await prisma.account.findMany({
-    where: { companyId: session.companyId },
-    select: { id: true, category: true, isCashBank: true },
-  });
+  const widgetAccounts = !needsJournal
+    ? []
+    : await prisma.account.findMany({
+        where: { companyId: session.companyId },
+        select: { id: true, category: true, isCashBank: true },
+      });
   const accountById = new Map(widgetAccounts.map((a) => [a.id, a] as const));
 
   if (widget === "cashflow") {

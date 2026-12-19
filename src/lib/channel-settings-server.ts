@@ -5,19 +5,34 @@ export * from "./channel-settings";
 
 const KEY_PREFIX = "ch_v2:";
 
+// Cache blob mentah per isolate (TTL 60 detik): getChannelSettings
+// dipanggil dari 24 tempat dan tiap panggilan membaca 1 baris Company
+// (blob JSON besar) dari D1. Yang di-cache string mentahnya, parsing
+// tetap per panggilan supaya objek hasil tidak berbagi referensi antar
+// pemanggil. saveChannelSettings memperbarui cache isolate ini;
+// isolate lain menyusul maks 60 detik.
+const CACHE_TTL_MS = 60_000;
+const rawCache = new Map<string, { raw: string; expiresAt: number }>();
+
 export async function getChannelSettings(companyId: string): Promise<ChannelSettingsPayload> {
   let raw = "";
+  const cached = rawCache.get(companyId);
+  if (cached && cached.expiresAt > Date.now()) {
+    raw = cached.raw;
+  } else {
   try {
     const company = await prisma.company.findUnique({
       where: { id: companyId },
       select: { planTier: true },
     });
     raw = company?.planTier ?? "";
+    rawCache.set(companyId, { raw, expiresAt: Date.now() + CACHE_TTL_MS });
   } catch {
     // Kolom planTier belum ada di database (atau query gagal): pakai
     // pengaturan default supaya halaman Kasir + GET /api/channel-settings
     // tidak 500. Perbaikan permanen: migrasi D1 202612020004.
     return DEFAULT_CHANNEL_SETTINGS;
+  }
   }
 
   if (!raw.startsWith(KEY_PREFIX)) return DEFAULT_CHANNEL_SETTINGS;
@@ -45,8 +60,12 @@ export async function getChannelSettings(companyId: string): Promise<ChannelSett
 }
 
 export async function saveChannelSettings(companyId: string, settings: ChannelSettingsPayload) {
+  const raw = KEY_PREFIX + JSON.stringify(settings);
   await prisma.company.update({
     where: { id: companyId },
-    data: { planTier: KEY_PREFIX + JSON.stringify(settings) },
+    data: { planTier: raw },
   });
+  // Invalidasi + isi ulang cache isolate ini dengan nilai yang baru
+  // saja ditulis, supaya pembacaan berikutnya tidak menunggu TTL.
+  rawCache.set(companyId, { raw, expiresAt: Date.now() + CACHE_TTL_MS });
 }

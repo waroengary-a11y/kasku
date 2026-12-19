@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { ensureD1Indexes } from "./d1-indexes";
 
 export interface StockCostMovement {
   id: string;
@@ -78,16 +79,70 @@ export async function getLatestPurchaseCosts(
   productIds: ReadonlyArray<string>,
 ): Promise<Map<string, number>> {
   if (!warehouseId || productIds.length === 0) return new Map();
-  const movements = await prisma.stockMovement.findMany({
-    where: {
-      warehouseId,
-      productId: { in: [...productIds] },
-      sourceType: "PURCHASE",
-    },
-    orderBy: [{ movementDate: "desc" }, { id: "desc" }],
-    select: { productId: true, unitCost: true },
-  });
-  return pickLatestPurchaseCosts(movements);
+  await ensureD1Indexes();
+  // Window function: hanya baris PURCHASE berharga (unitCost > 0)
+  // terbaru per produk yang keluar dari D1. Dulu seluruh riwayat
+  // PURCHASE produk-produk itu ditarik lalu dipilih di JS
+  // (pickLatestPurchaseCosts) — hasil sama persis: urutan
+  // movementDate desc, id desc, unitCost > 0 pertama per produk.
+  const placeholders = productIds.map(() => "?").join(", ");
+  const rows = (await prisma.$queryRawUnsafe(
+    `SELECT "productId", CAST("unitCost" AS REAL) AS "unitCost"
+     FROM (
+       SELECT
+         "productId",
+         "unitCost",
+         ROW_NUMBER() OVER (
+           PARTITION BY "productId"
+           ORDER BY "movementDate" DESC, "id" DESC
+         ) AS rn
+       FROM "StockMovement"
+       WHERE "warehouseId" = ?
+         AND "sourceType" = 'PURCHASE'
+         AND CAST("unitCost" AS REAL) > 0
+         AND "productId" IN (${placeholders})
+     )
+     WHERE rn = 1`,
+    warehouseId,
+    ...productIds,
+  )) as Array<{ productId: string; unitCost: number }>;
+  return new Map(rows.map((r: { productId: string; unitCost: number }) => [r.productId, Number(r.unitCost) || 0]));
+}
+
+/**
+ * Harga pembelian terakhir (unitCost > 0) per gudang+produk untuk
+ * semua gudang satu company — versi hemat D1 dari findMany seluruh
+ * StockMovement PURCHASE lalu ambil yang pertama per kunci di JS
+ * (inventori page + GET /api/inventory). Kunci: stockCostKey.
+ */
+export async function getLatestPurchaseCostsByStock(
+  companyId: string,
+): Promise<Map<string, number>> {
+  await ensureD1Indexes();
+  const rows = await prisma.$queryRaw<
+    Array<{ warehouseId: string; productId: string; unitCost: number }>
+  >`
+    SELECT "warehouseId", "productId", CAST("unitCost" AS REAL) AS "unitCost"
+    FROM (
+      SELECT
+        sm."warehouseId" AS "warehouseId",
+        sm."productId" AS "productId",
+        sm."unitCost" AS "unitCost",
+        ROW_NUMBER() OVER (
+          PARTITION BY sm."warehouseId", sm."productId"
+          ORDER BY sm."movementDate" DESC, sm."id" DESC
+        ) AS rn
+      FROM "StockMovement" sm
+      JOIN "Warehouse" w ON w."id" = sm."warehouseId"
+      WHERE sm."sourceType" = 'PURCHASE'
+        AND CAST(sm."unitCost" AS REAL) > 0
+        AND w."companyId" = ${companyId}
+    )
+    WHERE rn = 1
+  `;
+  return new Map(
+    rows.map((r: { warehouseId: string; productId: string; unitCost: number }) => [stockCostKey(r.warehouseId, r.productId), Number(r.unitCost) || 0]),
+  );
 }
 
 /**
@@ -162,4 +217,35 @@ export async function rebuildWarehouseStockAvgCosts(
     });
   }
   return result;
+}
+
+/**
+ * Harga pembelian terakhir (unitCost > 0) per produk untuk satu
+ * company (semua gudang) — versi hemat D1 dari findMany seluruh
+ * StockMovement PURCHASE + pickLatestPurchaseCosts (halaman
+ * Konversi/Resep). Hasil sama persis.
+ */
+export async function getLatestPurchaseCostsByProduct(
+  companyId: string,
+): Promise<Map<string, number>> {
+  await ensureD1Indexes();
+  const rows = await prisma.$queryRaw<Array<{ productId: string; unitCost: number }>>`
+    SELECT "productId", CAST("unitCost" AS REAL) AS "unitCost"
+    FROM (
+      SELECT
+        sm."productId" AS "productId",
+        sm."unitCost" AS "unitCost",
+        ROW_NUMBER() OVER (
+          PARTITION BY sm."productId"
+          ORDER BY sm."movementDate" DESC, sm."id" DESC
+        ) AS rn
+      FROM "StockMovement" sm
+      JOIN "Product" pr ON pr."id" = sm."productId"
+      WHERE sm."sourceType" = 'PURCHASE'
+        AND CAST(sm."unitCost" AS REAL) > 0
+        AND pr."companyId" = ${companyId}
+    )
+    WHERE rn = 1
+  `;
+  return new Map(rows.map((r: { productId: string; unitCost: number }) => [r.productId, Number(r.unitCost) || 0]));
 }

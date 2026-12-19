@@ -6,7 +6,6 @@ import { AppShell } from "@/components/AppShell";
 import { CashierShell } from "@/components/CashierShell";
 import { DashboardClient, type DashboardPayload } from "@/components/DashboardClient";
 import { CashierDashboardClient, type CashierDashboardPayload } from "@/components/CashierDashboardClient";
-import { getCashBankAccountsWithBalance } from "@/lib/accounting";
 import { getShiftCashSummary } from "@/lib/pos-shift";
 import { headers } from "next/headers";
 import { userAgent } from "next/server";
@@ -191,113 +190,193 @@ export default async function HomeDashboardPage() {
     Math.min(sixMonthStart.getTime(), yearStart.getTime(), prevMonthDate.getTime())
   );
 
-  const openSalesQuery = isMobileView
-    ? null
-    : prisma.salesInvoice.findMany({
+  // Agregat SQL per (akun, bulan) menggantikan journalLine.findMany
+  // mentah 6-12 bulan + salesInvoice mentah 6 bulan (desktop): hanya
+  // puluhan baris agregat yang keluar dari D1, angka sama persis.
+  // Kolom after0..after5 = gerakan setelah akhir tiap bulan (seri
+  // saldo kas), posNet = jumlah neto positif per baris (donut biaya
+  // lama hanya menjumlah baris debit-credit > 0).
+  const monthKeyOf = (m: { year: number; month: number }) =>
+    `${m.year}-${String(m.month + 1).padStart(2, "0")}`;
+  const monthKeys = months.map(monthKeyOf);
+  const currentMonthKey = monthKeys[monthKeys.length - 1];
+  const prevMonthKey = monthKeyOf({ year: prevMonthDate.getFullYear(), month: prevMonthDate.getMonth() });
+  const yearPrefix = `${now.getFullYear()}-`;
+  const endOfMonthStr = months.map((m) => {
+    const lastDay = new Date(Date.UTC(m.year, m.month + 1, 0)).getUTCDate();
+    return `${m.year}-${String(m.month + 1).padStart(2, "0")}-${String(lastDay).padStart(2, "0")} 23:59:59`;
+  });
+  const journalStartIso = journalStart.toISOString();
+  const sixMonthStartIso = sixMonthStart.toISOString();
+
+  // Akun dibaca SEKALI (dulu getCashBankAccountsWithBalance membaca
+  // ulang akun kas/bank): saldo kas dihitung dari daftar ini.
+  const accounts: Array<{
+      id: string;
+      code: string;
+      name: string;
+      category: string;
+      isCashBank: boolean;
+      normalBalance: string;
+      subCategory: string | null;
+    }> = await prisma.account.findMany({
+    where: { companyId: company.id },
+    select: {
+      id: true,
+      code: true,
+      name: true,
+      category: true,
+      isCashBank: true,
+      normalBalance: true,
+      subCategory: true,
+    },
+    orderBy: { code: "asc" },
+  });
+  const cashAccountIds = accounts.filter((a) => a.isCashBank).map((a) => a.id);
+
+  const [cashGrouped, monthlyAgg, queriedOpenSales, openPurchases, openExpenses, salesAgg] =
+    await Promise.all([
+      cashAccountIds.length === 0
+        ? Promise.resolve([] as Array<{ accountId: string; _sum: { debit: unknown; credit: unknown } }>)
+        : prisma.journalLine.groupBy({
+            by: ["accountId"],
+            where: {
+              accountId: { in: cashAccountIds },
+              journalEntry: { companyId: company.id, status: "POSTED" },
+            },
+            _sum: { debit: true, credit: true },
+          }),
+      prisma.$queryRaw<
+        Array<{
+          accountId: string;
+          monthKey: string;
+          debit: number;
+          credit: number;
+          posNet: number;
+          after0: number;
+          after1: number;
+          after2: number;
+          after3: number;
+          after4: number;
+          after5: number;
+        }>
+      >`
+        SELECT
+          jl."accountId" AS "accountId",
+          strftime('%Y-%m', je."transDate") AS "monthKey",
+          COALESCE(SUM(CAST(jl."debit" AS REAL)), 0) AS "debit",
+          COALESCE(SUM(CAST(jl."credit" AS REAL)), 0) AS "credit",
+          COALESCE(SUM(CASE WHEN CAST(jl."debit" AS REAL) - CAST(jl."credit" AS REAL) > 0 THEN CAST(jl."debit" AS REAL) - CAST(jl."credit" AS REAL) ELSE 0 END), 0) AS "posNet",
+          COALESCE(SUM(CASE WHEN julianday(je."transDate") > julianday(${endOfMonthStr[0]}) THEN CAST(jl."debit" AS REAL) - CAST(jl."credit" AS REAL) ELSE 0 END), 0) AS "after0",
+          COALESCE(SUM(CASE WHEN julianday(je."transDate") > julianday(${endOfMonthStr[1]}) THEN CAST(jl."debit" AS REAL) - CAST(jl."credit" AS REAL) ELSE 0 END), 0) AS "after1",
+          COALESCE(SUM(CASE WHEN julianday(je."transDate") > julianday(${endOfMonthStr[2]}) THEN CAST(jl."debit" AS REAL) - CAST(jl."credit" AS REAL) ELSE 0 END), 0) AS "after2",
+          COALESCE(SUM(CASE WHEN julianday(je."transDate") > julianday(${endOfMonthStr[3]}) THEN CAST(jl."debit" AS REAL) - CAST(jl."credit" AS REAL) ELSE 0 END), 0) AS "after3",
+          COALESCE(SUM(CASE WHEN julianday(je."transDate") > julianday(${endOfMonthStr[4]}) THEN CAST(jl."debit" AS REAL) - CAST(jl."credit" AS REAL) ELSE 0 END), 0) AS "after4",
+          COALESCE(SUM(CASE WHEN julianday(je."transDate") > julianday(${endOfMonthStr[5]}) THEN CAST(jl."debit" AS REAL) - CAST(jl."credit" AS REAL) ELSE 0 END), 0) AS "after5"
+        FROM "JournalLine" jl
+        JOIN "JournalEntry" je ON je."id" = jl."journalEntryId"
+        WHERE je."companyId" = ${company.id}
+          AND je."status" = 'POSTED'
+          AND je."transDate" >= ${journalStartIso}
+        GROUP BY jl."accountId", strftime('%Y-%m', je."transDate")
+      `,
+      isMobileView
+        ? Promise.resolve(null)
+        : prisma.salesInvoice.findMany({
+            where: { companyId: company.id, status: { in: ["OPEN", "PARTIAL"] } },
+            select: { dueDate: true, balanceDue: true, transDate: true },
+          }),
+      prisma.purchaseInvoice.findMany({
         where: { companyId: company.id, status: { in: ["OPEN", "PARTIAL"] } },
         select: { dueDate: true, balanceDue: true, transDate: true },
-      });
-  const allSalesQuery = isMobileView
-    ? null
-    : prisma.salesInvoice.findMany({
-        where: { companyId: company.id, status: { not: "VOID" }, transDate: { gte: sixMonthStart } },
-        select: { transDate: true, grandTotal: true },
-      });
-
-  const [accounts, cashBalances, journalLines, queriedOpenSales, openPurchases, openExpenses, queriedAllSales] = await Promise.all([
-    prisma.account.findMany({
-      where: { companyId: company.id },
-      select: {
-        id: true,
-        code: true,
-        name: true,
-        category: true,
-        isCashBank: true,
-        normalBalance: true,
-        subCategory: true,
-      },
-      orderBy: { code: "asc" },
-    }),
-    getCashBankAccountsWithBalance(company.id),
-    prisma.journalLine.findMany({
-      where: {
-        journalEntry: {
-          companyId: company.id,
-          status: "POSTED",
-          transDate: { gte: journalStart },
-        },
-      },
-      select: {
-        accountId: true,
-        debit: true,
-        credit: true,
-        journalEntry: { select: { transDate: true } },
-        account: { select: { category: true, isCashBank: true, name: true } },
-      },
-    }),
-    openSalesQuery,
-    prisma.purchaseInvoice.findMany({
-      where: { companyId: company.id, status: { in: ["OPEN", "PARTIAL"] } },
-      select: { dueDate: true, balanceDue: true, transDate: true },
-    }),
-    prisma.expense.findMany({
-      where: { companyId: company.id, status: { not: "PAID" } },
-      select: { dueDate: true, transDate: true, grandTotal: true, paidAmount: true },
-    }),
-    allSalesQuery,
-  ]);
+      }),
+      prisma.expense.findMany({
+        where: { companyId: company.id, status: { not: "PAID" } },
+        select: { dueDate: true, transDate: true, grandTotal: true, paidAmount: true },
+      }),
+      isMobileView
+        ? Promise.resolve([] as Array<{ monthKey: string; count: number; total: number }>)
+        : prisma.$queryRaw<Array<{ monthKey: string; count: number; total: number }>>`
+            SELECT
+              strftime('%Y-%m', "transDate") AS "monthKey",
+              COUNT(*) AS "count",
+              COALESCE(SUM(CAST("grandTotal" AS REAL)), 0) AS "total"
+            FROM "SalesInvoice"
+            WHERE "companyId" = ${company.id}
+              AND "status" <> 'VOID'
+              AND "transDate" >= ${sixMonthStartIso}
+            GROUP BY strftime('%Y-%m', "transDate")
+          `,
+    ]);
 
   const openSales = queriedOpenSales ?? [];
-  const allSales = queriedAllSales ?? [];
   const cashAccounts = accounts.filter((a) => a.isCashBank);
-  const cashBalanceById = new Map(cashBalances.map((account) => [account.id, account.balance]));
+  const accountById = new Map(accounts.map((a) => [a.id, a] as const));
+  const cashTotals = new Map<string, { debit: number; credit: number }>(
+    cashGrouped.map((g) => [
+      g.accountId,
+      { debit: Number(g._sum.debit ?? 0), credit: Number(g._sum.credit ?? 0) },
+    ])
+  );
+  const cashBalanceById = new Map(
+    cashAccounts.map((acc) => {
+      const t = cashTotals.get(acc.id) ?? { debit: 0, credit: 0 };
+      const balance = acc.normalBalance === "DEBIT" ? t.debit - t.credit : t.credit - t.debit;
+      return [acc.id, balance] as const;
+    })
+  );
+  const salesByMonth = new Map<string, { monthKey: string; count: number; total: number }>(
+    salesAgg.map((r: { monthKey: string; count: number; total: number }) => [r.monthKey, r] as const)
+  );
 
   // 1. Per-cash-account running balance over 6 months
+  const afterByAccount = new Map<string, number[]>();
+  for (const r of monthlyAgg) {
+    const cur = afterByAccount.get(r.accountId) ?? [0, 0, 0, 0, 0, 0];
+    const vals = [r.after0, r.after1, r.after2, r.after3, r.after4, r.after5];
+    for (let i = 0; i < 6; i++) cur[i] += Number(vals[i]);
+    afterByAccount.set(r.accountId, cur);
+  }
   const cashWidgets: DashboardPayload["cashWidgets"] = cashAccounts.map((acc) => {
-    const accLines = journalLines.filter((l) => l.accountId === acc.id);
     const totalBalance = cashBalanceById.get(acc.id) ?? 0;
-    const series = months.map((m) => {
-      const endOfMonth = new Date(m.year, m.month + 1, 0, 23, 59, 59);
-      const movementAfterMonth = accLines
-        .filter((l) => new Date(l.journalEntry.transDate) > endOfMonth)
-        .reduce((s, l) => s + Number(l.debit) - Number(l.credit), 0);
-      const val = totalBalance - movementAfterMonth;
-      return { label: m.label, value: val };
-    });
+    const after = afterByAccount.get(acc.id) ?? [0, 0, 0, 0, 0, 0];
+    const series = months.map((m, i) => ({
+      label: m.label,
+      value: totalBalance - after[i],
+    }));
     return { id: acc.id, code: acc.code, name: acc.name, balance: totalBalance, series };
   });
 
   // 2. Aging (include unpaid PurchaseInvoices + unpaid Expenses)
   const openPayables = [
-    ...openPurchases.map((p) => ({
+    ...openPurchases.map((p: { dueDate: Date; balanceDue: unknown; transDate: Date }) => ({
       dueDate: p.dueDate,
       transDate: p.transDate,
       balanceDue: Number(p.balanceDue),
     })),
     ...openExpenses
-      .map((e) => ({
+      .map((e: { dueDate: Date | null; transDate: Date; grandTotal: unknown; paidAmount: unknown }) => ({
         dueDate: e.dueDate ?? e.transDate,
         transDate: e.transDate,
         balanceDue: Math.max(0, Number(e.grandTotal) - Number(e.paidAmount)),
       }))
-      .filter((e) => e.balanceDue > 0),
+      .filter((e: { balanceDue: number }) => e.balanceDue > 0),
   ];
 
   const apAging = buildAgingBuckets(openPayables, now);
   const arAging = buildAgingBuckets(
-    openSales.map((s) => ({ dueDate: s.dueDate, balanceDue: Number(s.balanceDue) })),
+    openSales.map((s: { dueDate: Date; balanceDue: unknown }) => ({ dueDate: s.dueDate, balanceDue: Number(s.balanceDue) })),
     now
   );
 
-  // 3. Expense Breakdown (current month + fallback all time if current month empty)
+  // 3. Expense Breakdown (current month)
   const thisMonthExpenses = new Map<string, number>();
-  for (const l of journalLines) {
-    if (l.account.category !== "expense") continue;
-    const d = new Date(l.journalEntry.transDate);
-    if (d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth()) {
-      const val = Number(l.debit) - Number(l.credit);
-      if (val > 0) thisMonthExpenses.set(l.account.name, (thisMonthExpenses.get(l.account.name) || 0) + val);
-    }
+  for (const r of monthlyAgg) {
+    if (r.monthKey !== currentMonthKey) continue;
+    const acc = accountById.get(r.accountId);
+    if (!acc || acc.category !== "expense") continue;
+    const val = Number(r.posNet);
+    if (val > 0) thisMonthExpenses.set(acc.name, (thisMonthExpenses.get(acc.name) || 0) + val);
   }
   const slices = Array.from(thisMonthExpenses.entries())
     .map(([name, value]) => ({ name, value }))
@@ -313,35 +392,33 @@ export default async function HomeDashboardPage() {
   const salesSeries: DashboardPayload["salesMonthly"]["series"] = [];
   const arApSeries: DashboardPayload["arApMonthly"]["series"] = [];
 
-  for (const m of months) {
+  for (let i = 0; i < months.length; i++) {
+    const m = months[i];
+    const key = monthKeys[i];
     let cashIn = 0;
     let cashOut = 0;
     let rev = 0;
     let cogs = 0;
     let exp = 0;
 
-    for (const l of journalLines) {
-      const d = new Date(l.journalEntry.transDate);
-      if (d.getFullYear() !== m.year || d.getMonth() !== m.month) continue;
-      if (!isMobileView && l.account.isCashBank && l.account.category === "asset") {
-        cashIn += Number(l.debit);
-        cashOut += Number(l.credit);
+    for (const r of monthlyAgg) {
+      if (r.monthKey !== key) continue;
+      const acc = accountById.get(r.accountId);
+      if (!acc) continue;
+      if (!isMobileView && acc.isCashBank && acc.category === "asset") {
+        cashIn += Number(r.debit);
+        cashOut += Number(r.credit);
       }
-      if (l.account.category === "revenue") rev += Number(l.credit) - Number(l.debit);
-      if (l.account.category === "cogs") cogs += Number(l.debit) - Number(l.credit);
-      if (l.account.category === "expense") exp += Number(l.debit) - Number(l.credit);
+      if (acc.category === "revenue") rev += Number(r.credit) - Number(r.debit);
+      if (acc.category === "cogs") cogs += Number(r.debit) - Number(r.credit);
+      if (acc.category === "expense") exp += Number(r.debit) - Number(r.credit);
     }
 
     cashFlowMonthly.push({ label: m.label, inVal: cashIn, outVal: cashOut, net: cashIn - cashOut });
     plSeries.push({ label: m.label, gross: rev - cogs, net: rev - cogs - exp });
 
-    const monthSales = allSales
-      .filter((s) => {
-        const d = new Date(s.transDate);
-        return d.getFullYear() === m.year && d.getMonth() === m.month;
-      })
-      .reduce((sum, s) => sum + Number(s.grandTotal), 0);
-    salesSeries.push({ label: m.label, value: monthSales });
+    const monthSales = salesByMonth.get(key);
+    salesSeries.push({ label: m.label, value: monthSales ? Number(monthSales.total) : 0 });
 
     const monthAr = isMobileView
       ? 0
@@ -362,15 +439,16 @@ export default async function HomeDashboardPage() {
     arApSeries.push({ label: m.label, ar: monthAr, ap: monthAp, net: monthAr - monthAp });
   }
 
-  const netProfitYear = journalLines
-    .filter((l) => new Date(l.journalEntry.transDate).getFullYear() === now.getFullYear())
-    .reduce((s, l) => {
-      if (l.account.category === "revenue") return s + (Number(l.credit) - Number(l.debit));
-      if (l.account.category === "cogs" || l.account.category === "expense") {
-        return s - (Number(l.debit) - Number(l.credit));
-      }
-      return s;
-    }, 0);
+  let netProfitYear = 0;
+  for (const r of monthlyAgg) {
+    if (!r.monthKey.startsWith(yearPrefix)) continue;
+    const acc = accountById.get(r.accountId);
+    if (!acc) continue;
+    if (acc.category === "revenue") netProfitYear += Number(r.credit) - Number(r.debit);
+    else if (acc.category === "cogs" || acc.category === "expense") {
+      netProfitYear -= Number(r.debit) - Number(r.credit);
+    }
+  }
 
   // 5. Net Pergerakan Akun (Kas/Bank + Piutang + Utang)
   const netAccountMovements = isMobileView
@@ -378,28 +456,25 @@ export default async function HomeDashboardPage() {
     : accounts
         .filter((a) => a.isCashBank || a.subCategory === "piutang" || a.subCategory === "utang_usaha")
         .map((acc) => {
-          const calc = (fn: (d: Date) => boolean) =>
-            journalLines
-              .filter((l) => l.accountId === acc.id && fn(new Date(l.journalEntry.transDate)))
+          const calc = (fn: (monthKey: string) => boolean) =>
+            monthlyAgg
+              .filter((r) => r.accountId === acc.id && fn(r.monthKey))
               .reduce(
-                (s, l) =>
-                  s + (acc.normalBalance === "DEBIT" ? Number(l.debit) - Number(l.credit) : Number(l.credit) - Number(l.debit)),
+                (s, r) =>
+                  s + (acc.normalBalance === "DEBIT" ? Number(r.debit) - Number(r.credit) : Number(r.credit) - Number(r.debit)),
                 0
               );
           return {
             id: acc.id,
             code: acc.code,
             name: acc.name,
-            thisMonth: calc((d) => d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth()),
-            thisYear: calc((d) => d.getFullYear() === now.getFullYear()),
-            lastMonth: calc((d) => d.getFullYear() === prevMonthDate.getFullYear() && d.getMonth() === prevMonthDate.getMonth()),
+            thisMonth: calc((k) => k === currentMonthKey),
+            thisYear: calc((k) => k.startsWith(yearPrefix)),
+            lastMonth: calc((k) => k === prevMonthKey),
           };
         });
 
-  const thisMonthSalesList = allSales.filter((s) => {
-    const d = new Date(s.transDate);
-    return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
-  });
+  const thisMonthSales = salesByMonth.get(currentMonthKey);
 
   const payload: DashboardPayload = {
     cashWidgets,
@@ -410,8 +485,8 @@ export default async function HomeDashboardPage() {
     profitLossMonthly: { netProfitYear, series: plSeries },
     netAccountMovements,
     salesMonthly: {
-      thisMonthCount: thisMonthSalesList.length,
-      thisMonthTotal: thisMonthSalesList.reduce((s, x) => s + Number(x.grandTotal), 0),
+      thisMonthCount: thisMonthSales ? Number(thisMonthSales.count) : 0,
+      thisMonthTotal: thisMonthSales ? Number(thisMonthSales.total) : 0,
       series: salesSeries,
     },
     arApMonthly: {

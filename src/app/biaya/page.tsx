@@ -11,6 +11,7 @@ export default async function ExpensesPage() {
     where: { companyId: company.id },
     include: { contact: { select: { id: true, name: true } } },
     orderBy: [{ transDate: "desc" }, { createdAt: "desc" }],
+    take: 100,
   });
 
   return (

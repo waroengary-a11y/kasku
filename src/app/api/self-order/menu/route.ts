@@ -112,7 +112,10 @@ export async function GET() {
         }),
         qrisAvailable,
       },
-      { headers: { "Cache-Control": "no-store" } }
+      // Menu publik boleh di-cache browser/CDN 30 detik (hemat D1 tiap
+      // pengunjung); perubahan harga/menu tampil maks telat 30 detik,
+      // stale-while-revalidate memberi respons lama sambil refresh.
+      { headers: { "Cache-Control": "public, max-age=30, stale-while-revalidate=120" } }
     );
   } catch (err) {
     console.error("[GET /api/self-order/menu]", err);

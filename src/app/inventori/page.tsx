@@ -3,7 +3,7 @@ import { InventoryClient } from "@/components/InventoryClient";
 import { requirePageSession } from "@/lib/require-page-session";
 import { prisma } from "@/lib/prisma";
 import { getChannelSettings } from "@/lib/channel-settings-server";
-import { stockCostKey } from "@/lib/stock-cost";
+import { getLatestPurchaseCostsByStock, stockCostKey } from "@/lib/stock-cost";
 import { resolveStockUnitCost } from "@/lib/recipe-expansion";
 
 export default async function InventoryPage() {
@@ -41,20 +41,12 @@ export default async function InventoryPage() {
     // Harga pembelian terakhir per gudang+produk (per satuan stok) —
     // lapis kedua biaya TURUNAN tampilan (setelah avgCost, sebelum
     // buyPrice terkonversi) bila avgCost baris stok 0.
-    prisma.stockMovement.findMany({
-      where: { sourceType: "PURCHASE", warehouse: { companyId: company.id } },
-      orderBy: [{ movementDate: "desc" }, { id: "desc" }],
-      select: { warehouseId: true, productId: true, unitCost: true },
-    }),
+    // Window SQL: hanya baris terbaru berharga per gudang+produk
+    // yang keluar dari D1 (dulu seluruh PURCHASE tanpa take).
+    getLatestPurchaseCostsByStock(company.id),
   ]);
 
-  const latestPurchaseByStock = new Map<string, number>();
-  for (const m of latestPurchases) {
-    const key = stockCostKey(m.warehouseId, m.productId);
-    if (latestPurchaseByStock.has(key)) continue;
-    const cost = Number(m.unitCost) || 0;
-    if (cost > 0) latestPurchaseByStock.set(key, cost);
-  }
+  const latestPurchaseByStock = latestPurchases;
   // avgCost tampil: prioritas generik yang sama dengan jalur transaksi
   // untuk SEMUA produk — avgCost DB > pembelian terakhir di gudang tsb >
   // buyPrice master terkonversi; 0 hanya bila tidak ada sumber biaya

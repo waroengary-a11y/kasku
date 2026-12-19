@@ -3,7 +3,7 @@ import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { createBalancedJournal, getNextDocNumber } from "@/lib/accounting";
 import { getChannelSettings } from "@/lib/channel-settings-server";
-import { getLatestPurchaseCosts, stockCostKey } from "@/lib/stock-cost";
+import { getLatestPurchaseCosts, getLatestPurchaseCostsByStock, stockCostKey } from "@/lib/stock-cost";
 import { resolveStockUnitCost } from "@/lib/recipe-expansion";
 
 export async function GET() {
@@ -45,20 +45,12 @@ export async function GET() {
     }),
     // Harga pembelian terakhir per gudang+produk (per satuan stok) —
     // biaya TURUNAN tampilan bila avgCost baris stok 0; DB tidak diubah.
-    prisma.stockMovement.findMany({
-      where: { sourceType: "PURCHASE", warehouse: { companyId } },
-      orderBy: [{ movementDate: "desc" }, { id: "desc" }],
-      select: { warehouseId: true, productId: true, unitCost: true },
-    }),
+    // Window SQL: hanya baris terbaru berharga per gudang+produk
+    // yang keluar dari D1 (dulu seluruh PURCHASE tanpa take).
+    getLatestPurchaseCostsByStock(companyId),
   ]);
 
-  const latestPurchaseByStock = new Map<string, number>();
-  for (const m of latestPurchases) {
-    const key = stockCostKey(m.warehouseId, m.productId);
-    if (latestPurchaseByStock.has(key)) continue;
-    const cost = Number(m.unitCost) || 0;
-    if (cost > 0) latestPurchaseByStock.set(key, cost);
-  }
+  const latestPurchaseByStock = latestPurchases;
   const unitConversions = channelSettings.unitConversions ?? {};
   // Biaya tampil generik untuk SEMUA produk — prioritas yang sama dengan
   // jalur transaksi: avgCost stok > harga pembelian terakhir di gudang

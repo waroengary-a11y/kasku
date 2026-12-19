@@ -101,6 +101,14 @@ export async function createBalancedJournal(params: {
 export async function getTrialBalance(companyId: string, startDate?: Date, endDate?: Date) {
   const accounts = await prisma.account.findMany({
     where: { companyId },
+    select: {
+      id: true,
+      code: true,
+      name: true,
+      category: true,
+      normalBalance: true,
+      isCashBank: true,
+    },
     orderBy: { code: "asc" },
   });
 
