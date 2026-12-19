@@ -376,7 +376,10 @@ export function ensureSelfOrderTable(): Promise<void> {
         await prisma.$executeRawUnsafe(sql);
       }
     })().catch((err) => {
-      ensureTablePromise = null;
+      // Cooldown 60 dtk: DDL yang gagal tidak diulang tiap request
+      // (polling klien lama bisa jadi badai query). Promise gagal
+      // tetap ter-cache selama cooldown, lalu dicoba lagi.
+      setTimeout(() => { ensureTablePromise = null; }, 60_000);
       throw err;
     });
   }
@@ -538,7 +541,10 @@ export function ensureSelfOrderLocationTable(): Promise<void> {
         )`
       );
     })().catch((err: unknown) => {
-      ensureLocationPromise = null;
+      // Cooldown 60 dtk: DDL yang gagal tidak diulang tiap request
+      // (polling klien lama bisa jadi badai query). Promise gagal
+      // tetap ter-cache selama cooldown, lalu dicoba lagi.
+      setTimeout(() => { ensureLocationPromise = null; }, 60_000);
       throw err;
     });
   }
@@ -583,7 +589,9 @@ export async function saveSelfOrderLocationSettings(input: {
      ON CONFLICT("companyId") DO UPDATE SET
        "displayAddress" = excluded."displayAddress",
        "mapsUrl" = excluded."mapsUrl",
-       "updatedAt" = excluded."updatedAt"`,
+       "updatedAt" = excluded."updatedAt"
+     WHERE "self_order_settings"."displayAddress" IS NOT excluded."displayAddress"
+        OR "self_order_settings"."mapsUrl" IS NOT excluded."mapsUrl"`,
     input.companyId,
     displayAddress || null,
     mapsUrl || null,
@@ -956,6 +964,7 @@ export async function createSelfOrder(input: {
     id
   );
   if (!rows[0]) throw new SelfOrderError("Pesanan gagal tersimpan. Coba lagi.", 500);
+  invalidateSelfOrderReadCache(input.companyId);
   return parseSelfOrderRow(rows[0]);
 }
 
@@ -973,6 +982,20 @@ export async function getSelfOrderById(
   return rows[0] ? ensureSelfOrderTrackingToken(parseSelfOrderRow(rows[0])) : null;
 }
 
+
+// Cache mikro per isolate (5 detik) untuk daftar kasir + badge:
+// polling APK lama 15 detik dari beberapa HP/tab berbagi satu baca
+// D1 per jendela, bukan satu per klien. Diinvalidasi saat pesanan
+// dibuat / status berubah di isolate yang sama; isolate lain paling
+// telat 5 detik — jauh di bawah interval polling lama.
+const SELF_ORDER_READ_CACHE_MS = 5_000;
+const selfOrderListCache = new Map<string, { at: number; value: SelfOrder[] }>();
+const selfOrderBadgeCache = new Map<string, { at: number; value: number }>();
+export function invalidateSelfOrderReadCache(companyId: string): void {
+  selfOrderListCache.delete(companyId);
+  selfOrderBadgeCache.delete(companyId);
+}
+
 /**
  * Daftar untuk kasir: pesanan aktif (MENUNGGU_KONFIRMASI termasuk
  * status lama, DITERIMA, SIAP; createdAt asc, yang paling lama di
@@ -981,6 +1004,10 @@ export async function getSelfOrderById(
  * status kontrak baru + rejectReason + wa per tahap.
  */
 export async function listSelfOrdersForCashier(companyId: string): Promise<SelfOrder[]> {
+  const cachedList = selfOrderListCache.get(companyId);
+  if (cachedList && Date.now() - cachedList.at < SELF_ORDER_READ_CACHE_MS) {
+    return cachedList.value;
+  }
   await ensureSelfOrderTable();
   const activeRaw = SELF_ORDER_ACTIVE_STATUSES.flatMap(rawStatusesFor);
   const activePlaceholders = activeRaw.map(() => "?").join(", ");
@@ -1008,7 +1035,9 @@ export async function listSelfOrdersForCashier(companyId: string): Promise<SelfO
   );
   const orders = [...active, ...finishedToday].map(parseSelfOrderRow);
   // Backfill token pesanan lama supaya link tracking selalu tersedia.
-  return Promise.all(orders.map((o) => ensureSelfOrderTrackingToken(o)));
+  const withTokens = await Promise.all(orders.map((o) => ensureSelfOrderTrackingToken(o)));
+  selfOrderListCache.set(companyId, { at: Date.now(), value: withTokens });
+  return withTokens;
 }
 
 /**
@@ -1064,6 +1093,7 @@ export async function updateSelfOrderStatus(input: {
   if (affected === 0) {
     throw new SelfOrderError("Pesanan sudah diubah kasir lain. Muat ulang daftar.", 409);
   }
+  invalidateSelfOrderReadCache(input.companyId);
   const updated = await getSelfOrderById(input.companyId, input.id);
   if (!updated) throw new SelfOrderError("Pesanan tidak ditemukan.", 404);
   return updated;
@@ -1076,6 +1106,10 @@ export async function updateSelfOrderStatus(input: {
  * baris pesanan/itemsJson seperti listSelfOrdersForCashier.
  */
 export async function countSelfOrderBadge(companyId: string): Promise<number> {
+  const cachedBadge = selfOrderBadgeCache.get(companyId);
+  if (cachedBadge && Date.now() - cachedBadge.at < SELF_ORDER_READ_CACHE_MS) {
+    return cachedBadge.value;
+  }
   await ensureSelfOrderTable();
   const raw = [
     ...rawStatusesFor(SELF_ORDER_STATUS.MENUNGGU_KONFIRMASI),
@@ -1088,5 +1122,7 @@ export async function countSelfOrderBadge(companyId: string): Promise<number> {
     companyId,
     ...raw
   );
-  return Number(rows[0]?.count ?? 0) || 0;
+  const count = Number(rows[0]?.count ?? 0) || 0;
+  selfOrderBadgeCache.set(companyId, { at: Date.now(), value: count });
+  return count;
 }

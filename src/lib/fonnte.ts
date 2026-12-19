@@ -267,7 +267,10 @@ export function ensureFonnteTable(): Promise<void> {
         }
       }
     })().catch((err: unknown) => {
-      ensurePromise = null;
+      // Cooldown 60 dtk: DDL yang gagal tidak diulang tiap request
+      // (polling klien lama bisa jadi badai query). Promise gagal
+      // tetap ter-cache selama cooldown, lalu dicoba lagi.
+      setTimeout(() => { ensurePromise = null; }, 60_000);
       throw err;
     });
   }

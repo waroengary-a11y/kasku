@@ -115,7 +115,10 @@ export function ensurePushTokenTable(): Promise<void> {
         )`
       );
     })().catch((err: unknown) => {
-      ensureTablePromise = null;
+      // Cooldown 60 dtk: DDL yang gagal tidak diulang tiap request
+      // (polling klien lama bisa jadi badai query). Promise gagal
+      // tetap ter-cache selama cooldown, lalu dicoba lagi.
+      setTimeout(() => { ensureTablePromise = null; }, 60_000);
       throw err;
     });
   }
