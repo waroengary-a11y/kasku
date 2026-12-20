@@ -161,7 +161,7 @@ export function EmployeeBottomNav({
               : matchesPath(pathname, href);
           const center = href === "/kasir";
           return (
-            <Link
+            <Link prefetch={false}
               key={href}
               href={href}
               aria-current={active ? "page" : undefined}
@@ -218,7 +218,7 @@ export function EmployeeBottomNav({
               {allowedItems.map(({ label, href, Icon }) => {
                 const active = activeItem?.href === href;
                 return (
-                  <Link
+                  <Link prefetch={false}
                     key={href}
                     href={href}
                     onClick={() => setMenuOpen(false)}
@@ -251,7 +251,7 @@ export function EmployeeBottomNav({
           const { shortLabel, href, Icon } = item;
           const active = activeItem?.href === href;
           return (
-            <Link
+            <Link prefetch={false}
               key={href}
               href={href}
               aria-current={active ? "page" : undefined}

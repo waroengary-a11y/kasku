@@ -474,7 +474,16 @@ export function SelfOrderProvider({
   useEffect(() => {
     void fetchOrders();
     const onVisible = () => {
-      if (document.visibilityState === "visible") void fetchOrders();
+      // Throttle 30 detik khusus jalur visibilitychange: tab yang
+      // bolak-balik fokus (pindah aplikasi kasir) tidak menarik
+      // daftar penuh tiap kali. Mount/panel dibuka/tombol refresh
+      // manual tetap memakai dedupe 2 detik seperti sebelumnya.
+      if (
+        document.visibilityState === "visible" &&
+        Date.now() - lastFetchAtRef.current >= 30000
+      ) {
+        void fetchOrders();
+      }
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
@@ -2000,9 +2009,9 @@ function publishSelfOrderBadgeCount(count: number) {
   }
 }
 
-function refreshSelfOrderBadge(): Promise<void> {
+function refreshSelfOrderBadge(minIntervalMs = 2000): Promise<void> {
   if (badgeInFlight) return badgeInFlight;
-  if (Date.now() - badgeLastFetchAt < 2000) return Promise.resolve();
+  if (Date.now() - badgeLastFetchAt < minIntervalMs) return Promise.resolve();
   badgeInFlight = (async () => {
     try {
       const res = await fetch("/api/self-order/badge", { cache: "no-store" });
@@ -2025,7 +2034,8 @@ function subscribeSelfOrderBadge(onChange: () => void): () => void {
   if (!badgeVisibilityBound) {
     badgeVisibilityBound = true;
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible") void refreshSelfOrderBadge();
+      // Throttle 30 detik di jalur visibilitychange (mount tetap 2 dtk).
+      if (document.visibilityState === "visible") void refreshSelfOrderBadge(30000);
     });
   }
   void refreshSelfOrderBadge();

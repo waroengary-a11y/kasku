@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { SignJWT, jwtVerify } from "jose";
 import { prisma } from "@/lib/prisma";
@@ -56,31 +57,49 @@ export interface AuthSession extends SessionPayload {
   isActive: boolean;
 }
 
-export async function getSession(): Promise<AuthSession | null> {
+// Hemat D1 (2026-12-21): getSession dipanggil dari 100+ tempat dan
+// setiap panggilan dulu = 2 query D1 (companyUser+role, lalu user
+// untuk sessionVersion) TANPA dedupe — satu render halaman/API yang
+// memanggilnya beberapa kali membayar berkali-kali. Sekarang:
+// 1. cache() React: dedupe per request (render/route yang sama
+//    berbagi satu hasil).
+// 2. Satu query JOIN CompanyUser+Role+User menggantikan dua query
+//    Prisma terpisah. Perilaku identik: membership tidak ada /
+//    isActive false -> null; sessionVersion token != DB (logout-all
+//    dari perangkat lain) -> null.
+export const getSession = cache(async (): Promise<AuthSession | null> => {
   const session = await readSessionCookie();
   if (!session) return null;
 
-  const membership = await prisma.companyUser.findUnique({
-    where: { companyId_userId: { companyId: session.companyId, userId: session.userId } },
-    select: { isActive: true, role: { select: { name: true, permissions: true } } },
-  });
-  if (!membership?.isActive) return null;
-
-  // Logout semua sesi: bila versi token tidak sama dengan versi di DB,
-  // pemilik akun sudah logout-all dari perangkat lain — sesi ini mati.
-  const user = await prisma.user.findUnique({
-    where: { id: session.userId },
-    select: { sessionVersion: true },
-  });
-  if (!user || (session.sv ?? 0) !== user.sessionVersion) return null;
+  const rows = await prisma.$queryRawUnsafe<
+    Array<{
+      isActive: number | boolean;
+      roleName: string;
+      permissions: string;
+      sessionVersion: number;
+    }>
+  >(
+    `SELECT cu."isActive" AS "isActive", r."name" AS "roleName",
+            r."permissions" AS "permissions", u."sessionVersion" AS "sessionVersion"
+     FROM "CompanyUser" cu
+     JOIN "Role" r ON r."id" = cu."roleId"
+     JOIN "User" u ON u."id" = cu."userId"
+     WHERE cu."companyId" = ? AND cu."userId" = ?
+     LIMIT 1`,
+    session.companyId,
+    session.userId
+  );
+  const membership = rows[0];
+  if (!membership || !membership.isActive) return null;
+  if ((session.sv ?? 0) !== Number(membership.sessionVersion)) return null;
 
   return {
     ...session,
-    roleName: membership.role.name,
-    permissions: membership.role.permissions,
-    isActive: membership.isActive,
+    roleName: membership.roleName,
+    permissions: membership.permissions,
+    isActive: Boolean(membership.isActive),
   };
-}
+});
 
 export async function setSessionCookie(payload: SessionPayload) {
   const token = await createSessionToken(payload);

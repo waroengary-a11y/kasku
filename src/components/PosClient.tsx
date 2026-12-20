@@ -1058,7 +1058,7 @@ export function PosClient({
       {/* Header mobile sama APK: biru flat, judul kiri, avatar kasir / hamburger owner */}
       <header className="lg:hidden bg-[#1d4ed8] text-white px-3 py-3 flex items-center gap-3 sticky top-0 z-30 print:hidden">
         {isOwner && (
-          <Link href="/home" className="p-1.5 -ml-1.5 text-white" aria-label="Kembali ke Beranda">
+          <Link prefetch={false} href="/home" className="p-1.5 -ml-1.5 text-white" aria-label="Kembali ke Beranda">
             <ArrowLeft size={24} />
           </Link>
         )}
@@ -1069,7 +1069,7 @@ export function PosClient({
           )}
         </div>
         {isOwner ? (
-          <Link href="/home" className="flex h-10 w-10 items-center justify-center text-white" aria-label="Menu">
+          <Link prefetch={false} href="/home" className="flex h-10 w-10 items-center justify-center text-white" aria-label="Menu">
             <Menu size={22} />
           </Link>
         ) : (
@@ -1095,7 +1095,7 @@ export function PosClient({
                     <span className="block truncate text-xs text-slate-500">{company.name}</span>
                   </span>
                 </div>
-                <Link
+                <Link prefetch={false}
                   href="/kehadiran"
                   onClick={() => setAccountMenuOpen(false)}
                   className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-slate-700 hover:bg-slate-50"
@@ -1103,7 +1103,7 @@ export function PosClient({
                   <UserCheck size={16} className="shrink-0" />
                   <span className="flex-1">Kehadiran</span>
                 </Link>
-                <Link
+                <Link prefetch={false}
                   href="/pengaturan"
                   onClick={() => setAccountMenuOpen(false)}
                   className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-slate-700 hover:bg-slate-50"
@@ -1132,7 +1132,7 @@ export function PosClient({
       {/* Desktop Top Bar Kasir */}
       <header className="hidden lg:flex print:hidden bg-white border-b border-slate-200 px-4 py-3 items-center justify-between sticky top-0 z-30">
         <div className="flex items-center gap-2.5 min-w-0">
-          <Link
+          <Link prefetch={false}
             href="/home"
             className="inline-flex p-2 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition shrink-0"
             title="Kembali ke Beranda KASKU"
@@ -1530,7 +1530,7 @@ export function PosClient({
                 </article>)}
               </div>}
             </div>
-            <footer className="border-t border-slate-200 p-3 sm:px-5"><Link href="/penjualan" className="flex min-h-11 items-center justify-center rounded-xl border border-slate-300 text-sm font-semibold text-slate-700 hover:bg-slate-50">Buka daftar tagihan penjualan</Link></footer>
+            <footer className="border-t border-slate-200 p-3 sm:px-5"><Link prefetch={false} href="/penjualan" className="flex min-h-11 items-center justify-center rounded-xl border border-slate-300 text-sm font-semibold text-slate-700 hover:bg-slate-50">Buka daftar tagihan penjualan</Link></footer>
           </section>
         </div>
       )}

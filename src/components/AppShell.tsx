@@ -423,7 +423,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
                     </button>
                   ))}
                   <div className="border-t border-slate-100 mt-1 pt-1 px-2">
-                    {canAccess("companies") && <Link
+                    {canAccess("companies") && <Link prefetch={false}
                       href="/perusahaan"
                       onClick={() => {
                         setCompanyDropdownOpen(false);
@@ -452,7 +452,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
             {/* Navigation Menu */}
             <nav className="space-y-1">
               {/* Beranda (Yellow when active on /) */}
-              <Link
+              <Link prefetch={false}
                 href="/home"
                 onClick={() => setMobileOpen(false)}
                 className={`${canAccess("dashboard") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl font-semibold text-sm transition ${
@@ -465,7 +465,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
                 <span>Beranda</span>
               </Link>
 
-              <Link
+              <Link prefetch={false}
                 href="/pesanan-masuk"
                 onClick={() => setMobileOpen(false)}
                 className={`${canAccess("pos") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl font-semibold text-sm transition ${pathname.startsWith("/pesanan-masuk") ? "text-yellow-300 font-bold" : "text-white/90 hover:text-white hover:bg-white/10"}`}
@@ -498,7 +498,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
                 {salesOpen && (
                   <div className="pl-10 pr-2 py-1 space-y-1">
                     {visibleSalesItems.map((item) => (
-                      <Link
+                      <Link prefetch={false}
                         key={item.label}
                         href="/penjualan"
                         onClick={() => setMobileOpen(false)}
@@ -534,7 +534,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
                 {purchaseOpen && (
                   <div className="pl-10 pr-2 py-1 space-y-1">
                     {visiblePurchaseItems.map((item) => (
-                      <Link
+                      <Link prefetch={false}
                         key={item.label}
                         href="/pembelian"
                         onClick={() => setMobileOpen(false)}
@@ -548,7 +548,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
               </div>
 
               {/* Biaya */}
-              <Link
+              <Link prefetch={false}
                 href="/kehadiran"
                 onClick={() => setMobileOpen(false)}
                 className={`${canAccess("attendance") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${pathname.startsWith("/kehadiran") ? "text-yellow-300 font-bold" : "text-white/90 hover:text-white hover:bg-white/10"}`}
@@ -556,7 +556,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
                 <UserCheck size={19} className={pathname.startsWith("/kehadiran") ? "text-yellow-300" : "text-white"} />
                 <span>Kehadiran</span>
               </Link>
-              <Link
+              <Link prefetch={false}
                 href="/penggajian"
                 onClick={() => setMobileOpen(false)}
                 className={`${canAccess("payroll") && !HIDDEN_NAV_HREFS.has("/penggajian") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${pathname.startsWith("/penggajian") ? "text-yellow-300 font-bold" : "text-white/90 hover:text-white hover:bg-white/10"}`}
@@ -564,7 +564,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
                 <Banknote size={19} className={pathname.startsWith("/penggajian") ? "text-yellow-300" : "text-white"} />
                 <span>Penggajian</span>
               </Link>
-              <Link
+              <Link prefetch={false}
                 href="/riwayat-shift"
                 onClick={() => setMobileOpen(false)}
                 className={`${canAccess("shifts") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${pathname.startsWith("/riwayat-shift") ? "text-yellow-300 font-bold" : "text-white/90 hover:text-white hover:bg-white/10"}`}
@@ -574,7 +574,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
               </Link>
 
               {/* Biaya */}
-              <Link
+              <Link prefetch={false}
                 href="/biaya"
                 onClick={() => setMobileOpen(false)}
                 className={`${canAccess("expenses") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
@@ -588,7 +588,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
               </Link>
 
               {/* Produk */}
-              <Link
+              <Link prefetch={false}
                 href="/produk"
                 onClick={() => setMobileOpen(false)}
                 className={`${canAccess("products") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
@@ -602,7 +602,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
               </Link>
 
               {/* Inventori */}
-              <Link
+              <Link prefetch={false}
                 href="/inventori"
                 onClick={() => setMobileOpen(false)}
                 className={`${canAccess("inventory") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
@@ -616,7 +616,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
               </Link>
 
               {/* Resep Menu */}
-              <Link
+              <Link prefetch={false}
                 href="/resep"
                 onClick={() => setMobileOpen(false)}
                 className={`${canAccess("recipes") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
@@ -630,7 +630,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
               </Link>
 
               {/* Pusat Harga */}
-              <Link
+              <Link prefetch={false}
                 href="/pusat-harga"
                 onClick={() => setMobileOpen(false)}
                 className={`${canAccess("products") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
@@ -644,7 +644,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
               </Link>
 
               {/* Konversi Satuan */}
-              <Link
+              <Link prefetch={false}
                 href="/konversi"
                 onClick={() => setMobileOpen(false)}
                 className={`${canAccess("conversions") && !HIDDEN_NAV_HREFS.has("/konversi") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
@@ -658,7 +658,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
               </Link>
 
               {/* Laporan */}
-              <Link
+              <Link prefetch={false}
                 href="/laporan"
                 onClick={() => setMobileOpen(false)}
                 className={`${canAccess("reports") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
@@ -672,7 +672,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
               </Link>
 
               {/* Kas & Bank */}
-              <Link
+              <Link prefetch={false}
                 href="/kas-bank"
                 onClick={() => setMobileOpen(false)}
                 className={`${canAccess("cashBank") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
@@ -686,7 +686,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
               </Link>
 
               {/* Akun */}
-              <Link
+              <Link prefetch={false}
                 href="/akun"
                 onClick={() => setMobileOpen(false)}
                 className={`${canAccess("accounts") && !HIDDEN_NAV_HREFS.has("/akun") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
@@ -700,7 +700,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
               </Link>
 
               {/* Aset Tetap */}
-              <Link
+              <Link prefetch={false}
                 href="/akun"
                 onClick={() => setMobileOpen(false)}
                 className={`${"hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
@@ -714,7 +714,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
               </Link>
 
               {/* Kontak */}
-              <Link
+              <Link prefetch={false}
                 href="/kontak"
                 onClick={() => setMobileOpen(false)}
                 className={`${canAccess("contacts") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
@@ -728,7 +728,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
               </Link>
 
               {/* Pengaturan Promo */}
-              <Link
+              <Link prefetch={false}
                 href="/pengaturan/promo"
                 onClick={() => setMobileOpen(false)}
                 className={`${canAccess("channelSettings") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
@@ -741,7 +741,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
                 <span>Pengaturan Promo</span>
               </Link>
 
-              <Link
+              <Link prefetch={false}
                 href="/pengaturan/pemetaan-pembayaran"
                 onClick={() => setMobileOpen(false)}
                 className={`${canAccess("paymentMapping") && !HIDDEN_NAV_HREFS.has("/pengaturan/pemetaan-pembayaran") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
@@ -756,7 +756,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
 
               {/* Pengaturan */}
               {isOwner && (
-                <Link
+                <Link prefetch={false}
                   href="/pengaturan/karyawan"
                   onClick={() => setMobileOpen(false)}
                   className={`flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
@@ -769,7 +769,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
                   <span>Karyawan</span>
                 </Link>
               )}
-              <Link
+              <Link prefetch={false}
                 href="/pengaturan"
                 onClick={() => setMobileOpen(false)}
                 className={`${canAccess("settings") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
@@ -848,7 +848,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
 
         <nav className="kledo-sidebar-nav">
           {(!q || "beranda".includes(q)) && (
-            <Link
+            <Link prefetch={false}
               href="/home"
               title={collapsed ? "Beranda" : undefined}
               className={`kledo-nav-item ${pathname === "/home" ? "kledo-nav-item-active" : ""}`}
@@ -888,7 +888,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
               {!collapsed && salesOpen && (
                 <div className="kledo-subnav">
                   {visibleSalesItems.map(({ label, Icon }) => (
-                    <Link
+                    <Link prefetch={false}
                       key={label}
                       href="/penjualan"
                       className={`kledo-subnav-item ${
@@ -934,7 +934,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
               {!collapsed && purchaseOpen && (
                 <div className="kledo-subnav">
                   {visiblePurchaseItems.map(({ label, Icon }) => (
-                    <Link
+                    <Link prefetch={false}
                       key={label}
                       href="/pembelian"
                       className={`kledo-subnav-item ${
@@ -951,7 +951,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
           )}
 
           {filteredNav.map(({ href, label, Icon }) => (
-            <Link
+            <Link prefetch={false}
               key={href}
               href={href}
               title={collapsed ? label : undefined}
@@ -962,7 +962,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
               {href === "/pesanan-masuk" && <SelfOrderNavBadge className="ml-auto" />}
             </Link>
           ))}
-          <Link
+          <Link prefetch={false}
             href="/kontak"
             title={collapsed ? "Kontak" : undefined}
             className={`${canAccess("contacts") ? "kledo-nav-item" : "hidden"} ${pathname.startsWith("/kontak") ? "kledo-nav-item-active" : ""}`}
@@ -970,7 +970,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
             <IconKontak />
             {!collapsed && <span>Kontak</span>}
           </Link>
-          <Link
+          <Link prefetch={false}
             href="/pengaturan"
             title={collapsed ? "Pengaturan" : undefined}
             className={`${canAccess("settings") ? "kledo-nav-item" : "hidden"} ${pathname.startsWith("/pengaturan") ? "kledo-nav-item-active" : ""}`}
@@ -978,7 +978,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
             <IconPengaturan />
             {!collapsed && <span>Pengaturan</span>}
           </Link>
-          <Link
+          <Link prefetch={false}
             href="/pengaturan/pemetaan-pembayaran"
             title={collapsed ? "Pemetaan Pembayaran" : undefined}
             className={`${canAccess("paymentMapping") && !HIDDEN_NAV_HREFS.has("/pengaturan/pemetaan-pembayaran") ? "kledo-nav-item" : "hidden"} ${pathname.startsWith("/pengaturan/pemetaan-pembayaran") ? "kledo-nav-item-active" : ""}`}
@@ -987,7 +987,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
             {!collapsed && <span>Pemetaan Pembayaran</span>}
           </Link>
           {isOwner && (
-            <Link
+            <Link prefetch={false}
               href="/pengaturan/karyawan"
               title={collapsed ? "Karyawan" : undefined}
               className={`kledo-nav-item ${pathname.startsWith("/pengaturan/karyawan") ? "kledo-nav-item-active" : ""}`}
@@ -1087,19 +1087,19 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
           </button>
 
           <div className="kledo-quick-actions">
-            {canAccess("sales") && <Link href="/penjualan" className="kledo-quick-action">
+            {canAccess("sales") && <Link prefetch={false} href="/penjualan" className="kledo-quick-action">
               <IconPenjualan />
               <span>Jual</span>
             </Link>}
-            {canAccess("purchases") && <Link href="/pembelian" className="kledo-quick-action">
+            {canAccess("purchases") && <Link prefetch={false} href="/pembelian" className="kledo-quick-action">
               <IconPembelian />
               <span>Beli</span>
             </Link>}
-            {canAccess("expenses") && <Link href="/biaya" className="kledo-quick-action">
+            {canAccess("expenses") && <Link prefetch={false} href="/biaya" className="kledo-quick-action">
               <IconBiaya />
               <span>Biaya</span>
             </Link>}
-            {canAccess("pos") && <Link href="/kasir" className="kledo-quick-action">
+            {canAccess("pos") && <Link prefetch={false} href="/kasir" className="kledo-quick-action">
               <IconKasBank />
               <span>Kasir</span>
             </Link>}
@@ -1133,7 +1133,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
                   </button>
                 ))}
                 <div className="border-t border-slate-100 mt-1 pt-1">
-                  {canAccess("companies") && <Link
+                  {canAccess("companies") && <Link prefetch={false}
                     href="/perusahaan"
                     onClick={() => setCompanyDropdownOpen(false)}
                     className="block w-full text-left px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
@@ -1215,17 +1215,17 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
           {pathname !== "/" && (
             <div className="kledo-breadcrumb hidden lg:flex print:hidden">
               <div className="flex min-w-0 items-center gap-2.5">
-                <Link href="/home">Beranda</Link>
+                <Link prefetch={false} href="/home">Beranda</Link>
                 <span>·</span>
                 {pathname.startsWith("/penjualan") ? (
                   <>
-                    <Link href="/penjualan">Penjualan</Link>
+                    <Link prefetch={false} href="/penjualan">Penjualan</Link>
                     <span>·</span>
                     <strong>{pathname === "/penjualan" ? "Tagihan" : "Detail"}</strong>
                   </>
                 ) : pathname.startsWith("/pembelian") ? (
                   <>
-                    <Link href="/pembelian">Pembelian</Link>
+                    <Link prefetch={false} href="/pembelian">Pembelian</Link>
                     <span>·</span>
                     <strong>{pathname === "/pembelian" ? "Tagihan Pembelian" : "Detail"}</strong>
                   </>
@@ -1234,7 +1234,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
                 )}
               </div>
               {desktopBackHref && (
-                <Link href={desktopBackHref} className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-amber-600">
+                <Link prefetch={false} href={desktopBackHref} className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-amber-600">
                   <ArrowLeft size={16} /> Kembali
                 </Link>
               )}

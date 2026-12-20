@@ -4,6 +4,7 @@ import { getChannelSettings } from "@/lib/channel-settings-server";
 import { getProductVariantGroups, isProductVisibleInChannel, resolveChannelPrice } from "@/lib/channel-settings";
 import {
   getPublicSelfOrderCompany,
+  productImageVersion,
   getResolvedSelfOrderLocation,
   isSelfOrderQrisAvailable,
 } from "@/lib/self-order";
@@ -91,6 +92,7 @@ export async function GET() {
             categoryId: product.categoryId,
             categoryName: product.category?.name ?? null,
             hasImage: Boolean(product.imageKey),
+            imageVersion: product.imageKey ? productImageVersion(product.imageKey) : null,
             price: Math.round(resolved.price),
             payPrice: Math.round(resolved.payPrice),
             upPrice: Math.round(resolved.upPrice),

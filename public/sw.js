@@ -1,4 +1,10 @@
-const CACHE_NAME = "kasku-pwa-v1";
+// v2 (2026-12-21): naikkan versi supaya cache lama (bundle/ikon
+// versi sebelumnya) dibuang saat activate; skipWaiting +
+// clients.claim di bawah membuat SW baru langsung mengambil alih
+// tanpa menunggu semua tab ditutup. Halaman HTML/RSC dan /api/
+// TIDAK pernah di-cache di sini (network langsung), jadi tidak ada
+// bundle/halaman lama yang bertahan dari cache SW.
+const CACHE_NAME = "kasku-pwa-v2";
 
 self.addEventListener("install", () => {
   self.skipWaiting();

@@ -839,6 +839,19 @@ export function priceSelfOrderItems(
   return { items, total };
 }
 
+// Versi foto produk untuk URL cache (?v=) + ETag: hash pendek dari
+// imageKey (key R2 sendiri tidak diekspos ke publik). Foto diganti
+// -> imageKey baru (uuid) -> versi berubah -> URL baru, jadi foto
+// boleh di-cache browser/CDN immutable jangka panjang tanpa risiko
+// foto lama bertahan.
+export function productImageVersion(imageKey: string): string {
+  let h = 5381;
+  for (let i = 0; i < imageKey.length; i++) {
+    h = ((h << 5) + h + imageKey.charCodeAt(i)) >>> 0;
+  }
+  return h.toString(36);
+}
+
 // ─── QRIS statis di R2 ──────────────────────────────────────
 export function selfOrderQrisKey(companyId: string): string {
   return `${companyId}/self-order/qris`;
@@ -983,12 +996,12 @@ export async function getSelfOrderById(
 }
 
 
-// Cache mikro per isolate (5 detik) untuk daftar kasir + badge:
-// polling APK lama 15 detik dari beberapa HP/tab berbagi satu baca
-// D1 per jendela, bukan satu per klien. Diinvalidasi saat pesanan
-// dibuat / status berubah di isolate yang sama; isolate lain paling
-// telat 5 detik — jauh di bawah interval polling lama.
-const SELF_ORDER_READ_CACHE_MS = 5_000;
+// Cache mikro per isolate (15 detik) untuk daftar kasir + badge:
+// beberapa HP/tab berbagi satu baca D1 per jendela, bukan satu per
+// klien. Diinvalidasi saat pesanan dibuat / status berubah di
+// isolate yang sama; isolate lain paling telat 15 detik (push FCM
+// tetap jalur utama pemberitahuan pesanan baru di APK).
+const SELF_ORDER_READ_CACHE_MS = 15_000;
 const selfOrderListCache = new Map<string, { at: number; value: SelfOrder[] }>();
 const selfOrderBadgeCache = new Map<string, { at: number; value: number }>();
 export function invalidateSelfOrderReadCache(companyId: string): void {

@@ -5,7 +5,7 @@ import { getProductImagesBucket, imageContentType } from "@/lib/product-images";
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
-export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const session = await getSession();
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -16,6 +16,19 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     });
     if (!product?.imageKey) return NextResponse.json({ error: "Foto tidak ditemukan." }, { status: 404 });
 
+    // URL foto kasir selalu membawa ?v=imageKey (PosClient), jadi
+    // isinya tidak pernah berubah untuk URL yang sama: immutable
+    // 1 tahun + ETag/304. Tanpa ini tiap muat ulang kasir sesudah
+    // 1 jam menarik ulang semua foto (1 query D1 + 1 baca R2/foto).
+    const etag = `"${product.imageKey}"`;
+    const cacheControl = "private, max-age=31536000, immutable";
+    if (request.headers.get("if-none-match") === etag) {
+      return new Response(null, {
+        status: 304,
+        headers: { ETag: etag, "Cache-Control": cacheControl },
+      });
+    }
+
     const bucket = await getProductImagesBucket();
     if (!bucket) return NextResponse.json({ error: "Penyimpanan foto belum tersambung." }, { status: 503 });
     const object = await bucket.get(product.imageKey);
@@ -24,7 +37,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     const headers = new Headers();
     object.writeHttpMetadata(headers);
     headers.set("Content-Type", object.httpMetadata?.contentType || "application/octet-stream");
-    headers.set("Cache-Control", "private, max-age=3600, stale-while-revalidate=86400");
+    headers.set("Cache-Control", cacheControl);
+    headers.set("ETag", etag);
     headers.set("X-Content-Type-Options", "nosniff");
     return new Response(object.body, { headers });
   } catch (err) {

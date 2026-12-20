@@ -45,6 +45,7 @@ interface MenuProduct {
   categoryId: string | null;
   categoryName: string | null;
   hasImage: boolean;
+  imageVersion?: string | null;
   price: number;
   payPrice: number;
   upPrice: number;
@@ -127,7 +128,7 @@ function ProductPhoto({ product, sizeClass }: { product: MenuProduct; sizeClass:
       {product.hasImage && !broken ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
-          src={`/api/self-order/image/${product.id}`}
+          src={`/api/self-order/image/${product.id}${product.imageVersion ? `?v=${product.imageVersion}` : ""}`}
           alt={product.name}
           loading="lazy"
           decoding="async"
@@ -196,7 +197,10 @@ export function SelfOrderClient() {
     setLoading(true);
     setLoadError("");
     try {
-      const res = await fetch("/api/self-order/menu", { cache: "no-store" });
+      // TANPA no-store: hormati Cache-Control server (max-age=30,
+      // stale-while-revalidate=120) supaya buka-tutup halaman menu
+      // tidak menarik query menu penuh dari D1 tiap kali.
+      const res = await fetch("/api/self-order/menu");
       const data = (await res.json().catch(() => null)) as MenuPayload | { error?: string } | null;
       if (!res.ok || !data || !("products" in data)) {
         throw new Error(

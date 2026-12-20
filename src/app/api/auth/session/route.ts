@@ -29,7 +29,26 @@ export async function GET() {
 
     // Role + permissions sudah dibaca sekali di getSession (P1-5).
     if (!session.isActive) return NextResponse.json({ user: null }, { status: 401 });
-    const company = await prisma.company.findUnique({ where: { id: session.companyId } });
+    // select eksplisit TANPA planTier (blob JSON pengaturan channel,
+    // bisa puluhan KB): dulu ikut terbaca D1 + terkirim ke klien di
+    // setiap GET session padahal tidak ada klien yang memakainya.
+    const company = await prisma.company.findUnique({
+      where: { id: session.companyId },
+      select: {
+        id: true,
+        name: true,
+        npwp: true,
+        phone: true,
+        email: true,
+        address: true,
+        currency: true,
+        fiscalStartMonth: true,
+        lockDate: true,
+        isDemo: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    });
     // Bentuk `user` di respons TIDAK berubah: hanya field payload sesi
     // (tanpa roleName/permissions/isActive yang kini dibawa getSession).
     const { userId, companyId, email, name, sv } = session;
