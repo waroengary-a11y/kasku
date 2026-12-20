@@ -96,8 +96,18 @@ export function EmployeeNavigationProvider({ children }: { children: React.React
     };
   }, []);
 
+  // Halaman publik (menu self order, tracking, login, daftar) tidak
+  // fetch sesi sama sekali: bottom nav karyawan bukan untuk pengunjung,
+  // dan fetch-nya membakar request Worker per pengunjung (audit kuota
+  // 2026-12-21). Di Pages halaman ini statis, API-nya tetap dihitung.
+  const isPublicPath =
+    pathname === "/" ||
+    pathname === "/login" ||
+    pathname === "/daftar" ||
+    pathname.startsWith("/tracking");
+
   useEffect(() => {
-    if (pathname === "/login" || pathname === "/daftar") {
+    if (isPublicPath) {
       navigationSessionRef.current = null;
       lastFetchedAtRef.current = 0;
       try {
@@ -129,7 +139,7 @@ export function EmployeeNavigationProvider({ children }: { children: React.React
       }
       void refreshNavigationSession();
     }
-  }, [pathname, refreshNavigationSession]);
+  }, [pathname, isPublicPath, refreshNavigationSession]);
   useEffect(() => {
     const refresh = () => { void refreshNavigationSession(true); };
     window.addEventListener("kasku:refresh-navigation-session", refresh);
@@ -150,8 +160,7 @@ export function EmployeeNavigationProvider({ children }: { children: React.React
     }
   };
 
-  const effectiveNavigationSession =
-    pathname === "/login" || pathname === "/daftar" ? null : navigationSession;
+  const effectiveNavigationSession = isPublicPath ? null : navigationSession;
 
   const showNavigation = Boolean(
     effectiveNavigationSession &&

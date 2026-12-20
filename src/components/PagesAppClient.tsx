@@ -1,0 +1,374 @@
+"use client";
+
+// Pembungkus client halaman app versi statis (Cloudflare Pages,
+// migrasi tahap 2). Menggantikan pembungkus SSR halaman Worker:
+// data awal diambil dari GET /api/app/bootstrap?screen=... (Worker,
+// same-origin lewat route <host>/api/*), lalu komponen layar yang
+// SAMA PERSIS dengan app Worker dirender (PosClient,
+// PesananMasukClient, CashierDashboardClient/DashboardClient) —
+// tampilan web mobile tetap 100% sama, nav kasir dari
+// EmployeeNavigationProvider di layout.
+
+import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { PosClient } from "@/components/PosClient";
+import { PesananMasukClient } from "@/components/PesananMasukClient";
+import { AppShell } from "@/components/AppShell";
+import { CashierShell } from "@/components/CashierShell";
+import {
+  CashierDashboardClient,
+  type CashierDashboardPayload,
+} from "@/components/CashierDashboardClient";
+import { DashboardClient, type DashboardPayload } from "@/components/DashboardClient";
+import type { ChannelId, ChannelSettingsPayload } from "@/lib/channel-settings";
+
+type Screen = "kasir" | "pesanan-masuk" | "home";
+
+// Rute yang sudah statis di Pages. redirectTo izin dari server yang
+// belum migrasi tidak diikuti (akan 404); tampilkan pesan jujur.
+const MIGRATED_PATHS = new Set(["/", "/login", "/daftar", "/home", "/kasir", "/pesanan-masuk"]);
+
+interface BootstrapBase {
+  user: { userId: string; name: string; email: string };
+  company: {
+    id: string;
+    name: string;
+    phone: string | null;
+    address: string | null;
+    isDemo: boolean;
+  };
+  isOwner: boolean;
+  permissions: string;
+}
+
+type LoadState<T> =
+  | { status: "loading" }
+  | { status: "error"; message: string }
+  | { status: "ready"; data: T };
+
+function useBootstrap<T extends BootstrapBase>(screen: Screen) {
+  const router = useRouter();
+  const [state, setState] = useState<LoadState<T>>({ status: "loading" });
+  const [reloadKey, setReloadKey] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const res = await fetch(`/api/app/bootstrap?screen=${screen}`, { cache: "no-store" });
+        const data = await res.json().catch(() => ({}));
+        if (!alive) return;
+        if (res.status === 401) {
+          router.replace("/login");
+          return;
+        }
+        if (res.status === 403) {
+          const target = typeof data.redirectTo === "string" ? data.redirectTo : "";
+          if (MIGRATED_PATHS.has(target) && target !== `/${screen}`) {
+            router.replace(target);
+            return;
+          }
+          setState({
+            status: "error",
+            message: data.error || "Akun ini tidak punya akses ke halaman ini.",
+          });
+          return;
+        }
+        if (!res.ok) {
+          setState({
+            status: "error",
+            message:
+              res.status === 429 || res.status === 503
+                ? "Server sedang penuh. Tunggu sebentar lalu coba lagi."
+                : data.error || "Gagal memuat data. Periksa sinyal lalu coba lagi.",
+          });
+          return;
+        }
+        setState({ status: "ready", data: data as T });
+      } catch {
+        if (alive) {
+          setState({
+            status: "error",
+            message: "Gagal memuat data. Periksa sinyal lalu coba lagi.",
+          });
+        }
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [screen, router, reloadKey]);
+
+  const retry = useCallback(() => {
+    setState({ status: "loading" });
+    setReloadKey((k) => k + 1);
+  }, []);
+
+  return { state, retry };
+}
+
+function LoadingScreen() {
+  return (
+    <div className="mx-auto w-full max-w-3xl animate-pulse space-y-3 px-4 pt-6" aria-label="Memuat">
+      <div className="h-8 w-48 rounded-xl bg-slate-200" />
+      <div className="h-28 rounded-2xl bg-slate-200" />
+      <div className="grid grid-cols-3 gap-3">
+        <div className="h-24 rounded-2xl bg-slate-200" />
+        <div className="h-24 rounded-2xl bg-slate-200" />
+        <div className="h-24 rounded-2xl bg-slate-200" />
+      </div>
+    </div>
+  );
+}
+
+function ErrorScreen({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <div className="mx-auto flex w-full max-w-md flex-col items-center gap-3 px-4 pt-16 text-center">
+      <p className="text-sm font-semibold text-slate-700">{message}</p>
+      <button
+        type="button"
+        onClick={onRetry}
+        className="rounded-xl bg-blue-700 px-5 py-2.5 text-sm font-bold text-white active:scale-95"
+      >
+        Coba Lagi
+      </button>
+    </div>
+  );
+}
+
+interface KasirBootstrap extends BootstrapBase {
+  products: Array<{
+    id: string;
+    imageKey: string | null;
+    sku: string;
+    name: string;
+    unit: string;
+    sellPrice: number;
+    buyPrice: number;
+    categoryId: string | null;
+    categoryName: string;
+  }>;
+  categories: Array<{ id: string; name: string }>;
+  cashAccounts: Array<{ id: string; name: string; balance: number }>;
+  channelSettings: ChannelSettingsPayload;
+  allowedSalesChannels: ChannelId[];
+}
+
+export function KasirPagesClient() {
+  const { state, retry } = useBootstrap<KasirBootstrap>("kasir");
+  if (state.status === "loading") return <LoadingScreen />;
+  if (state.status === "error") return <ErrorScreen message={state.message} onRetry={retry} />;
+  const data = state.data;
+  return (
+    <PosClient
+      company={{
+        id: data.company.id,
+        name: data.company.name,
+        address: data.company.address,
+        phone: data.company.phone,
+      }}
+      products={data.products}
+      categories={data.categories}
+      cashAccounts={data.cashAccounts}
+      initialChannelSettings={data.channelSettings}
+      allowedSalesChannels={data.allowedSalesChannels}
+      isOwner={data.isOwner}
+      cashierId={data.user.userId}
+      userName={data.user.name}
+    />
+  );
+}
+
+interface PesananBootstrap extends BootstrapBase {
+  cashAccountIds: string[];
+  tunaiMappingId?: string;
+  qrisCashAccountId?: string;
+  receiptStore: { name: string; address: string | null; phone: string | null };
+}
+
+export function PesananMasukPagesClient() {
+  const { state, retry } = useBootstrap<PesananBootstrap>("pesanan-masuk");
+  if (state.status === "loading") return <LoadingScreen />;
+  if (state.status === "error") return <ErrorScreen message={state.message} onRetry={retry} />;
+  const data = state.data;
+  return (
+    <AppShell
+      companyName={data.company.name}
+      userName={data.user.name}
+      isDemo={data.company.isDemo}
+      isOwner={data.isOwner}
+    >
+      <div className="mx-auto w-full max-w-3xl pb-24 lg:pb-6">
+        <PesananMasukClient
+          isOwner={data.isOwner}
+          cashAccountIds={data.cashAccountIds}
+          tunaiMappingId={data.tunaiMappingId}
+          qrisCashAccountId={data.qrisCashAccountId}
+          receiptStore={data.receiptStore}
+        />
+      </div>
+    </AppShell>
+  );
+}
+
+// Beranda: kasir memakai angka GET /api/pos/home (sumber yang sama
+// dengan Beranda APK), owner memakai GET /api/dashboard (4 widget
+// mobile). Dashboard owner desktop penuh menyusul tahap 4; di Pages
+// owner sementara melihat tampilan mobile yang sama seperti di HP.
+export function HomePagesClient() {
+  const { state, retry } = useBootstrap<BootstrapBase>("home");
+  const [payload, setPayload] = useState<
+    | { kind: "kasir"; data: CashierDashboardPayload }
+    | { kind: "owner"; data: DashboardPayload }
+    | null
+  >(null);
+  const [payloadError, setPayloadError] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
+
+  const base = state.status === "ready" ? state.data : null;
+
+  useEffect(() => {
+    if (!base) return;
+    let alive = true;
+    (async () => {
+      try {
+        if (!base.isOwner) {
+          const res = await fetch("/api/pos/home", { cache: "no-store" });
+          const data = await res.json().catch(() => ({}));
+          if (!alive) return;
+          if (!res.ok) {
+            setPayloadError(data.error || "Gagal memuat Beranda kasir.");
+            return;
+          }
+          const summary = data.summary ?? {};
+          const otherTotal = Number(summary.otherTotal ?? 0);
+          setPayload({
+            kind: "kasir",
+            data: {
+              periodLabel: data.periodLabel ?? "Hari Ini",
+              shift: data.shift
+                ? {
+                    id: "",
+                    status: "OPEN",
+                    cashierName: base.user.name,
+                    cashAccountName: data.shift.cashAccountName ?? "",
+                    openedAt: data.shift.openedAt,
+                    openingCash: Number(data.shift.openingCash ?? 0),
+                    cashSales: Number(data.shift.cashSales ?? 0),
+                    otherCashMovement: Number(data.shift.otherCashMovement ?? 0),
+                  }
+                : null,
+              totalBalance: Number(data.totalBalance ?? 0),
+              cashBalance: Number(data.cashBalance ?? 0),
+              qrisBalance: Number(data.qrisBalance ?? 0),
+              otherNonCashBalance: otherTotal,
+              summary: {
+                transactionCount: Number(summary.transactionCount ?? 0),
+                totalSales: Number(summary.totalSales ?? 0),
+                averageTicket: Number(summary.averageTicket ?? 0),
+                tunaiCount: Number(summary.tunaiCount ?? 0),
+                tunaiTotal: Number(summary.tunaiTotal ?? 0),
+                qrisCount: Number(summary.qrisCount ?? 0),
+                qrisTotal: Number(summary.qrisTotal ?? 0),
+                otherCount: Number(summary.otherCount ?? 0),
+                otherTotal,
+              },
+              recentTransactions: (Array.isArray(data.recent) ? data.recent : []).map(
+                (t: Record<string, unknown>) => ({
+                  id: String(t.id ?? ""),
+                  orderNo: String(t.transactionNo ?? ""),
+                  channelId: String(t.channelId ?? "offline"),
+                  paymentMethod: String(t.paymentMethod ?? ""),
+                  grandTotal: Number(t.grandTotal ?? 0),
+                  createdAt: String(t.transDate ?? ""),
+                })
+              ),
+            },
+          });
+        } else {
+          const res = await fetch("/api/dashboard", { cache: "no-store" });
+          const data = await res.json().catch(() => ({}));
+          if (!alive) return;
+          if (!res.ok) {
+            setPayloadError(data.error || "Gagal memuat dashboard.");
+            return;
+          }
+          const emptyAging = {
+            openCount: 0,
+            openTotal: 0,
+            overdueCount: 0,
+            overdueTotal: 0,
+            buckets: [
+              { label: "<1 months", value: 0 },
+              { label: "1 months", value: 0 },
+              { label: "2 months", value: 0 },
+              { label: "3 months", value: 0 },
+              { label: "Older", value: 0 },
+            ],
+          };
+          setPayload({
+            kind: "owner",
+            data: {
+              cashWidgets: data.cashWidgets ?? [],
+              apAging: data.apAging ?? emptyAging,
+              arAging: emptyAging,
+              expenseBreakdown: data.expenseBreakdown ?? { slices: [], total: 0 },
+              cashFlowMonthly: [],
+              profitLossMonthly: data.profitLossMonthly ?? { netProfitYear: 0, series: [] },
+              netAccountMovements: [],
+              salesMonthly: { thisMonthCount: 0, thisMonthTotal: 0, series: [] },
+              arApMonthly: { apCount: 0, apTotal: 0, arCount: 0, arTotal: 0, series: [] },
+            },
+          });
+        }
+      } catch {
+        if (alive) setPayloadError("Gagal memuat Beranda. Periksa sinyal lalu coba lagi.");
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+    // base berubah identitas tiap render bootstrap; kunci ulang hanya
+    // saat user/company/isOwner/reload berubah.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [base?.user.userId, base?.company.id, base?.isOwner, reloadKey]);
+
+  if (state.status === "loading") return <LoadingScreen />;
+  if (state.status === "error") return <ErrorScreen message={state.message} onRetry={retry} />;
+  if (payloadError) {
+    return (
+      <ErrorScreen
+        message={payloadError}
+        onRetry={() => {
+          setPayloadError("");
+          setPayload(null);
+          setReloadKey((k) => k + 1);
+        }}
+      />
+    );
+  }
+  if (!base || !payload) return <LoadingScreen />;
+
+  if (payload.kind === "kasir") {
+    return (
+      <CashierShell companyName={base.company.name} userName={base.user.name}>
+        <CashierDashboardClient data={payload.data} userName={base.user.name} />
+      </CashierShell>
+    );
+  }
+  return (
+    <AppShell
+      companyName={base.company.name}
+      userName={base.user.name}
+      isDemo={base.company.isDemo}
+      isOwner={base.isOwner}
+    >
+      <DashboardClient
+        data={payload.data}
+        companyName={base.company.name}
+        userName={base.user.name}
+        isMobileView
+      />
+    </AppShell>
+  );
+}

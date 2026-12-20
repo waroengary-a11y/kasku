@@ -2,9 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { execSync } from "node:child_process";
 
-// Build statis Cloudflare Pages (Tahap Persiapan + 1 migrasi Pages):
-// hanya halaman publik di pages-app/ (/, /login, /daftar, /tracking)
-// yang memakai ulang komponen client dari src/components.
+// Build statis Cloudflare Pages (migrasi tahap 1 + 2):
+// halaman publik (/, /login, /daftar, /tracking) + kasir,
+// pesanan-masuk, home di pages-app/ memakai ulang komponen client
+// dari src/components; data dari API Worker same-origin.
 // Build Worker (npm run cf:build, OpenNext) TIDAK disentuh script ini.
 // Output: pages-app/out (build output directory di dashboard Pages).
 
@@ -33,8 +34,11 @@ execSync("npx next build pages-app", {
 
 // 3. _redirects: shell tracking untuk token dinamis + /beranda lama.
 //    Sengaja TIDAK ada fallback /* ke /index.html: rute app yang belum
-//    migrasi (mis. /home, /kasir) harus 404 jujur di Pages, bukan
-//    diam-diam menampilkan menu self order.
+//    migrasi (mis. /pembelian, /laporan) harus 404 jujur di Pages,
+//    bukan diam-diam menampilkan menu self order. _redirects Pages
+//    TIDAK bisa proxy /api/* ke domain lain (dokumentasi Cloudflare:
+//    proxying hanya URL relatif) — API tersambung same-origin lewat
+//    custom domain + Worker route <host>/api/* (lihat DEPLOY-PAGES.md).
 fs.writeFileSync(
   path.join(outDir, "_redirects"),
   [
@@ -62,12 +66,15 @@ fs.writeFileSync(
   "utf8"
 );
 
-// 5. Verifikasi hasil: halaman publik wajib ada.
+// 5. Verifikasi hasil: halaman tahap 1 + 2 wajib ada.
 const required = [
   "index.html",
   "login/index.html",
   "daftar/index.html",
   "tracking/index.html",
+  "kasir/index.html",
+  "pesanan-masuk/index.html",
+  "home/index.html",
   "_redirects",
   "_headers",
   "sw.js",

@@ -2,13 +2,13 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { PwaRegister } from "@/components/PwaRegister";
 import { NavigationProgressBar } from "@/components/NavigationProgressBar";
+import { EmployeeNavigationProvider } from "@/components/EmployeeNavigationProvider";
 import "./globals.css";
 
-// Layout halaman publik statis (Cloudflare Pages). Metadata/font sama
-// dengan layout Worker. EmployeeNavigationProvider SENGAJA tidak
-// dipasang di sini: provider itu fetch /api/auth/session di halaman
-// publik (request Worker per pengunjung, justru yang mau dihemat)
-// dan bottom nav karyawan hanya untuk halaman app (tahap berikutnya).
+// Layout statis Cloudflare Pages. Metadata/font sama dengan layout
+// Worker. EmployeeNavigationProvider dipasang sejak tahap 2 (kasir/
+// pesanan/beranda butuh bottom nav + balon yang sama); provider itu
+// tidak fetch sesi di halaman publik (/, /login, /daftar, /tracking).
 const geistSans = Geist({
   variable: "--font-geist-sans",
   subsets: ["latin"],
@@ -48,9 +48,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col bg-slate-50 text-slate-900">
-        <NavigationProgressBar />
-        <PwaRegister />
-        {children}
+        <EmployeeNavigationProvider>
+          <NavigationProgressBar />
+          <PwaRegister />
+          {children}
+        </EmployeeNavigationProvider>
       </body>
     </html>
   );

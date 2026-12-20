@@ -1,20 +1,26 @@
-# Deploy Halaman Publik KASKU ke Cloudflare Pages
+# Deploy KASKU ke Cloudflare Pages
 
-Tahap Persiapan + Tahap 1 migrasi Pages (21 Des 2026).
+Tahap 1 + 2 migrasi Pages (21 Des 2026). Proyek Pages live:
+`ayamary` (https://ayamary.pages.dev, dari GitHub
+`waroengary-a11y/kasku` branch main, build `npm run build:pages`,
+output `pages-app/out`). Proyek lama `kasku-pages` JANGAN dihapus
+dulu sampai ayamary terbukti end-to-end.
 Yang statis di Pages: `/` (menu self order), `/login`, `/daftar`,
-`/tracking/[token]` (shell statis + fetch API).
+`/tracking/[token]`, `/kasir`, `/pesanan-masuk`, `/home` (beranda
+kasir; owner sementara tampilan mobile /api/dashboard, desktop
+penuh tahap 4). Data awal kasir/pesanan/home dari
+`GET /api/app/bootstrap?screen=...`.
 API tetap Worker `kasku` yang sama persis (kontrak APK tidak berubah).
 Build statis: app terpisah `pages-app/` memakai ulang komponen client
 dari `src/components`; build Worker (`npm run cf:build`) tidak berubah.
 
 ## PENTING sebelum pindah domain www
 
-JANGAN pindahkan `www.geprekary.com` ke Pages sekarang. Halaman app
-(`/home`, `/kasir`, `/pesanan-masuk`, laporan, dll) belum migrasi:
-di Pages rute itu 404, dan login dari Pages akan redirect ke `/home`
-yang 404. Pindah domain www baru aman setelah tahap kasir/home
-selesai, atau bila web app memang sengaja hanya lewat
-`kasku.waroengary.workers.dev` + APK.
+JANGAN pindahkan `www.geprekary.com` ke Pages sekarang. Kasir,
+pesanan masuk, dan beranda sudah migrasi, tapi halaman app lain
+(Belanja/pembelian, laporan, produk, pengaturan, dll — tahap 3-4)
+di Pages masih 404 jujur, termasuk tombol Belanja + Laporan di nav
+kasir. Pindah www baru aman setelah tahap 3-4 selesai.
 
 Urutan aman: buat proyek Pages -> tes di subdomain khusus ->
 migrasi tahap berikutnya -> terakhir pindah www.
@@ -31,18 +37,24 @@ migrasi tahap berikutnya -> terakhir pindah www.
 4. Save and Deploy. Build pertama menghasilkan alamat
    `https://<nama-proyek>.pages.dev`.
 
-Catatan: di alamat `*.pages.dev` halaman tampil, TAPI panggilan
-`/api/*` relatif akan 404 (Pages `_redirects` tidak bisa proxy ke
-domain lain). Menu akan kosong di pages.dev — itu wajar, bukan error
-build. Verifikasi end-to-end memakai subdomain tes di langkah 2.
+Catatan: di alamat `ayamary.pages.dev` halaman tampil, TAPI panggilan
+`/api/*` relatif akan 404: `_redirects` Pages tidak bisa proxy ke
+domain lain (dokumentasi Cloudflare: proxying hanya URL relatif),
+dan Worker route hanya bisa dipasang di zona sendiri
+(geprekary.com), bukan pages.dev. Alternatif API cross-origin +
+CORS ditolak: cookie sesi jadi third-party (rawan diblokir browser)
+dan semua fetch butuh credentials include. Cara aman = same-origin
+subdomain tes di langkah 2. Di pages.dev menu kosong / kasir error
+muat data itu wajar, bukan error build.
 
 ## 2. Subdomain tes + Worker route API (verifikasi end-to-end)
 
 Supaya halaman Pages dan API satu origin (cookie JWT same-site,
 tanpa CORS), pasang subdomain tes, mis. `pages.geprekary.com`:
 
-1. Proyek Pages -> Custom domains -> Set up a custom domain ->
-   `pages.geprekary.com` (DNS dibuatkan Cloudflare).
+1. Workers & Pages -> proyek Pages `ayamary` -> Custom domains ->
+   Set up a custom domain -> `pages.geprekary.com` (DNS dibuatkan
+   Cloudflare; tunggu status Active).
 2. Workers & Pages -> Worker `kasku` -> Settings -> Domains & Routes
    -> Add -> Route: `pages.geprekary.com/api/*` (zone geprekary.com).
    Route Worker yang lebih spesifik menang atas Pages di hostname
@@ -51,10 +63,14 @@ tanpa CORS), pasang subdomain tes, mis. `pages.geprekary.com`:
    - Menu self order tampil (foto + harga), buat pesanan tes.
    - Link tracking dari layar sukses/WhatsApp membuka
      `/tracking/[token]` dan status berubah setelah kasir proses.
-   - `/login` berhasil login (cookie ter-set di subdomain ini);
-     sesudah login browser diarahkan ke `/home` yang MASIH 404 di
-     Pages — wajar di tahap ini, jangan kaget. Sesi/cookie-nya yang
-     diverifikasi, dashboard menyusul tahap berikutnya.
+   - `/login` kasir berhasil -> diarahkan ke `/kasir` statis, menu
+     + harga + foto tampil, buka shift, checkout tunai/QRIS/split,
+     cetak struk. Login owner -> `/home`.
+   - `/home` beranda kasir angka sama seperti APK; nav bawah
+     Beranda-Belanja-Kasir-Pesanan-Laporan + balon tampil (Belanja
+     dan Laporan masih 404 sampai tahap 3-4).
+   - `/pesanan-masuk` daftar pesanan tampil, terima -> siap ->
+     dibayar & diserahkan, badge nav berubah.
    - `/daftar` tampil.
 
 ## 3. Pindah domain www (NANTI, setelah halaman app migrasi)
