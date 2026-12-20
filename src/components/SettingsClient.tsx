@@ -1023,6 +1023,7 @@ export function SettingsClient({
       {isOwner && (
         <form
           onSubmit={handleResetTransactions}
+          autoComplete="off"
           className="bg-rose-50 rounded-xl border border-rose-200 p-6 space-y-4"
         >
           <div>
@@ -1054,9 +1055,21 @@ export function SettingsClient({
                 value={resetConfirmation}
                 onChange={(e) => setResetConfirmation(e.target.value)}
                 placeholder="RESET"
+                name="konfirmasi-hapus-transaksi-x7k2"
                 autoComplete="off"
+                autoCapitalize="characters"
+                autoCorrect="off"
+                spellCheck={false}
+                data-lpignore="true"
+                data-1p-ignore="true"
                 className="w-full px-3 py-2 border border-rose-300 rounded-lg text-sm bg-white"
               />
+              {resetConfirmation.trim() !== "" &&
+                resetConfirmation.trim() !== "RESET" && (
+                  <p className="mt-1 text-xs text-rose-700">
+                    Ketik RESET huruf besar semua
+                  </p>
+                )}
             </div>
             <div>
               <label className="block text-xs font-medium text-rose-900 mb-1">

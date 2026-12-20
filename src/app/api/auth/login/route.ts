@@ -23,6 +23,49 @@ function isQuotaError(err: unknown): boolean {
 const QUOTA_MESSAGE =
   "Kuota database hari ini habis, reset jam 07.00 WIB. Coba lagi setelah itu.";
 
+// ─── Rate limit login per akun+IP (in-memory, nol tulisan D1) ──
+// Semua perangkat toko berbagi satu IP publik (NAT), jadi kunci IP
+// saja akan mengunci semua kasir gara-gara satu orang salah ketik /
+// WiFi bermasalah lalu mencoba berulang. Kunci = email+IP: satu akun
+// tidak mengunci akun lain, owner tidak mengunci kasir. Batas longgar
+// untuk toko: 10 kali password salah dalam 10 menit per akun; login
+// sukses menghapus hitungan. In-memory per isolate Cloudflare —
+// cukup untuk menahan tebak password kasar tanpa membakar kuota D1.
+const LOGIN_MAX_FAILURES = 10;
+const LOGIN_WINDOW_MS = 10 * 60 * 1000;
+const loginFailures = new Map<string, number[]>();
+
+function loginRateKey(req: Request, email: string): string {
+  const ip =
+    req.headers.get("cf-connecting-ip")?.trim() ||
+    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    "unknown";
+  return `${email}|${ip}`;
+}
+
+// Sisa kunci dalam ms bila akun ini sedang terkunci, selain itu 0.
+function loginLockRemainingMs(key: string): number {
+  const now = Date.now();
+  const recent = (loginFailures.get(key) ?? []).filter((t) => now - t < LOGIN_WINDOW_MS);
+  if (recent.length === 0) loginFailures.delete(key);
+  else loginFailures.set(key, recent);
+  if (recent.length < LOGIN_MAX_FAILURES) return 0;
+  return LOGIN_WINDOW_MS - (now - recent[0]);
+}
+
+function recordLoginFailure(key: string) {
+  const now = Date.now();
+  const recent = (loginFailures.get(key) ?? []).filter((t) => now - t < LOGIN_WINDOW_MS);
+  recent.push(now);
+  loginFailures.set(key, recent);
+  // Bersihkan kunci basi sesekali supaya map tidak tumbuh selamanya.
+  if (loginFailures.size > 500) {
+    for (const [k, times] of loginFailures) {
+      if (times.every((t) => now - t >= LOGIN_WINDOW_MS)) loginFailures.delete(k);
+    }
+  }
+}
+
 export async function POST(req: Request) {
   try {
     const { email, password } = await req.json();
@@ -31,6 +74,17 @@ export async function POST(req: Request) {
     }
 
     const normalizedEmail = String(email).toLowerCase().trim();
+    const rateKey = loginRateKey(req, normalizedEmail);
+    const lockMs = loginLockRemainingMs(rateKey);
+    if (lockMs > 0) {
+      const waitMinutes = Math.max(1, Math.ceil(lockMs / 60000));
+      return NextResponse.json(
+        {
+          error: `Terlalu banyak percobaan login gagal untuk akun ini. Tunggu ${waitMinutes} menit lagi, lalu coba lagi.`,
+        },
+        { status: 429, headers: { "Retry-After": String(Math.ceil(lockMs / 1000)) } },
+      );
+    }
 
     // Auto-seed demo account on a fresh empty database
     if (normalizedEmail === "demo@kasku.id" && (await prisma.user.count()) === 0) {
@@ -69,8 +123,11 @@ export async function POST(req: Request) {
     });
 
     if (!user || !(await verifyPassword(password, user.passwordHash))) {
+      recordLoginFailure(rateKey);
       return NextResponse.json({ error: "Email atau password salah." }, { status: 401 });
     }
+    // Password benar: hapus hitungan gagal akun ini.
+    loginFailures.delete(rateKey);
 
     // Upgrade transparan: hash lama (bcrypt) diubah ke PBKDF2 saat pemiliknya
     // login — tanpa reset password massal. Gagal rehash tidak menggagalkan login.
