@@ -1007,8 +1007,20 @@ export async function POST(req: Request) {
     });
   } catch (err: unknown) {
     console.error("[POST /api/pos/checkout]", err);
+    const raw = err instanceof Error ? err.message : "";
+    // Kuota D1 habis / batas sementara: jawab 503 + Retry-After supaya
+    // APK mengantrekan transaksi Tunai dan mencoba lagi otomatis,
+    // bukan menampilkan error mentah. (429 checkout bukan dari aplikasi
+    // ini — tidak ada rate limit checkout; 429 datang dari Cloudflare
+    // di depan Worker.)
+    if (/quota|rate.?limit|too many|exceeded|limit.*(reached|exceeded)/i.test(raw)) {
+      return NextResponse.json(
+        { error: "Server sedang membatasi permintaan. Transaksi akan dicoba lagi otomatis." },
+        { status: 503, headers: { "Retry-After": "60" } }
+      );
+    }
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Gagal memproses transaksi kasir." },
+      { error: raw || "Gagal memproses transaksi kasir." },
       { status: 500 }
     );
   } finally {
