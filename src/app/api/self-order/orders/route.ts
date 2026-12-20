@@ -17,6 +17,7 @@ import {
 } from "@/lib/self-order";
 import { notifyNewSelfOrder } from "@/lib/push-notifications";
 import { sendSelfOrderStageWhatsApp } from "@/lib/fonnte";
+import { publicRequestOrigin } from "@/lib/request-origin";
 
 // ─── Rate limit sederhana per IP (in-memory) ────────────────
 // Keterbatasan: Map ini hidup per isolate Cloudflare Worker, jadi
@@ -160,7 +161,7 @@ export async function POST(request: Request) {
       companyId: company.id,
       order,
       stage: "terkirim",
-      origin: new URL(request.url).origin,
+      origin: publicRequestOrigin(request),
     }).catch((waErr) => console.error("[self-order WA terkirim]", waErr));
 
     return NextResponse.json(

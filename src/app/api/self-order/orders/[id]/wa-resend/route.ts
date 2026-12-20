@@ -7,6 +7,7 @@ import {
   type SelfOrderWaStage,
 } from "@/lib/self-order";
 import { isWaStageEligible, sendSelfOrderStageWhatsApp } from "@/lib/fonnte";
+import { publicRequestOrigin } from "@/lib/request-origin";
 
 // POST /api/self-order/orders/[id]/wa-resend — kasir/owner (izin pos).
 // Body: { stage?: "diterima"|"ditolak"|"siap"|"lunasDiserahkan" }
@@ -88,7 +89,7 @@ export async function POST(
       order,
       stage,
       force: true,
-      origin: new URL(request.url).origin,
+      origin: publicRequestOrigin(request),
     });
     return NextResponse.json({
       stage,

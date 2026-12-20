@@ -38,7 +38,10 @@ execSync("npx next build pages-app", {
 //    bukan diam-diam menampilkan menu self order. _redirects Pages
 //    TIDAK bisa proxy /api/* ke domain lain (dokumentasi Cloudflare:
 //    proxying hanya URL relatif) — API tersambung same-origin lewat
-//    custom domain + Worker route <host>/api/* (lihat DEPLOY-PAGES.md).
+//    Pages Function functions/api/[[path]].ts di root repo (folder
+//    functions/ TIDAK masuk output statis; Cloudflare mengompilasinya
+//    terpisah). User belum punya domain sendiri, jadi Worker route
+//    <host>/api/* tidak dipakai (lihat DEPLOY-PAGES.md).
 fs.writeFileSync(
   path.join(outDir, "_redirects"),
   [
@@ -81,6 +84,10 @@ const required = [
   "manifest.webmanifest",
 ];
 const missing = required.filter((f) => !fs.existsSync(path.join(outDir, f)));
+// Proxy API same-origin wajib ada di root repo (bukan di output).
+if (!fs.existsSync(path.join(root, "functions/api/[[path]].ts"))) {
+  missing.push("functions/api/[[path]].ts (root repo)");
+}
 if (missing.length > 0) {
   console.error(`build:pages GAGAL, file output hilang: ${missing.join(", ")}`);
   process.exit(1);

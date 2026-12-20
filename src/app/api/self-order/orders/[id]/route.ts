@@ -9,6 +9,7 @@ import {
   type SelfOrderStatus,
 } from "@/lib/self-order";
 import { sendSelfOrderStageWhatsApp } from "@/lib/fonnte";
+import { publicRequestOrigin } from "@/lib/request-origin";
 import { notifyStopRinging } from "@/lib/push-notifications";
 
 // PATCH /api/self-order/orders/[id] — kasir/owner (sesi + izin pos).
@@ -125,7 +126,7 @@ export async function PATCH(
           companyId: session.companyId,
           order,
           stage,
-          origin: new URL(request.url).origin,
+          origin: publicRequestOrigin(request),
         });
         return NextResponse.json({ order: { ...order, wa, waLog: wa } });
       } catch (waErr) {

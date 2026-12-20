@@ -14,18 +14,59 @@ API tetap Worker `kasku` yang sama persis (kontrak APK tidak berubah).
 Build statis: app terpisah `pages-app/` memakai ulang komponen client
 dari `src/components`; build Worker (`npm run cf:build`) tidak berubah.
 
-## PENTING sebelum pindah domain www
+## Alamat final sementara: ayamary.pages.dev (belum ada domain sendiri)
 
-JANGAN pindahkan `www.geprekary.com` ke Pages sekarang. Kasir,
-pesanan masuk, dan beranda sudah migrasi, tapi halaman app lain
-(Belanja/pembelian, laporan, produk, pengaturan, dll — tahap 3-4)
-di Pages masih 404 jujur, termasuk tombol Belanja + Laporan di nav
-kasir. Pindah www baru aman setelah tahap 3-4 selesai.
+User BELUM membeli domain geprekary.com dan zona DNS-nya tidak ada,
+jadi custom domain `pages.geprekary.com` / `www.geprekary.com` dan
+Worker route `<host>/api/*` MUSTAHIL dipasang sekarang. Jangan
+jadikan itu syarat apa pun. Alamat Pages final sementara adalah
+https://ayamary.pages.dev. Domain sendiri = langkah opsional nanti
+(bagian terakhir dokumen ini), bukan prasyarat.
 
-Urutan aman: buat proyek Pages -> tes di subdomain khusus ->
-migrasi tahap berikutnya -> terakhir pindah www.
+## API same-origin lewat Pages Function (tanpa dashboard)
 
-## 1. Buat proyek Pages (dashboard Cloudflare)
+Halaman memanggil `/api/*` relatif. Di origin Pages, panggilan itu
+ditangkap Pages Function `functions/api/[[path]].ts` (folder
+`functions/` di ROOT repo; Cloudflare mengompilasinya terpisah dari
+output statis `pages-app/out`) dan diteruskan ke Worker `kasku`:
+
+- Default tanpa pengaturan dashboard apa pun: `fetch` ke
+  https://kasku.waroengary.workers.dev, meneruskan method, header,
+  body, dan cookie apa adanya; `Set-Cookie` diteruskan utuh, jadi
+  cookie sesi menempel same-origin di ayamary.pages.dev (tanpa CORS,
+  tanpa cookie third-party). Redirect ke origin workers.dev ditulis
+  ulang ke origin Pages. `x-forwarded-host`/`x-forwarded-proto`/
+  `x-forwarded-for` diteruskan supaya link tracking WhatsApp
+  menunjuk ayamary.pages.dev, cookie `Secure` terpasang, dan rate
+  limit membaca IP pengunjung asli.
+- Opsional, lebih hemat: service binding di dashboard Pages
+  `ayamary` -> Settings -> Bindings -> Add -> Service binding,
+  variable name `API`, service `kasku`. Kode otomatis memakainya
+  bila ada. Binding sengaja TIDAK dideklarasikan di `wrangler.jsonc`
+  root: file itu milik Worker live (name `kasku`, main OpenNext);
+  menambahkan `pages_build_output_dir` akan menjadikannya sumber
+  kebenaran konfigurasi Pages dan menimpa pengaturan dashboard
+  ayamary/kasku-pages. Jadi binding hanya lewat dashboard, dan
+  proxy tetap jalan tanpanya.
+
+Kuota jujur: request ke Pages Function DIHITUNG kuota Workers
+(dokumentasi Pages pricing), sama seperti request API sebelumnya.
+Yang gratis tanpa batas hanya halaman/aset statis yang tidak
+memanggil Function — itu tujuan migrasi. Tanpa service binding,
+satu panggilan API dihitung dua request Workers (Function + Worker
+tujuan); dengan service binding dihitung satu. Volume toko
+<100 transaksi/hari tetap jauh di bawah kuota 100 ribu/hari.
+
+## PENTING: halaman yang belum migrasi masih 404 di Pages
+
+Kasir, pesanan masuk, dan beranda sudah migrasi, tapi halaman app
+lain (Belanja/pembelian, laporan, produk, pengaturan, dll — tahap
+3-4) di Pages masih 404 jujur, termasuk tombol Belanja + Laporan di
+nav kasir. Itu wajar sampai tahap 3-4 selesai, bukan error build.
+`kasku.waroengary.workers.dev` tetap hidup sebagai alamat Worker
+penuh + API APK + rollback.
+
+## 1. Buat proyek Pages (sudah selesai, untuk referensi)
 
 1. Workers & Pages -> Create -> Pages -> Connect to Git.
 2. Pilih repo `waroengary-a11y/kasku`, branch `main`.
@@ -33,65 +74,58 @@ migrasi tahap berikutnya -> terakhir pindah www.
    - Framework preset: None
    - Build command: `npm run build:pages`
    - Build output directory: `pages-app/out`
-   - Root directory: kosongkan (root repo; `npm install` jalan di root)
+   - Root directory: kosongkan (root repo; `npm install` jalan di
+     root, dan folder `functions/` terbaca dari root)
 4. Save and Deploy. Build pertama menghasilkan alamat
-   `https://<nama-proyek>.pages.dev`.
+   `https://<nama-proyek>.pages.dev`. Nama `kasku` dan `geprekary`
+   sudah dipakai orang lain (Cloudflare memberi suffix), jadi proyek
+   final bernama `ayamary`.
 
-Catatan: di alamat `ayamary.pages.dev` halaman tampil, TAPI panggilan
-`/api/*` relatif akan 404: `_redirects` Pages tidak bisa proxy ke
-domain lain (dokumentasi Cloudflare: proxying hanya URL relatif),
-dan Worker route hanya bisa dipasang di zona sendiri
-(geprekary.com), bukan pages.dev. Alternatif API cross-origin +
-CORS ditolak: cookie sesi jadi third-party (rawan diblokir browser)
-dan semua fetch butuh credentials include. Cara aman = same-origin
-subdomain tes di langkah 2. Di pages.dev menu kosong / kasir error
-muat data itu wajar, bukan error build.
+## 2. Tes end-to-end di ayamary.pages.dev
 
-## 2. Subdomain tes + Worker route API (verifikasi end-to-end)
+Sesudah push yang memuat `functions/api/[[path]].ts`, Pages build
+otomatis dari GitHub. Tes (tunggu kuota Workers reset 07.00 WIB bila
+masih 429):
 
-Supaya halaman Pages dan API satu origin (cookie JWT same-site,
-tanpa CORS), pasang subdomain tes, mis. `pages.geprekary.com`:
+- Menu self order tampil (foto + harga), buat pesanan tes.
+- Link tracking dari layar sukses/WhatsApp membuka
+  `https://ayamary.pages.dev/tracking/[token]` dan status berubah
+  setelah kasir proses.
+- `/login` kasir berhasil -> diarahkan ke `/kasir` statis, menu +
+  harga + foto tampil, buka shift, checkout tunai/QRIS/split, cetak
+  struk. Login owner -> `/home`. Sesi bertahan sesudah refresh
+  (cookie same-origin).
+- `/home` beranda kasir angka sama seperti APK; nav bawah
+  Beranda-Belanja-Kasir-Pesanan-Laporan + balon tampil (Belanja dan
+  Laporan masih 404 sampai tahap 3-4).
+- `/pesanan-masuk` daftar pesanan tampil, terima -> siap ->
+  dibayar & diserahkan, badge nav berubah.
+- `/daftar` tampil.
+- Pantau meter Workers request/hari: halaman statis tidak dihitung,
+  hanya `/api/*` yang dihitung.
 
-1. Workers & Pages -> proyek Pages `ayamary` -> Custom domains ->
-   Set up a custom domain -> `pages.geprekary.com` (DNS dibuatkan
-   Cloudflare; tunggu status Active).
-2. Workers & Pages -> Worker `kasku` -> Settings -> Domains & Routes
-   -> Add -> Route: `pages.geprekary.com/api/*` (zone geprekary.com).
-   Route Worker yang lebih spesifik menang atas Pages di hostname
-   yang sama, jadi `/api/*` ke Worker, sisanya ke Pages.
-3. Tes di `https://pages.geprekary.com`:
-   - Menu self order tampil (foto + harga), buat pesanan tes.
-   - Link tracking dari layar sukses/WhatsApp membuka
-     `/tracking/[token]` dan status berubah setelah kasir proses.
-   - `/login` kasir berhasil -> diarahkan ke `/kasir` statis, menu
-     + harga + foto tampil, buka shift, checkout tunai/QRIS/split,
-     cetak struk. Login owner -> `/home`.
-   - `/home` beranda kasir angka sama seperti APK; nav bawah
-     Beranda-Belanja-Kasir-Pesanan-Laporan + balon tampil (Belanja
-     dan Laporan masih 404 sampai tahap 3-4).
-   - `/pesanan-masuk` daftar pesanan tampil, terima -> siap ->
-     dibayar & diserahkan, badge nav berubah.
-   - `/daftar` tampil.
+## 3. Domain sendiri (OPSIONAL, nanti bila sudah beli domain)
 
-## 3. Pindah domain www (NANTI, setelah halaman app migrasi)
+Bukan syarat jalan. Bila nanti domain (mis. geprekary.com) dibeli
+dan zonanya masuk akun Cloudflare yang sama, barulah bisa:
 
-1. Proyek Pages -> Custom domains -> tambah `www.geprekary.com`.
-   Bila www sekarang menempel ke Worker sebagai custom domain,
-   lepas dulu dari Worker (Settings -> Domains & Routes) supaya
-   bisa dipasang ke Pages.
-2. Worker `kasku` -> Domains & Routes -> Add -> Route:
-   `www.geprekary.com/api/*`.
-3. `kasku.waroengary.workers.dev` biarkan hidup (rollback + API APK).
-4. Tes: menu publik, pesan sungguhan, link tracking WhatsApp lama,
-   login kasir, checkout. Pantau meter Workers request/hari.
+1. Proyek Pages `ayamary` -> Custom domains -> tambah domainnya,
+   tunggu Active. Proxy Function tetap bekerja apa adanya di domain
+   itu (link tracking mengikuti host; perbarui allowlist
+   `x-forwarded-host` di `src/lib/request-origin.ts`).
+2. Atau Worker route `<host>/api/*` menggantikan Function untuk
+   menghemat satu request per panggilan API. Pilih salah satu,
+   jangan dua-duanya.
+3. `kasku.waroengary.workers.dev` dan `ayamary.pages.dev` biarkan
+   hidup (rollback + API APK).
 
 ## Rollback
 
-- Subdomain tes: hapus route `pages.geprekary.com/api/*` dan/atau
-  custom domain Pages-nya. Tidak ada yang berubah di www/Worker.
-- Sesudah www pindah: lepas custom domain www dari Pages, pasang
-  kembali sebagai custom domain Worker `kasku`, hapus route
-  `www.geprekary.com/api/*`. API/D1/R2 tidak pernah pindah, jadi
-  rollback hanya soal routing domain, bukan data.
+- Proxy API: hapus `functions/api/[[path]].ts` (push) — halaman
+  statis tetap tampil, `/api/*` kembali 404 di Pages; Worker/APK
+  tidak terpengaruh. Service binding `API` boleh dihapus di
+  dashboard Pages kapan saja, proxy jatuh kembali ke fetch.
 - Kode: halaman tracking versi client fetch juga jalan di Worker,
-  jadi rollback domain tidak butuh rollback kode.
+  jadi rollback tidak butuh rollback kode lain.
+- API/D1/R2 tidak pernah pindah, jadi rollback hanya soal routing,
+  bukan data.
