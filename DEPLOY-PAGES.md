@@ -1,6 +1,6 @@
 # Deploy KASKU ke Cloudflare Pages
 
-Tahap 1 + 2 migrasi Pages (21 Des 2026). Proyek Pages live:
+Tahap 1 + 2 + 3 migrasi Pages (21 Des 2026). Proyek Pages live:
 `ayamary` (https://ayamary.pages.dev, dari GitHub
 `waroengary-a11y/kasku` branch main, build `npm run build:pages`,
 output `pages-app/out`). Proyek lama `kasku-pages` JANGAN dihapus
@@ -8,8 +8,13 @@ dulu sampai ayamary terbukti end-to-end.
 Yang statis di Pages: `/` (menu self order), `/login`, `/daftar`,
 `/tracking/[token]`, `/kasir`, `/pesanan-masuk`, `/home` (beranda
 kasir; owner sementara tampilan mobile /api/dashboard, desktop
-penuh tahap 4). Data awal kasir/pesanan/home dari
-`GET /api/app/bootstrap?screen=...`.
+penuh tahap 4), dan tahap 3: `/pembelian` + `/biaya` (Belanja,
+termasuk `/buat`, `/[id]`, `/[id]/edit`), `/penjualan` (termasuk
+buat/detail/edit), `/kehadiran`, `/riwayat-shift`. Detail/edit
+disajikan shell statis lewat `_redirects` (tujuan bentuk direktori,
+bukan index.html — bentuk index.html ditolak Pages sebagai infinite
+loop), id dibaca client dari URL. Data awal semua layar app dari
+`GET /api/app/bootstrap?screen=...` (+ `&id=` untuk detail/edit).
 API tetap Worker `kasku` yang sama persis (kontrak APK tidak berubah).
 Build statis: app terpisah `pages-app/` memakai ulang komponen client
 dari `src/components`; build Worker (`npm run cf:build`) tidak berubah.
@@ -59,10 +64,11 @@ tujuan); dengan service binding dihitung satu. Volume toko
 
 ## PENTING: halaman yang belum migrasi masih 404 di Pages
 
-Kasir, pesanan masuk, dan beranda sudah migrasi, tapi halaman app
-lain (Belanja/pembelian, laporan, produk, pengaturan, dll — tahap
-3-4) di Pages masih 404 jujur, termasuk tombol Belanja + Laporan di
-nav kasir. Itu wajar sampai tahap 3-4 selesai, bukan error build.
+Kasir, pesanan masuk, beranda, Belanja (pembelian + biaya),
+penjualan, kehadiran, dan riwayat-shift sudah migrasi, tapi halaman
+app lain (laporan, produk, pusat harga, resep, pengaturan, dll —
+tahap 4) di Pages masih 404 jujur, termasuk tombol Laporan di nav
+kasir. Itu wajar sampai tahap 4 selesai, bukan error build.
 `kasku.waroengary.workers.dev` tetap hidup sebagai alamat Worker
 penuh + API APK + rollback.
 
@@ -96,8 +102,13 @@ masih 429):
   struk. Login owner -> `/home`. Sesi bertahan sesudah refresh
   (cookie same-origin).
 - `/home` beranda kasir angka sama seperti APK; nav bawah
-  Beranda-Belanja-Kasir-Pesanan-Laporan + balon tampil (Belanja dan
-  Laporan masih 404 sampai tahap 3-4).
+  Beranda-Belanja-Kasir-Pesanan-Laporan + balon tampil (Laporan
+  masih 404 sampai tahap 4).
+- Belanja: `/pembelian` daftar + tab Biaya, buat pembelian (akun kas
+  shift terkunci untuk kasir), buka detail, edit, catat pembayaran;
+  sama untuk `/biaya`. `/penjualan` daftar/buat/detail/edit.
+  `/kehadiran` dan `/riwayat-shift` tampil. Refresh langsung di URL
+  detail/edit tidak 404.
 - `/pesanan-masuk` daftar pesanan tampil, terima -> siap ->
   dibayar & diserahkan, badge nav berubah.
 - `/daftar` tampil.

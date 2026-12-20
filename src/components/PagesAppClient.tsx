@@ -20,20 +20,61 @@ import {
   type CashierDashboardPayload,
 } from "@/components/CashierDashboardClient";
 import { DashboardClient, type DashboardPayload } from "@/components/DashboardClient";
+import { PurchasesClient } from "@/components/PurchasesClient";
+import { ExpensesClient } from "@/components/ExpensesClient";
+import { SalesClient } from "@/components/SalesClient";
+import { WorkforceModuleClient } from "@/components/WorkforceModuleClient";
+import { BillFormClient } from "@/components/BillFormClient";
+import { BillDetailClient } from "@/components/BillDetailClient";
+import { ExpenseFormClient } from "@/components/ExpenseFormClient";
+import { ExpenseDetailClient } from "@/components/ExpenseDetailClient";
+import { InvoiceFormClient } from "@/components/InvoiceFormClient";
+import { InvoiceDetailClient } from "@/components/InvoiceDetailClient";
 import type { ChannelId, ChannelSettingsPayload } from "@/lib/channel-settings";
 
-type Screen = "kasir" | "pesanan-masuk" | "home";
+type Screen =
+  | "kasir"
+  | "pesanan-masuk"
+  | "home"
+  | "pembelian"
+  | "pembelian-buat"
+  | "pembelian-detail"
+  | "pembelian-edit"
+  | "biaya"
+  | "biaya-buat"
+  | "biaya-detail"
+  | "biaya-edit"
+  | "penjualan"
+  | "penjualan-buat"
+  | "penjualan-detail"
+  | "penjualan-edit"
+  | "kehadiran"
+  | "riwayat-shift";
 
 // Rute yang sudah statis di Pages. redirectTo izin dari server yang
 // belum migrasi tidak diikuti (akan 404); tampilkan pesan jujur.
-const MIGRATED_PATHS = new Set(["/", "/login", "/daftar", "/home", "/kasir", "/pesanan-masuk"]);
+const MIGRATED_PATHS = new Set([
+  "/",
+  "/login",
+  "/daftar",
+  "/home",
+  "/kasir",
+  "/pesanan-masuk",
+  "/pembelian",
+  "/biaya",
+  "/penjualan",
+  "/kehadiran",
+  "/riwayat-shift",
+]);
 
 interface BootstrapBase {
+  screen?: string;
   user: { userId: string; name: string; email: string };
   company: {
     id: string;
     name: string;
     phone: string | null;
+    email: string | null;
     address: string | null;
     isDemo: boolean;
   };
@@ -46,7 +87,7 @@ type LoadState<T> =
   | { status: "error"; message: string }
   | { status: "ready"; data: T };
 
-function useBootstrap<T extends BootstrapBase>(screen: Screen) {
+function useBootstrap<T extends BootstrapBase>(screen: Screen, id?: string) {
   const router = useRouter();
   const [state, setState] = useState<LoadState<T>>({ status: "loading" });
   const [reloadKey, setReloadKey] = useState(0);
@@ -55,7 +96,10 @@ function useBootstrap<T extends BootstrapBase>(screen: Screen) {
     let alive = true;
     (async () => {
       try {
-        const res = await fetch(`/api/app/bootstrap?screen=${screen}`, { cache: "no-store" });
+        const res = await fetch(
+          `/api/app/bootstrap?screen=${screen}${id ? `&id=${encodeURIComponent(id)}` : ""}`,
+          { cache: "no-store" }
+        );
         const data = await res.json().catch(() => ({}));
         if (!alive) return;
         if (res.status === 401) {
@@ -78,7 +122,9 @@ function useBootstrap<T extends BootstrapBase>(screen: Screen) {
           setState({
             status: "error",
             message:
-              res.status === 429 || res.status === 503
+              res.status === 404
+                ? data.error || "Data tidak ditemukan."
+                : res.status === 429 || res.status === 503
                 ? "Server sedang penuh. Tunggu sebentar lalu coba lagi."
                 : data.error || "Gagal memuat data. Periksa sinyal lalu coba lagi.",
           });
@@ -97,7 +143,7 @@ function useBootstrap<T extends BootstrapBase>(screen: Screen) {
     return () => {
       alive = false;
     };
-  }, [screen, router, reloadKey]);
+  }, [screen, id, router, reloadKey]);
 
   const retry = useCallback(() => {
     setState({ status: "loading" });
@@ -370,5 +416,283 @@ export function HomePagesClient() {
         isMobileView
       />
     </AppShell>
+  );
+}
+
+// ---------------------------------------------------------------------
+// Tahap 3: Belanja (Pembelian + Biaya), Penjualan, Kehadiran,
+// Riwayat Shift. Komponen layar sama persis halaman Worker; props
+// dari bootstrap screen tahap 3. Detail/edit dibaca id-nya dari URL
+// (/pembelian/[id], /pembelian/[id]/edit, dst) — shell statisnya
+// disajikan _redirects Pages, URL tidak berubah.
+// ---------------------------------------------------------------------
+
+import { usePathname } from "next/navigation";
+
+function usePathId() {
+  const pathname = usePathname() || "";
+  const segments = pathname.split("/").filter(Boolean);
+  // /pembelian/[id] atau /pembelian/[id]/edit
+  return segments[1] ? decodeURIComponent(segments[1]) : "";
+}
+
+function Shell({
+  data,
+  children,
+}: {
+  data: BootstrapBase;
+  children: React.ReactNode;
+}) {
+  return (
+    <AppShell
+      companyName={data.company.name}
+      userName={data.user.name}
+      isDemo={data.company.isDemo}
+      isOwner={data.isOwner}
+    >
+      {children}
+    </AppShell>
+  );
+}
+
+type PurchasesBootstrap = BootstrapBase &
+  Pick<React.ComponentProps<typeof PurchasesClient>, "invoices">;
+
+export function PembelianPagesClient() {
+  const { state, retry } = useBootstrap<PurchasesBootstrap>("pembelian");
+  if (state.status === "loading") return <LoadingScreen />;
+  if (state.status === "error") return <ErrorScreen message={state.message} onRetry={retry} />;
+  return (
+    <Shell data={state.data}>
+      <PurchasesClient invoices={state.data.invoices} />
+    </Shell>
+  );
+}
+
+type ExpensesBootstrap = BootstrapBase &
+  Pick<React.ComponentProps<typeof ExpensesClient>, "expenses">;
+
+export function BiayaPagesClient() {
+  const { state, retry } = useBootstrap<ExpensesBootstrap>("biaya");
+  if (state.status === "loading") return <LoadingScreen />;
+  if (state.status === "error") return <ErrorScreen message={state.message} onRetry={retry} />;
+  return (
+    <Shell data={state.data}>
+      <ExpensesClient expenses={state.data.expenses} />
+    </Shell>
+  );
+}
+
+type SalesBootstrap = BootstrapBase &
+  Pick<React.ComponentProps<typeof SalesClient>, "invoices">;
+
+export function PenjualanPagesClient() {
+  const { state, retry } = useBootstrap<SalesBootstrap>("penjualan");
+  if (state.status === "loading") return <LoadingScreen />;
+  if (state.status === "error") return <ErrorScreen message={state.message} onRetry={retry} />;
+  return (
+    <Shell data={state.data}>
+      <SalesClient invoices={state.data.invoices} />
+    </Shell>
+  );
+}
+
+type WorkforceBootstrap = BootstrapBase &
+  Pick<React.ComponentProps<typeof WorkforceModuleClient>, "shifts">;
+
+export function KehadiranPagesClient() {
+  const { state, retry } = useBootstrap<WorkforceBootstrap>("kehadiran");
+  if (state.status === "loading") return <LoadingScreen />;
+  if (state.status === "error") return <ErrorScreen message={state.message} onRetry={retry} />;
+  return (
+    <Shell data={state.data}>
+      <WorkforceModuleClient module="attendance" shifts={state.data.shifts} />
+    </Shell>
+  );
+}
+
+export function RiwayatShiftPagesClient() {
+  const { state, retry } = useBootstrap<WorkforceBootstrap>("riwayat-shift");
+  if (state.status === "loading") return <LoadingScreen />;
+  if (state.status === "error") return <ErrorScreen message={state.message} onRetry={retry} />;
+  return (
+    <Shell data={state.data}>
+      <WorkforceModuleClient module="shifts" shifts={state.data.shifts} />
+    </Shell>
+  );
+}
+
+type BillFormBootstrap = BootstrapBase &
+  Omit<React.ComponentProps<typeof BillFormClient>, "isOwner" | "onCancel">;
+
+export function PembelianBuatPagesClient() {
+  const { state, retry } = useBootstrap<BillFormBootstrap>("pembelian-buat");
+  if (state.status === "loading") return <LoadingScreen />;
+  if (state.status === "error") return <ErrorScreen message={state.message} onRetry={retry} />;
+  const { screen: _screen, user: _user, company: _company, permissions: _permissions, ...props } = state.data;
+  return (
+    <Shell data={state.data}>
+      <BillFormClient
+        key={`create-${props.initialNo}`}
+        {...props}
+        isOwner={state.data.isOwner}
+      />
+    </Shell>
+  );
+}
+
+export function PembelianEditPagesClient() {
+  const id = usePathId();
+  const { state, retry } = useBootstrap<BillFormBootstrap>("pembelian-edit", id);
+  if (state.status === "loading") return <LoadingScreen />;
+  if (state.status === "error") return <ErrorScreen message={state.message} onRetry={retry} />;
+  const { screen: _screen, user: _user, company: _company, permissions: _permissions, ...props } = state.data;
+  return (
+    <Shell data={state.data}>
+      <BillFormClient {...props} isOwner={state.data.isOwner} />
+    </Shell>
+  );
+}
+
+type BillDetailBootstrap = BootstrapBase &
+  Omit<React.ComponentProps<typeof BillDetailClient>, "company" | "isOwner">;
+
+export function PembelianDetailPagesClient() {
+  const id = usePathId();
+  const { state, retry } = useBootstrap<BillDetailBootstrap>("pembelian-detail", id);
+  if (state.status === "loading") return <LoadingScreen />;
+  if (state.status === "error") return <ErrorScreen message={state.message} onRetry={retry} />;
+  const data = state.data;
+  return (
+    <Shell data={data}>
+      <BillDetailClient
+        company={{
+          name: data.company.name,
+          address: data.company.address,
+          phone: data.company.phone,
+          email: data.company.email,
+        }}
+        bill={data.bill}
+        payments={data.payments}
+        cashAccounts={data.cashAccounts}
+        initialDate={data.initialDate}
+        isOwner={data.isOwner}
+        shiftCashAccount={data.shiftCashAccount}
+      />
+    </Shell>
+  );
+}
+
+type ExpenseFormBootstrap = BootstrapBase &
+  Omit<React.ComponentProps<typeof ExpenseFormClient>, "isOwner" | "onCancel">;
+
+export function BiayaBuatPagesClient() {
+  const { state, retry } = useBootstrap<ExpenseFormBootstrap>("biaya-buat");
+  if (state.status === "loading") return <LoadingScreen />;
+  if (state.status === "error") return <ErrorScreen message={state.message} onRetry={retry} />;
+  const { screen: _screen, user: _user, company: _company, permissions: _permissions, ...props } = state.data;
+  return (
+    <Shell data={state.data}>
+      <ExpenseFormClient {...props} isOwner={state.data.isOwner} />
+    </Shell>
+  );
+}
+
+export function BiayaEditPagesClient() {
+  const id = usePathId();
+  const { state, retry } = useBootstrap<ExpenseFormBootstrap>("biaya-edit", id);
+  if (state.status === "loading") return <LoadingScreen />;
+  if (state.status === "error") return <ErrorScreen message={state.message} onRetry={retry} />;
+  const { screen: _screen, user: _user, company: _company, permissions: _permissions, ...props } = state.data;
+  return (
+    <Shell data={state.data}>
+      <ExpenseFormClient {...props} isOwner={state.data.isOwner} />
+    </Shell>
+  );
+}
+
+type ExpenseDetailBootstrap = BootstrapBase &
+  Omit<React.ComponentProps<typeof ExpenseDetailClient>, "isOwner">;
+
+export function BiayaDetailPagesClient() {
+  const id = usePathId();
+  const { state, retry } = useBootstrap<ExpenseDetailBootstrap>("biaya-detail", id);
+  if (state.status === "loading") return <LoadingScreen />;
+  if (state.status === "error") return <ErrorScreen message={state.message} onRetry={retry} />;
+  const data = state.data;
+  return (
+    <Shell data={data}>
+      <ExpenseDetailClient
+        expense={data.expense}
+        payments={data.payments}
+        cashAccounts={data.cashAccounts}
+        initialDate={data.initialDate}
+        isOwner={data.isOwner}
+        shiftCashAccount={data.shiftCashAccount}
+      />
+    </Shell>
+  );
+}
+
+type InvoiceFormBootstrap = BootstrapBase &
+  Omit<React.ComponentProps<typeof InvoiceFormClient>, "onCancel">;
+
+export function PenjualanBuatPagesClient() {
+  const { state, retry } = useBootstrap<InvoiceFormBootstrap>("penjualan-buat");
+  if (state.status === "loading") return <LoadingScreen />;
+  if (state.status === "error") return <ErrorScreen message={state.message} onRetry={retry} />;
+  const { screen: _screen, user: _user, company: _company, permissions: _permissions, isOwner: _isOwner, ...props } =
+    state.data;
+  return (
+    <Shell data={state.data}>
+      <InvoiceFormClient key={`create-${props.initialNo}`} {...props} />
+    </Shell>
+  );
+}
+
+export function PenjualanEditPagesClient() {
+  const id = usePathId();
+  const { state, retry } = useBootstrap<InvoiceFormBootstrap>("penjualan-edit", id);
+  if (state.status === "loading") return <LoadingScreen />;
+  if (state.status === "error") return <ErrorScreen message={state.message} onRetry={retry} />;
+  const { screen: _screen, user: _user, company: _company, permissions: _permissions, isOwner: _isOwner, ...props } =
+    state.data;
+  // Halaman Worker penjualan/[id]/edit tidak meneruskan isOwner ke
+  // AppShell; ditiru persis di sini.
+  return (
+    <AppShell
+      companyName={state.data.company.name}
+      userName={state.data.user.name}
+      isDemo={state.data.company.isDemo}
+    >
+      <InvoiceFormClient {...props} />
+    </AppShell>
+  );
+}
+
+type InvoiceDetailBootstrap = BootstrapBase &
+  Omit<React.ComponentProps<typeof InvoiceDetailClient>, "company">;
+
+export function PenjualanDetailPagesClient() {
+  const id = usePathId();
+  const { state, retry } = useBootstrap<InvoiceDetailBootstrap>("penjualan-detail", id);
+  if (state.status === "loading") return <LoadingScreen />;
+  if (state.status === "error") return <ErrorScreen message={state.message} onRetry={retry} />;
+  const data = state.data;
+  return (
+    <Shell data={data}>
+      <InvoiceDetailClient
+        company={{
+          name: data.company.name,
+          address: data.company.address,
+          phone: data.company.phone,
+          email: data.company.email,
+        }}
+        invoice={data.invoice}
+        payments={data.payments}
+        cashAccounts={data.cashAccounts}
+        initialDate={data.initialDate}
+      />
+    </Shell>
   );
 }

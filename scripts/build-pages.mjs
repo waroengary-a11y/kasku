@@ -2,9 +2,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { execSync } from "node:child_process";
 
-// Build statis Cloudflare Pages (migrasi tahap 1 + 2):
+// Build statis Cloudflare Pages (migrasi tahap 1 + 2 + 3):
 // halaman publik (/, /login, /daftar, /tracking) + kasir,
-// pesanan-masuk, home di pages-app/ memakai ulang komponen client
+// pesanan-masuk, home + pembelian/biaya/penjualan (daftar, buat,
+// detail, edit), kehadiran, riwayat-shift di pages-app/ memakai
+// ulang komponen client
 // dari src/components; data dari API Worker same-origin.
 // Build Worker (npm run cf:build, OpenNext) TIDAK disentuh script ini.
 // Output: pages-app/out (build output directory di dashboard Pages).
@@ -45,9 +47,22 @@ execSync("npx next build pages-app", {
 fs.writeFileSync(
   path.join(outDir, "_redirects"),
   [
-    "# Tracking pelanggan: /tracking/[token] -> shell statis,",
+    "# Tracking pelanggan: /tracking/[token] -> shell statis.",
+    "# Tujuan bentuk direktori (/tracking/), BUKAN index.html:",
+    "# wrangler/Pages menolak tujuan .../index.html sebagai infinite",
+    "# loop (strip /index memicu aturan lagi) dan mengabaikannya.",
     "# token dibaca TrackingClient dari URL (URL tidak berubah).",
-    "/tracking/* /tracking/index.html 200",
+    "/tracking/* /tracking/ 200",
+    "# Detail/edit tahap 3: /pembelian/[id](/edit) dst -> shell statis,",
+    "# id dibaca client dari URL (URL tidak berubah). Aturan edit",
+    "# sebelum detail; aset statis nyata (/pembelian/buat) menang dari",
+    "# aturan wildcard ini di Pages.",
+    "/pembelian/*/edit /shell/pembelian-edit/ 200",
+    "/pembelian/* /shell/pembelian-detail/ 200",
+    "/biaya/*/edit /shell/biaya-edit/ 200",
+    "/biaya/* /shell/biaya-detail/ 200",
+    "/penjualan/*/edit /shell/penjualan-edit/ 200",
+    "/penjualan/* /shell/penjualan-detail/ 200",
     "# Pengalihan lama yang sama dengan app Worker.",
     "/beranda /home 302",
     "",
@@ -69,7 +84,7 @@ fs.writeFileSync(
   "utf8"
 );
 
-// 5. Verifikasi hasil: halaman tahap 1 + 2 wajib ada.
+// 5. Verifikasi hasil: halaman tahap 1 + 2 + 3 wajib ada.
 const required = [
   "index.html",
   "login/index.html",
@@ -78,6 +93,20 @@ const required = [
   "kasir/index.html",
   "pesanan-masuk/index.html",
   "home/index.html",
+  "pembelian/index.html",
+  "pembelian/buat/index.html",
+  "biaya/index.html",
+  "biaya/buat/index.html",
+  "penjualan/index.html",
+  "penjualan/buat/index.html",
+  "kehadiran/index.html",
+  "riwayat-shift/index.html",
+  "shell/pembelian-detail/index.html",
+  "shell/pembelian-edit/index.html",
+  "shell/biaya-detail/index.html",
+  "shell/biaya-edit/index.html",
+  "shell/penjualan-detail/index.html",
+  "shell/penjualan-edit/index.html",
   "_redirects",
   "_headers",
   "sw.js",
