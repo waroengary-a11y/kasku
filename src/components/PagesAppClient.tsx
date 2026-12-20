@@ -31,6 +31,26 @@ import { ExpenseDetailClient } from "@/components/ExpenseDetailClient";
 import { InvoiceFormClient } from "@/components/InvoiceFormClient";
 import { InvoiceDetailClient } from "@/components/InvoiceDetailClient";
 import type { ChannelId, ChannelSettingsPayload } from "@/lib/channel-settings";
+import { ReportsClient } from "@/components/ReportsClient";
+import { PembelianPerItemClient } from "@/components/PembelianPerItemClient";
+import { PembelianPerVendorClient } from "@/components/PembelianPerVendorClient";
+import { PenjualanPerItemClient } from "@/components/PenjualanPerItemClient";
+import { PenjualanPerPelangganClient } from "@/components/PenjualanPerPelangganClient";
+import { ProductsClient } from "@/components/ProductsClient";
+import { PusatHargaClient } from "@/components/PusatHargaClient";
+import { ResepClient } from "@/components/ResepClient";
+import { SettingsClient } from "@/components/SettingsClient";
+import { ChannelSettingsClient } from "@/components/ChannelSettingsClient";
+import { PaymentMappingClient } from "@/components/PaymentMappingClient";
+import { EmployeesClient } from "@/components/EmployeesClient";
+import { ContactsClient } from "@/components/ContactsClient";
+import { InventoryClient } from "@/components/InventoryClient";
+import { CashBankClient } from "@/components/CashBankClient";
+import { CashAccountDetailClient } from "@/components/CashAccountDetailClient";
+import { JournalsClient } from "@/components/JournalsClient";
+import { KonversiClient } from "@/components/KonversiClient";
+import { CompaniesClient } from "@/components/CompaniesClient";
+import { AccountsClient } from "@/components/AccountsClient";
 
 type Screen =
   | "kasir"
@@ -49,7 +69,28 @@ type Screen =
   | "penjualan-detail"
   | "penjualan-edit"
   | "kehadiran"
-  | "riwayat-shift";
+  | "riwayat-shift"
+  | "laporan"
+  | "laporan-pembelian-per-item"
+  | "laporan-pembelian-per-vendor"
+  | "laporan-penjualan-per-item"
+  | "laporan-penjualan-per-pelanggan"
+  | "produk"
+  | "pusat-harga"
+  | "resep"
+  | "pengaturan"
+  | "pengaturan-promo"
+  | "pengaturan-pemetaan-pembayaran"
+  | "pengaturan-karyawan"
+  | "kontak"
+  | "inventori"
+  | "kas-bank"
+  | "kas-bank-detail"
+  | "jurnal"
+  | "konversi"
+  | "perusahaan"
+  | "akun"
+  | "penggajian";
 
 // Rute yang sudah statis di Pages. redirectTo izin dari server yang
 // belum migrasi tidak diikuti (akan 404); tampilkan pesan jujur.
@@ -65,6 +106,26 @@ const MIGRATED_PATHS = new Set([
   "/penjualan",
   "/kehadiran",
   "/riwayat-shift",
+  "/laporan",
+  "/laporan/pembelian-per-item",
+  "/laporan/pembelian-per-vendor",
+  "/laporan/penjualan-per-item",
+  "/laporan/penjualan-per-pelanggan",
+  "/produk",
+  "/pusat-harga",
+  "/resep",
+  "/pengaturan",
+  "/pengaturan/promo",
+  "/pengaturan/pemetaan-pembayaran",
+  "/pengaturan/karyawan",
+  "/kontak",
+  "/inventori",
+  "/kas-bank",
+  "/jurnal",
+  "/konversi",
+  "/perusahaan",
+  "/akun",
+  "/penggajian",
 ]);
 
 interface BootstrapBase {
@@ -258,11 +319,15 @@ export function PesananMasukPagesClient() {
 }
 
 // Beranda: kasir memakai angka GET /api/pos/home (sumber yang sama
-// dengan Beranda APK), owner memakai GET /api/dashboard (4 widget
-// mobile). Dashboard owner desktop penuh menyusul tahap 4; di Pages
-// owner sementara melihat tampilan mobile yang sama seperti di HP.
+// dengan Beranda APK), owner mobile GET /api/dashboard (4 widget),
+// owner desktop GET /api/dashboard?view=desktop (9 field penuh).
+// isMobileView dari UA server di bootstrap home, persis SSR.
+interface HomeBootstrap extends BootstrapBase {
+  isMobileView?: boolean;
+}
+
 export function HomePagesClient() {
-  const { state, retry } = useBootstrap<BootstrapBase>("home");
+  const { state, retry } = useBootstrap<HomeBootstrap>("home");
   const [payload, setPayload] = useState<
     | { kind: "kasir"; data: CashierDashboardPayload }
     | { kind: "owner"; data: DashboardPayload }
@@ -331,6 +396,16 @@ export function HomePagesClient() {
               ),
             },
           });
+        } else if (base.isMobileView === false) {
+          // Desktop: payload 9 field penuh persis SSR /home.
+          const res = await fetch("/api/dashboard?view=desktop", { cache: "no-store" });
+          const data = await res.json().catch(() => ({}));
+          if (!alive) return;
+          if (!res.ok) {
+            setPayloadError(data.error || "Gagal memuat dashboard.");
+            return;
+          }
+          setPayload({ kind: "owner", data: data as DashboardPayload });
         } else {
           const res = await fetch("/api/dashboard", { cache: "no-store" });
           const data = await res.json().catch(() => ({}));
@@ -377,7 +452,7 @@ export function HomePagesClient() {
     // base berubah identitas tiap render bootstrap; kunci ulang hanya
     // saat user/company/isOwner/reload berubah.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [base?.user.userId, base?.company.id, base?.isOwner, reloadKey]);
+  }, [base?.user.userId, base?.company.id, base?.isOwner, base?.isMobileView, reloadKey]);
 
   if (state.status === "loading") return <LoadingScreen />;
   if (state.status === "error") return <ErrorScreen message={state.message} onRetry={retry} />;
@@ -413,7 +488,7 @@ export function HomePagesClient() {
         data={payload.data}
         companyName={base.company.name}
         userName={base.user.name}
-        isMobileView
+        isMobileView={base.isMobileView !== false}
       />
     </AppShell>
   );
@@ -694,5 +769,322 @@ export function PenjualanDetailPagesClient() {
         initialDate={data.initialDate}
       />
     </Shell>
+  );
+}
+
+// ---------------------------------------------------------------------
+// Tahap 4: laporan + sub-laporan, produk, pusat-harga, resep,
+// pengaturan (+promo/pemetaan tanpa AppShell, persis Worker),
+// karyawan, kontak, inventori, kas-bank (+detail shell), jurnal,
+// konversi, perusahaan, akun, penggajian (stub, menu tetap
+// tersembunyi). Komponen sama persis; props dari bootstrap tahap 4.
+// ---------------------------------------------------------------------
+
+function Stage4Shell<T extends BootstrapBase>({
+  screen,
+  id,
+  children,
+}: {
+  screen: Screen;
+  id?: string;
+  children: (data: T) => React.ReactNode;
+}) {
+  const { state, retry } = useBootstrap<T>(screen, id);
+  if (state.status === "loading") return <LoadingScreen />;
+  if (state.status === "error") return <ErrorScreen message={state.message} onRetry={retry} />;
+  return <Shell data={state.data}>{children(state.data)}</Shell>;
+}
+
+type LaporanBootstrap = BootstrapBase & React.ComponentProps<typeof ReportsClient>;
+
+export function LaporanPagesClient() {
+  return (
+    <Stage4Shell<LaporanBootstrap> screen="laporan">
+      {(data) => (
+        <ReportsClient
+          trialRows={data.trialRows}
+          sumTrialDebit={data.sumTrialDebit}
+          sumTrialCredit={data.sumTrialCredit}
+          ledgers={data.ledgers}
+        />
+      )}
+    </Stage4Shell>
+  );
+}
+
+export function LaporanPembelianPerItemPagesClient() {
+  return (
+    <Stage4Shell screen="laporan-pembelian-per-item">
+      {() => <PembelianPerItemClient />}
+    </Stage4Shell>
+  );
+}
+
+export function LaporanPembelianPerVendorPagesClient() {
+  return (
+    <Stage4Shell screen="laporan-pembelian-per-vendor">
+      {() => <PembelianPerVendorClient />}
+    </Stage4Shell>
+  );
+}
+
+export function LaporanPenjualanPerItemPagesClient() {
+  return (
+    <Stage4Shell screen="laporan-penjualan-per-item">
+      {() => <PenjualanPerItemClient />}
+    </Stage4Shell>
+  );
+}
+
+export function LaporanPenjualanPerPelangganPagesClient() {
+  return (
+    <Stage4Shell screen="laporan-penjualan-per-pelanggan">
+      {() => <PenjualanPerPelangganClient />}
+    </Stage4Shell>
+  );
+}
+
+type ProdukBootstrap = BootstrapBase & React.ComponentProps<typeof ProductsClient>;
+
+export function ProdukPagesClient() {
+  return (
+    <Stage4Shell<ProdukBootstrap> screen="produk">
+      {(data) => (
+        <ProductsClient
+          initialProducts={data.initialProducts}
+          initialCategories={data.initialCategories}
+          accounts={data.accounts}
+          initialUnitConversions={data.initialUnitConversions}
+          initialRecipes={data.initialRecipes}
+          initialUpPrices={data.initialUpPrices}
+        />
+      )}
+    </Stage4Shell>
+  );
+}
+
+type PusatHargaBootstrap = BootstrapBase & React.ComponentProps<typeof PusatHargaClient>;
+
+export function PusatHargaPagesClient() {
+  return (
+    <Stage4Shell<PusatHargaBootstrap> screen="pusat-harga">
+      {(data) => (
+        <PusatHargaClient
+          initialProducts={data.initialProducts}
+          initialRecipes={data.initialRecipes}
+          initialUnitConversions={data.initialUnitConversions}
+          initialUpPrices={data.initialUpPrices}
+          initialProductChannelVisibility={data.initialProductChannelVisibility}
+          initialStrikePromos={data.initialStrikePromos}
+          stockAvgCosts={data.stockAvgCosts}
+          latestPurchaseCosts={data.latestPurchaseCosts}
+        />
+      )}
+    </Stage4Shell>
+  );
+}
+
+type ResepBootstrap = BootstrapBase & React.ComponentProps<typeof ResepClient>;
+
+export function ResepPagesClient() {
+  return (
+    <Stage4Shell<ResepBootstrap> screen="resep">
+      {(data) => (
+        <ResepClient
+          initialProducts={data.initialProducts}
+          initialRecipes={data.initialRecipes}
+          initialUnitConversions={data.initialUnitConversions}
+          stockAvgCosts={data.stockAvgCosts}
+          latestPurchaseCosts={data.latestPurchaseCosts}
+        />
+      )}
+    </Stage4Shell>
+  );
+}
+
+type KonversiBootstrap = BootstrapBase & React.ComponentProps<typeof KonversiClient>;
+
+export function KonversiPagesClient() {
+  return (
+    <Stage4Shell<KonversiBootstrap> screen="konversi">
+      {(data) => (
+        <KonversiClient
+          initialProducts={data.initialProducts}
+          initialUnitConversions={data.initialUnitConversions}
+          stockAvgCosts={data.stockAvgCosts}
+          latestPurchaseCosts={data.latestPurchaseCosts}
+        />
+      )}
+    </Stage4Shell>
+  );
+}
+
+interface PengaturanBootstrap extends BootstrapBase {
+  settingsUser: React.ComponentProps<typeof SettingsClient>["user"];
+  settingsCompany: React.ComponentProps<typeof SettingsClient>["company"];
+}
+
+export function PengaturanPagesClient() {
+  const { state, retry } = useBootstrap<PengaturanBootstrap>("pengaturan");
+  if (state.status === "loading") return <LoadingScreen />;
+  if (state.status === "error") return <ErrorScreen message={state.message} onRetry={retry} />;
+  const data = state.data;
+  // AppShell userName dari tabel User (settingsUser), persis Worker.
+  return (
+    <AppShell
+      companyName={data.company.name}
+      userName={data.settingsUser.name}
+      isDemo={data.company.isDemo}
+    >
+      <SettingsClient isOwner={data.isOwner} user={data.settingsUser} company={data.settingsCompany} />
+    </AppShell>
+  );
+}
+
+type PromoBootstrap = BootstrapBase & React.ComponentProps<typeof ChannelSettingsClient>;
+
+// Tanpa AppShell, persis halaman Worker pengaturan/promo.
+export function PengaturanPromoPagesClient() {
+  const { state, retry } = useBootstrap<PromoBootstrap>("pengaturan-promo");
+  if (state.status === "loading") return <LoadingScreen />;
+  if (state.status === "error") return <ErrorScreen message={state.message} onRetry={retry} />;
+  return (
+    <ChannelSettingsClient initialSettings={state.data.initialSettings} products={state.data.products} />
+  );
+}
+
+type PemetaanBootstrap = BootstrapBase & React.ComponentProps<typeof PaymentMappingClient>;
+
+// Tanpa AppShell, persis halaman Worker; menu tetap tersembunyi.
+export function PengaturanPemetaanPagesClient() {
+  const { state, retry } = useBootstrap<PemetaanBootstrap>("pengaturan-pemetaan-pembayaran");
+  if (state.status === "loading") return <LoadingScreen />;
+  if (state.status === "error") return <ErrorScreen message={state.message} onRetry={retry} />;
+  return (
+    <PaymentMappingClient accounts={state.data.accounts} initialMappings={state.data.initialMappings} />
+  );
+}
+
+type KaryawanBootstrap = BootstrapBase & React.ComponentProps<typeof EmployeesClient>;
+
+export function PengaturanKaryawanPagesClient() {
+  return (
+    <Stage4Shell<KaryawanBootstrap> screen="pengaturan-karyawan">
+      {(data) => <EmployeesClient initialEmployees={data.initialEmployees} />}
+    </Stage4Shell>
+  );
+}
+
+type KontakBootstrap = BootstrapBase & React.ComponentProps<typeof ContactsClient>;
+
+export function KontakPagesClient() {
+  return (
+    <Stage4Shell<KontakBootstrap> screen="kontak">
+      {(data) => <ContactsClient initialContacts={data.initialContacts} />}
+    </Stage4Shell>
+  );
+}
+
+type InventoriBootstrap = BootstrapBase & React.ComponentProps<typeof InventoryClient>;
+
+export function InventoriPagesClient() {
+  return (
+    <Stage4Shell<InventoriBootstrap> screen="inventori">
+      {(data) => (
+        <InventoryClient
+          initialStocks={data.initialStocks}
+          initialMovements={data.initialMovements}
+          initialWarehouses={data.initialWarehouses}
+          products={data.products}
+          initialDate={data.initialDate}
+          unitConversions={data.unitConversions}
+          initialMinStocks={data.initialMinStocks}
+        />
+      )}
+    </Stage4Shell>
+  );
+}
+
+type KasBankBootstrap = BootstrapBase & React.ComponentProps<typeof CashBankClient>;
+
+export function KasBankPagesClient() {
+  return (
+    <Stage4Shell<KasBankBootstrap> screen="kas-bank">
+      {(data) => (
+        <CashBankClient
+          cashAccounts={data.cashAccounts}
+          allAccounts={data.allAccounts}
+          transfers={data.transfers}
+          initialDate={data.initialDate}
+        />
+      )}
+    </Stage4Shell>
+  );
+}
+
+type KasBankDetailBootstrap = BootstrapBase &
+  React.ComponentProps<typeof CashAccountDetailClient>;
+
+export function KasBankDetailPagesClient() {
+  const id = usePathId();
+  return (
+    <Stage4Shell<KasBankDetailBootstrap> screen="kas-bank-detail" id={id}>
+      {(data) => (
+        <CashAccountDetailClient
+          account={data.account}
+          movements={data.movements}
+          cashAccounts={data.cashAccounts}
+          allAccounts={data.allAccounts}
+          summary={data.summary}
+          initialDate={data.initialDate}
+        />
+      )}
+    </Stage4Shell>
+  );
+}
+
+type JurnalBootstrap = BootstrapBase & React.ComponentProps<typeof JournalsClient>;
+
+export function JurnalPagesClient() {
+  return (
+    <Stage4Shell<JurnalBootstrap> screen="jurnal">
+      {(data) => (
+        <JournalsClient
+          initialJournals={data.initialJournals}
+          accounts={data.accounts}
+          contacts={data.contacts}
+        />
+      )}
+    </Stage4Shell>
+  );
+}
+
+type PerusahaanBootstrap = BootstrapBase & React.ComponentProps<typeof CompaniesClient>;
+
+export function PerusahaanPagesClient() {
+  return (
+    <Stage4Shell<PerusahaanBootstrap> screen="perusahaan">
+      {(data) => (
+        <CompaniesClient initialCompanies={data.initialCompanies} initialActiveId={data.initialActiveId} />
+      )}
+    </Stage4Shell>
+  );
+}
+
+type AkunBootstrap = BootstrapBase & React.ComponentProps<typeof AccountsClient>;
+
+export function AkunPagesClient() {
+  return (
+    <Stage4Shell<AkunBootstrap> screen="akun">
+      {(data) => <AccountsClient initialAccounts={data.initialAccounts} />}
+    </Stage4Shell>
+  );
+}
+
+export function PenggajianPagesClient() {
+  return (
+    <Stage4Shell screen="penggajian">
+      {() => <WorkforceModuleClient module="payroll" />}
+    </Stage4Shell>
   );
 }

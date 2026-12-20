@@ -12,10 +12,21 @@ import {
 } from "@/lib/permissions";
 import { getOwnOpenShiftCashAccount } from "@/lib/pos-shift";
 import { getRecentCashierShifts } from "@/lib/cashier-shifts";
+import { getTrialBalance } from "@/lib/accounting";
+import { getLatestPurchaseCostsByProduct, getLatestPurchaseCostsByStock, stockCostKey } from "@/lib/stock-cost";
+import { resolveStockUnitCost } from "@/lib/recipe-expansion";
+import {
+  DEFAULT_EMPLOYEE_PERMISSIONS,
+  parsePermissionMap,
+} from "@/lib/permissions";
+import { userAgent } from "next/server";
 
 // Data awal halaman app versi statis (Cloudflare Pages, migrasi tahap 2:
 // kasir, pesanan masuk, beranda; tahap 3: pembelian, biaya, penjualan
-// termasuk buat/detail/edit, kehadiran, riwayat-shift). Satu request
+// termasuk buat/detail/edit, kehadiran, riwayat-shift; tahap 4:
+// laporan + sub-laporan, produk, pusat-harga, resep, pengaturan +
+// promo + pemetaan + karyawan, kontak, inventori, kas-bank + detail,
+// jurnal, konversi, perusahaan, akun, penggajian). Satu request
 // menggantikan render SSR pembungkus halaman Worker: query-nya MENIRU
 // PERSIS halaman Worker yang bersangkutan dan gerbang sesi/izinnya.
 // Angka beranda kasir sendiri tetap
@@ -42,6 +53,27 @@ const SCREENS = [
   "penjualan-edit",
   "kehadiran",
   "riwayat-shift",
+  "laporan",
+  "laporan-pembelian-per-item",
+  "laporan-pembelian-per-vendor",
+  "laporan-penjualan-per-item",
+  "laporan-penjualan-per-pelanggan",
+  "produk",
+  "pusat-harga",
+  "resep",
+  "pengaturan",
+  "pengaturan-promo",
+  "pengaturan-pemetaan-pembayaran",
+  "pengaturan-karyawan",
+  "kontak",
+  "inventori",
+  "kas-bank",
+  "kas-bank-detail",
+  "jurnal",
+  "konversi",
+  "perusahaan",
+  "akun",
+  "penggajian",
 ] as const;
 type Screen = (typeof SCREENS)[number];
 
@@ -62,7 +94,41 @@ const SCREEN_PERMISSION: Partial<Record<Screen, PagePermission>> = {
   "penjualan-edit": "sales",
   kehadiran: "attendance",
   "riwayat-shift": "shifts",
+  laporan: "reports",
+  "laporan-pembelian-per-item": "reports",
+  "laporan-pembelian-per-vendor": "reports",
+  "laporan-penjualan-per-item": "reports",
+  "laporan-penjualan-per-pelanggan": "reports",
+  produk: "products",
+  "pusat-harga": "products",
+  resep: "recipes",
+  pengaturan: "settings",
+  "pengaturan-promo": "channelSettings",
+  "pengaturan-pemetaan-pembayaran": "paymentMapping",
+  kontak: "contacts",
+  inventori: "inventory",
+  "kas-bank": "cashBank",
+  "kas-bank-detail": "cashBank",
+  jurnal: "journals",
+  konversi: "conversions",
+  perusahaan: "companies",
+  akun: "accounts",
+  penggajian: "payroll",
 };
+
+// Screen tahap 4 yang datanya di stage4Bootstrap; sub-laporan +
+// penggajian base saja (client fetch API sendiri / stub).
+const STAGE4_SCREENS = new Set<Screen>([
+  "laporan", "produk", "pusat-harga", "resep", "pengaturan",
+  "pengaturan-promo", "pengaturan-pemetaan-pembayaran",
+  "pengaturan-karyawan", "kontak", "inventori", "kas-bank",
+  "kas-bank-detail", "jurnal", "konversi", "perusahaan", "akun",
+]);
+const BASE_ONLY_SCREENS = new Set<Screen>([
+  "laporan-pembelian-per-item", "laporan-pembelian-per-vendor",
+  "laporan-penjualan-per-item", "laporan-penjualan-per-pelanggan",
+  "penggajian",
+]);
 
 export async function GET(request: Request) {
   try {
@@ -87,6 +153,14 @@ export async function GET(request: Request) {
     if ((screen === "kasir" || screen === "pesanan-masuk") && !isOwner && !hasPagePermission(session.permissions, "pos")) {
       return NextResponse.json(
         { error: "Tidak memiliki akses Kasir POS.", redirectTo: getFirstAllowedPage(session.permissions) },
+        { status: 403 }
+      );
+    }
+    // Karyawan owner-only persis halaman Worker: non-owner -> /home,
+    // bukan halaman pertama yang diizinkan.
+    if (screen === "pengaturan-karyawan" && !isOwner) {
+      return NextResponse.json(
+        { error: "Halaman karyawan khusus owner.", redirectTo: "/home" },
         { status: 403 }
       );
     }
@@ -134,9 +208,22 @@ export async function GET(request: Request) {
     };
 
     if (screen === "home") {
-      return NextResponse.json(base);
+      // isMobileView dari UA request, persis cabang owner SSR /home
+      // (mobile/tablet = mobile, selain itu desktop). UA diteruskan
+      // apa adanya oleh proxy Pages Function.
+      const deviceType = userAgent({ headers: request.headers }).device.type;
+      return NextResponse.json({
+        ...base,
+        isMobileView: deviceType === "mobile" || deviceType === "tablet",
+      });
     }
 
+    if (BASE_ONLY_SCREENS.has(screen)) {
+      return NextResponse.json(base);
+    }
+    if (STAGE4_SCREENS.has(screen)) {
+      return stage4Bootstrap(screen, id, base, session.userId);
+    }
     if (screenPermission) {
       return stage3Bootstrap(screen, id, base, session.userId, isOwner);
     }
@@ -817,4 +904,612 @@ async function stage3Bootstrap(
     cashAccounts,
     initialDate: todayAndDue().initialDate,
   });
+}
+
+// ---------------------------------------------------------------------
+// Tahap 4: laporan, produk, pusat-harga, resep, pengaturan (+promo,
+// pemetaan, karyawan), kontak, inventori, kas-bank (+detail),
+// jurnal, konversi, perusahaan, akun. Setiap cabang meniru query +
+// pemetaan props halaman Worker-nya persis, termasuk definisi
+// latestPurchaseCosts yang BERBEDA antara pusat-harga (seluruh
+// riwayat PURCHASE, unitCost 0 ikut) dan resep/konversi (helper
+// window SQL, hanya > 0). getTrialBalance bisa menulis snapshot
+// cache saldo (sama seperti SSR) — bukan tulisan bisnis.
+// ---------------------------------------------------------------------
+
+const MONTH_NAMES_ID = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agt", "Sep", "Okt", "Nov", "Des"];
+
+type StockRow = { productId: string; avgCost: unknown; qtyOnHand: unknown };
+
+function stockAvgCostsOf(stocks: StockRow[]) {
+  const stockAvgCosts: Record<string, number> = {};
+  for (const s of stocks) {
+    const avg = Number(s.avgCost);
+    if (avg > 0 && (!stockAvgCosts[s.productId] || Number(s.qtyOnHand) > 0)) {
+      stockAvgCosts[s.productId] = avg;
+    }
+  }
+  return stockAvgCosts;
+}
+
+async function stage4Bootstrap(
+  screen: Screen,
+  id: string,
+  base: BootstrapBase,
+  userId: string
+) {
+  const companyId = base.company.id;
+
+  if (screen === "laporan") {
+    const { rows, sumTrialDebit, sumTrialCredit } = await getTrialBalance(companyId);
+    const latestLines = await prisma.journalLine.findMany({
+      where: { journalEntry: { companyId, status: "POSTED" } },
+      select: {
+        id: true,
+        accountId: true,
+        description: true,
+        debit: true,
+        credit: true,
+        journalEntry: { select: { entryNo: true, transDate: true, memo: true } },
+        contact: { select: { name: true } },
+      },
+      orderBy: [{ journalEntry: { transDate: "desc" } }, { journalEntry: { createdAt: "desc" } }],
+      take: 500,
+    });
+    const lines = [...latestLines].reverse();
+    const linesByAccount = new Map<string, typeof lines>();
+    for (const l of lines) {
+      const arr = linesByAccount.get(l.accountId);
+      if (arr) arr.push(l);
+      else linesByAccount.set(l.accountId, [l]);
+    }
+    const ledgers = rows.map(
+      (acc: { id: string; code: string; name: string; normalBalance: string; endingBalance: number }) => {
+        const accLines = linesByAccount.get(acc.id) ?? [];
+        const signed = (d: number, c: number) => (acc.normalBalance === "DEBIT" ? d - c : c - d);
+        const shownNet = accLines.reduce((sum, l) => sum + signed(Number(l.debit), Number(l.credit)), 0);
+        let running = acc.endingBalance - shownNet;
+        const movements = accLines.map((l) => {
+          const d = Number(l.debit);
+          const c = Number(l.credit);
+          running += signed(d, c);
+          return {
+            id: l.id,
+            entryNo: l.journalEntry.entryNo,
+            transDate: l.journalEntry.transDate.toISOString(),
+            memo: l.journalEntry.memo,
+            description: l.description,
+            contactName: l.contact?.name ?? null,
+            debit: d,
+            credit: c,
+            balance: running,
+          };
+        });
+        return {
+          account: { id: acc.id, code: acc.code, name: acc.name, normalBalance: acc.normalBalance },
+          endingBalance: running,
+          movements,
+        };
+      }
+    );
+    return NextResponse.json({ ...base, trialRows: rows, sumTrialDebit, sumTrialCredit, ledgers });
+  }
+
+  if (screen === "produk") {
+    const [products, categories, accounts, channelSettings] = await Promise.all([
+      prisma.product.findMany({ where: { companyId }, include: { category: true }, orderBy: { name: "asc" } }),
+      prisma.productCategory.findMany({ where: { companyId }, orderBy: { name: "asc" } }),
+      prisma.account.findMany({
+        where: { companyId },
+        select: { id: true, code: true, name: true, category: true },
+        orderBy: { code: "asc" },
+      }),
+      getChannelSettings(companyId),
+    ]);
+    return NextResponse.json({
+      ...base,
+      initialProducts: products.map((p: {
+        id: string; imageKey: string | null; sku: string; barcode: string | null; name: string;
+        type: string; unit: string; buyPrice: unknown; sellPrice: unknown; isPurchased: boolean;
+        isSold: boolean; trackInventory: boolean; purchaseAccountId: string | null;
+        salesAccountId: string | null; categoryId: string | null;
+        category: { id: string; companyId: string; name: string } | null;
+      }) => ({
+        id: p.id, imageKey: p.imageKey, sku: p.sku, barcode: p.barcode, name: p.name,
+        type: p.type, unit: p.unit, buyPrice: Number(p.buyPrice), sellPrice: Number(p.sellPrice),
+        isPurchased: p.isPurchased, isSold: p.isSold, trackInventory: p.trackInventory,
+        purchaseAccountId: p.purchaseAccountId, salesAccountId: p.salesAccountId,
+        categoryId: p.categoryId, category: p.category,
+      })),
+      initialCategories: categories,
+      accounts,
+      initialUnitConversions: channelSettings.unitConversions ?? {},
+      initialRecipes: channelSettings.recipes ?? {},
+      initialUpPrices: channelSettings.upPrices ?? {},
+    });
+  }
+
+  if (screen === "pusat-harga" || screen === "resep" || screen === "konversi") {
+    const [products, channelSettings, stocks, latestPurchases] = await Promise.all([
+      prisma.product.findMany({ where: { companyId }, orderBy: { name: "asc" } }),
+      getChannelSettings(companyId),
+      prisma.warehouseStock.findMany({
+        where: { warehouse: { companyId } },
+        select: { productId: true, avgCost: true, qtyOnHand: true },
+      }),
+      screen === "pusat-harga"
+        ? prisma.stockMovement.findMany({
+            where: { sourceType: "PURCHASE", product: { companyId } },
+            orderBy: { movementDate: "desc" },
+            select: { productId: true, unitCost: true },
+          })
+        : getLatestPurchaseCostsByProduct(companyId),
+    ]);
+    const stockAvgCosts = stockAvgCostsOf(stocks);
+    let latestPurchaseCosts: Record<string, number>;
+    if (screen === "pusat-harga") {
+      latestPurchaseCosts = {};
+      for (const movement of latestPurchases as Array<{ productId: string; unitCost: unknown }>) {
+        if (!(movement.productId in latestPurchaseCosts)) {
+          latestPurchaseCosts[movement.productId] = Number(movement.unitCost);
+        }
+      }
+    } else {
+      latestPurchaseCosts = Object.fromEntries(latestPurchases as Map<string, number>);
+    }
+    type P = {
+      id: string; name: string; sku: string; unit: string; buyPrice: unknown;
+      sellPrice: unknown; isPurchased: boolean; isSold: boolean;
+      trackInventory: boolean; categoryId: string | null;
+    };
+    if (screen === "pusat-harga") {
+      return NextResponse.json({
+        ...base,
+        initialProducts: (products as P[]).map((p) => ({
+          id: p.id, name: p.name, sku: p.sku, unit: p.unit,
+          buyPrice: Number(p.buyPrice), sellPrice: Number(p.sellPrice),
+          isPurchased: p.isPurchased, isSold: p.isSold,
+          trackInventory: p.trackInventory, categoryId: p.categoryId,
+        })),
+        initialRecipes: channelSettings.recipes ?? {},
+        initialUnitConversions: channelSettings.unitConversions ?? {},
+        initialUpPrices: channelSettings.upPrices ?? {},
+        initialProductChannelVisibility: channelSettings.productChannelVisibility ?? {},
+        initialStrikePromos: channelSettings.strikePromos ?? {},
+        stockAvgCosts,
+        latestPurchaseCosts,
+      });
+    }
+    if (screen === "resep") {
+      return NextResponse.json({
+        ...base,
+        initialProducts: (products as P[]).map((p) => ({
+          id: p.id, name: p.name, unit: p.unit,
+          buyPrice: Number(p.buyPrice), sellPrice: Number(p.sellPrice),
+          isPurchased: p.isPurchased, isSold: p.isSold,
+          trackInventory: p.trackInventory, categoryId: p.categoryId,
+        })),
+        initialRecipes: channelSettings.recipes ?? {},
+        initialUnitConversions: channelSettings.unitConversions ?? {},
+        stockAvgCosts,
+        latestPurchaseCosts,
+      });
+    }
+    return NextResponse.json({
+      ...base,
+      initialProducts: (products as P[]).map((p) => ({
+        id: p.id, name: p.name, unit: p.unit,
+        buyPrice: Number(p.buyPrice),
+        isPurchased: p.isPurchased, trackInventory: p.trackInventory,
+      })),
+      initialUnitConversions: channelSettings.unitConversions ?? {},
+      stockAvgCosts,
+      latestPurchaseCosts,
+    });
+  }
+
+  if (screen === "pengaturan") {
+    const [fullCompany, currentUser] = await Promise.all([
+      prisma.company.findUniqueOrThrow({
+        where: { id: companyId },
+        include: {
+          numberSequences: true,
+          taxes: true,
+          paymentTerms: true,
+          accountMappings: { include: { account: true } },
+        },
+      }),
+      prisma.user.findUnique({ where: { id: userId }, select: { name: true, email: true } }),
+    ]);
+    return NextResponse.json({
+      ...base,
+      settingsUser: {
+        name: currentUser?.name || base.user.name,
+        email: currentUser?.email || base.user.email,
+      },
+      settingsCompany: {
+        name: fullCompany.name,
+        npwp: fullCompany.npwp,
+        phone: fullCompany.phone,
+        email: fullCompany.email,
+        address: fullCompany.address,
+        lockDate: fullCompany.lockDate ? fullCompany.lockDate.toISOString() : null,
+        numberSequences: fullCompany.numberSequences.map((s: { docType: string; prefix: string; nextNumber: number }) => ({
+          docType: s.docType, prefix: s.prefix, nextNumber: s.nextNumber,
+        })),
+        taxes: fullCompany.taxes.map((t: { id: string; name: string; rate: unknown; type: string }) => ({
+          id: t.id, name: t.name, rate: Number(t.rate), type: t.type,
+        })),
+        paymentTerms: fullCompany.paymentTerms.map((p: { id: string; name: string; days: number }) => ({
+          id: p.id, name: p.name, days: p.days,
+        })),
+        accountMappings: fullCompany.accountMappings.map((m: { mappingKey: string; account: { code: string; name: string } }) => ({
+          mappingKey: m.mappingKey,
+          account: { code: m.account.code, name: m.account.name },
+        })),
+      },
+    });
+  }
+
+  if (screen === "pengaturan-promo") {
+    const [products, settings] = await Promise.all([
+      prisma.product.findMany({
+        where: { companyId, isSold: true },
+        include: { category: true },
+        orderBy: { name: "asc" },
+      }),
+      getChannelSettings(companyId),
+    ]);
+    // initialSettings WAJIB payload penuh: client menyimpan POST
+    // seluruh objek; irisan akan menghapus recipes/konversi/dll.
+    return NextResponse.json({
+      ...base,
+      initialSettings: settings,
+      products: products.map((p: {
+        id: string; sku: string; name: string; unit: string;
+        sellPrice: unknown; buyPrice: unknown; category: { name: string } | null;
+      }) => ({
+        id: p.id, sku: p.sku, name: p.name, unit: p.unit,
+        sellPrice: Number(p.sellPrice), buyPrice: Number(p.buyPrice),
+        categoryName: p.category?.name ?? "Lainnya",
+      })),
+    });
+  }
+
+  if (screen === "pengaturan-pemetaan-pembayaran") {
+    const [accounts, settings] = await Promise.all([
+      prisma.account.findMany({
+        where: { companyId, isCashBank: true },
+        orderBy: { code: "asc" },
+        select: { id: true, code: true, name: true },
+      }),
+      getChannelSettings(companyId),
+    ]);
+    return NextResponse.json({
+      ...base,
+      accounts,
+      initialMappings: settings.paymentAccountMappings ?? {},
+    });
+  }
+
+  if (screen === "pengaturan-karyawan") {
+    const employees = await prisma.companyUser.findMany({
+      where: { companyId, role: { name: { startsWith: "Karyawan" } } },
+      include: {
+        user: { select: { id: true, name: true, email: true, createdAt: true } },
+        role: { select: { name: true, permissions: true } },
+      },
+      orderBy: { createdAt: "desc" },
+    });
+    return NextResponse.json({
+      ...base,
+      initialEmployees: employees.map((entry: {
+        id: string; isActive: boolean; createdAt: Date;
+        role: { name: string; permissions: string };
+        user: { id: string; name: string; email: string };
+      }) => ({
+        membershipId: entry.id,
+        isActive: entry.isActive,
+        createdAt: entry.createdAt.toISOString(),
+        roleName: entry.role.name,
+        permissions: { ...DEFAULT_EMPLOYEE_PERMISSIONS, ...parsePermissionMap(entry.role.permissions) },
+        salesChannels: parseEmployeeSalesChannels(entry.role.permissions),
+        user: { id: entry.user.id, name: entry.user.name, email: entry.user.email },
+      })),
+    });
+  }
+
+  if (screen === "kontak") {
+    const contacts = await prisma.contact.findMany({
+      where: { companyId },
+      orderBy: { name: "asc" },
+      take: 200,
+    });
+    return NextResponse.json({ ...base, initialContacts: contacts });
+  }
+
+  if (screen === "inventori") {
+    const today = new Date().toISOString().slice(0, 10);
+    const [stocks, movements, warehouses, products, channelSettings, latestPurchases] =
+      await Promise.all([
+        prisma.warehouseStock.findMany({
+          where: { warehouse: { companyId }, product: { isPurchased: true } },
+          include: {
+            warehouse: { select: { id: true, code: true, name: true } },
+            product: { select: { id: true, sku: true, name: true, unit: true, buyPrice: true, sellPrice: true } },
+          },
+          orderBy: [{ product: { name: "asc" } }],
+        }),
+        prisma.stockMovement.findMany({
+          where: { warehouse: { companyId } },
+          include: {
+            warehouse: { select: { id: true, name: true } },
+            product: { select: { id: true, sku: true, name: true, unit: true } },
+          },
+          orderBy: { movementDate: "desc" },
+          take: 50,
+        }),
+        prisma.warehouse.findMany({
+          where: { companyId },
+          orderBy: [{ isDefault: "desc" }, { name: "asc" }],
+        }),
+        prisma.product.findMany({
+          where: { companyId, isPurchased: true, trackInventory: true },
+          select: { id: true, sku: true, name: true, unit: true, buyPrice: true },
+          orderBy: { name: "asc" },
+        }),
+        getChannelSettings(companyId),
+        getLatestPurchaseCostsByStock(companyId),
+      ]);
+    const displayAvgCost = (
+      warehouseId: string,
+      productId: string,
+      avgCost: number,
+      buyPrice?: number | null
+    ) =>
+      resolveStockUnitCost({
+        avgCost,
+        latestPurchaseCost: latestPurchases.get(stockCostKey(warehouseId, productId)),
+        buyPrice,
+        conversionFactor: channelSettings.unitConversions?.[productId]?.conversionFactor,
+      });
+    const recipeProductIds = new Set(
+      Object.keys(channelSettings.recipes ?? {}).filter(
+        (rid) => (channelSettings.recipes?.[rid]?.length ?? 0) > 0
+      )
+    );
+    const visibleStocks = stocks.filter((s: { productId: string }) => !recipeProductIds.has(s.productId));
+    const visibleProducts = products.filter((p: { id: string }) => !recipeProductIds.has(p.id));
+    return NextResponse.json({
+      ...base,
+      initialStocks: visibleStocks.map((s: {
+        id: string; warehouseId: string; productId: string; qtyOnHand: unknown; avgCost: unknown;
+        warehouse: { id: string; code: string; name: string };
+        product: { id: string; sku: string; name: string; unit: string; buyPrice: unknown; sellPrice: unknown };
+      }) => ({
+        id: s.id,
+        warehouseId: s.warehouseId,
+        productId: s.productId,
+        qtyOnHand: Number(s.qtyOnHand),
+        avgCost: displayAvgCost(s.warehouseId, s.productId, Number(s.avgCost), Number(s.product.buyPrice)),
+        warehouse: s.warehouse,
+        product: { ...s.product, buyPrice: Number(s.product.buyPrice), sellPrice: Number(s.product.sellPrice) },
+      })),
+      initialMovements: movements.map((m: {
+        id: string; sourceType: string; qtyIn: unknown; qtyOut: unknown; unitCost: unknown;
+        movementDate: Date;
+        warehouse: { id: string; name: string };
+        product: { id: string; sku: string; name: string; unit: string };
+      }) => ({
+        id: m.id,
+        sourceType: m.sourceType,
+        qtyIn: Number(m.qtyIn),
+        qtyOut: Number(m.qtyOut),
+        unitCost: Number(m.unitCost),
+        movementDate: m.movementDate.toISOString(),
+        warehouse: m.warehouse,
+        product: m.product,
+      })),
+      initialWarehouses: warehouses,
+      products: visibleProducts.map((p: { buyPrice: unknown }) => ({ ...p, buyPrice: Number(p.buyPrice) })),
+      initialDate: today,
+      unitConversions: channelSettings.unitConversions ?? {},
+      initialMinStocks: channelSettings.minStocks ?? {},
+    });
+  }
+
+  if (screen === "kas-bank") {
+    const now = new Date();
+    const today = now.toISOString().slice(0, 10);
+    const months: Array<{ year: number; month: number; label: string }> = [];
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      months.push({ year: d.getFullYear(), month: d.getMonth(), label: MONTH_NAMES_ID[d.getMonth()] });
+    }
+    const [accounts, journalLines, transfers] = await Promise.all([
+      prisma.account.findMany({ where: { companyId }, orderBy: { code: "asc" } }),
+      prisma.journalLine.findMany({
+        where: { journalEntry: { companyId, status: "POSTED" } },
+        include: { journalEntry: { select: { transDate: true } } },
+        orderBy: { journalEntry: { transDate: "asc" } },
+      }),
+      prisma.cashTransfer.findMany({
+        where: { companyId },
+        orderBy: [{ transDate: "desc" }, { createdAt: "desc" }],
+      }),
+    ]);
+    type Acc = { id: string; code: string; name: string; category: string; isCashBank: boolean };
+    type Line = { accountId: string; debit: unknown; credit: unknown; journalEntry: { transDate: Date } };
+    const cashAccounts = (accounts as Acc[])
+      .filter((a) => a.isCashBank)
+      .map((acc) => {
+        const accLines = (journalLines as Line[]).filter((l) => l.accountId === acc.id);
+        // Rumus SSR persis: debit-credit tanpa normalBalance.
+        const balance = accLines.reduce((s, l) => s + Number(l.debit) - Number(l.credit), 0);
+        const series = months.map((m) => {
+          const endOfMonth = new Date(m.year, m.month + 1, 0, 23, 59, 59);
+          const val = accLines
+            .filter((l) => new Date(l.journalEntry.transDate) <= endOfMonth)
+            .reduce((s, l) => s + Number(l.debit) - Number(l.credit), 0);
+          return { label: m.label, value: val };
+        });
+        return { id: acc.id, code: acc.code, name: acc.name, category: acc.category, balance, series };
+      });
+    return NextResponse.json({
+      ...base,
+      cashAccounts,
+      allAccounts: (accounts as Acc[]).map((a) => ({ id: a.id, code: a.code, name: a.name })),
+      transfers: transfers.map((t: {
+        id: string; docNo: string; type: string; transDate: Date; amount: unknown; memo: string | null;
+      }) => ({
+        id: t.id, docNo: t.docNo, type: t.type,
+        transDate: t.transDate.toISOString(), amount: Number(t.amount), memo: t.memo,
+      })),
+      initialDate: today,
+    });
+  }
+
+  if (screen === "kas-bank-detail") {
+    const now = new Date();
+    const [account, accounts, lines] = await Promise.all([
+      prisma.account.findFirst({ where: { id, companyId } }),
+      prisma.account.findMany({ where: { companyId }, orderBy: { code: "asc" } }),
+      prisma.journalLine.findMany({
+        where: { accountId: id, journalEntry: { companyId } },
+        include: { journalEntry: true },
+        orderBy: [{ journalEntry: { transDate: "asc" } }, { journalEntry: { createdAt: "asc" } }],
+      }),
+    ]);
+    if (!account) return notFound();
+    let running = 0;
+    let totalInMonth = 0;
+    let totalOutMonth = 0;
+    const movements: Array<{
+      id: string; transDate: string; entryNo: string; memo: string;
+      description: string | null; debit: number; credit: number;
+      runningBalance: number; status: string;
+    }> = [];
+    for (const l of lines as Array<{
+      id: string; debit: unknown; credit: unknown; description: string | null;
+      journalEntry: { transDate: Date; entryNo: string; memo: string; status: string };
+    }>) {
+      const d = Number(l.debit);
+      const c = Number(l.credit);
+      if (l.journalEntry.status === "POSTED") {
+        running += d - c;
+        const dt = new Date(l.journalEntry.transDate);
+        if (dt.getFullYear() === now.getFullYear() && dt.getMonth() === now.getMonth()) {
+          totalInMonth += d;
+          totalOutMonth += c;
+        }
+      }
+      movements.push({
+        id: l.id,
+        transDate: l.journalEntry.transDate.toISOString(),
+        entryNo: l.journalEntry.entryNo,
+        memo: l.journalEntry.memo,
+        description: l.description,
+        debit: d,
+        credit: c,
+        runningBalance: running,
+        status: l.journalEntry.status,
+      });
+    }
+    type Acc = { id: string; code: string; name: string; isCashBank: boolean };
+    return NextResponse.json({
+      ...base,
+      account: { id: account.id, code: account.code, name: account.name },
+      movements: [...movements].reverse(),
+      cashAccounts: (accounts as Acc[])
+        .filter((a) => a.isCashBank)
+        .map((a) => ({ id: a.id, code: a.code, name: a.name })),
+      allAccounts: (accounts as Acc[]).map((a) => ({ id: a.id, code: a.code, name: a.name })),
+      summary: { balance: running, totalInMonth, totalOutMonth, netMonth: totalInMonth - totalOutMonth },
+      initialDate: now.toISOString().slice(0, 10),
+    });
+  }
+
+  if (screen === "jurnal") {
+    const [journals, accounts, contacts] = await Promise.all([
+      prisma.journalEntry.findMany({
+        where: { companyId },
+        orderBy: [{ transDate: "desc" }, { createdAt: "desc" }],
+        take: 100,
+        include: {
+          lines: {
+            include: {
+              account: { select: { id: true, code: true, name: true } },
+              contact: { select: { id: true, name: true } },
+            },
+          },
+        },
+      }),
+      prisma.account.findMany({
+        where: { companyId },
+        orderBy: { code: "asc" },
+        select: { id: true, code: true, name: true },
+      }),
+      prisma.contact.findMany({
+        where: { companyId },
+        orderBy: { name: "asc" },
+        select: { id: true, name: true, type: true },
+      }),
+    ]);
+    return NextResponse.json({
+      ...base,
+      initialJournals: journals.map((j: {
+        id: string; entryNo: string; transDate: Date; memo: string; sourceType: string;
+        lines: Array<{
+          id: string; debit: unknown; credit: unknown; description: string | null;
+          account: { id: string; code: string; name: string };
+          contact: { id: string; name: string } | null;
+        }>;
+      }) => ({
+        id: j.id,
+        entryNo: j.entryNo,
+        transDate: j.transDate.toISOString(),
+        memo: j.memo,
+        sourceType: j.sourceType,
+        lines: j.lines.map((l) => ({
+          id: l.id,
+          debit: Number(l.debit),
+          credit: Number(l.credit),
+          description: l.description,
+          account: l.account,
+          contact: l.contact,
+        })),
+      })),
+      accounts,
+      contacts,
+    });
+  }
+
+  if (screen === "perusahaan") {
+    const memberships = await prisma.companyUser.findMany({
+      where: { userId, isActive: true },
+      include: {
+        company: { select: { id: true, name: true, isDemo: true, createdAt: true } },
+        role: { select: { name: true } },
+      },
+      orderBy: { createdAt: "asc" },
+    });
+    return NextResponse.json({
+      ...base,
+      initialCompanies: memberships.map((m: {
+        company: { id: string; name: string; isDemo: boolean; createdAt: Date };
+        role: { name: string } | null;
+      }) => ({
+        id: m.company.id,
+        name: m.company.name,
+        isDemo: m.company.isDemo,
+        createdAt: m.company.createdAt.toISOString(),
+        roleName: m.role?.name || "Administrator",
+      })),
+      initialActiveId: companyId,
+    });
+  }
+
+  // screen === "akun"
+  const { rows } = await getTrialBalance(companyId);
+  return NextResponse.json({ ...base, initialAccounts: rows });
 }

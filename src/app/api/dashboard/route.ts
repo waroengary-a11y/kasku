@@ -56,7 +56,10 @@ function buildAgingBuckets(
   };
 }
 
-export async function GET() {
+export async function GET(request: Request) {
+  // ?view=desktop (migrasi Pages tahap 4): payload DashboardPayload
+  // 9 field penuh persis cabang desktop SSR /home. Tanpa parameter
+  // respons mobile 4 field TIDAK berubah (kontrak APK aman).
   try {
     const session = await getSession();
     if (!session) return NextResponse.json({ error: "Sesi tidak valid." }, { status: 401 });
@@ -68,6 +71,7 @@ export async function GET() {
     }
 
     const companyId = session.companyId;
+    const isDesktopView = new URL(request.url).searchParams.get("view") === "desktop";
     const now = new Date();
 
     // Last 6 months windows (sama seperti page.tsx)
@@ -132,7 +136,7 @@ export async function GET() {
     // strftime('%Y-%m') == getFullYear()/getMonth() JS (UTC di worker);
     // julianday() membandingkan instan yang sama seperti
     // `new Date(transDate) > endOfMonth`, termasuk sepersekian detik.
-    const [cashGrouped, monthlyAgg, openPurchases, openExpenses] = await Promise.all([
+    const [cashGrouped, monthlyAgg, openPurchases, openExpenses, queriedOpenSales, salesAgg] = await Promise.all([
       // Saldo kas/bank all-time: groupBy hanya akun kas/bank (sama
       // seperti getCashBankAccountsWithBalance, tanpa baca akun ulang).
       cashAccountIds.length === 0
@@ -151,6 +155,7 @@ export async function GET() {
           monthKey: string;
           debit: number;
           credit: number;
+          posNet: number;
           after0: number;
           after1: number;
           after2: number;
@@ -164,6 +169,7 @@ export async function GET() {
           strftime('%Y-%m', je."transDate") AS "monthKey",
           COALESCE(SUM(CAST(jl."debit" AS REAL)), 0) AS "debit",
           COALESCE(SUM(CAST(jl."credit" AS REAL)), 0) AS "credit",
+          COALESCE(SUM(CASE WHEN CAST(jl."debit" AS REAL) - CAST(jl."credit" AS REAL) > 0 THEN CAST(jl."debit" AS REAL) - CAST(jl."credit" AS REAL) ELSE 0 END), 0) AS "posNet",
           COALESCE(SUM(CASE WHEN julianday(je."transDate") > julianday(${endOfMonthStr[0]}) THEN CAST(jl."debit" AS REAL) - CAST(jl."credit" AS REAL) ELSE 0 END), 0) AS "after0",
           COALESCE(SUM(CASE WHEN julianday(je."transDate") > julianday(${endOfMonthStr[1]}) THEN CAST(jl."debit" AS REAL) - CAST(jl."credit" AS REAL) ELSE 0 END), 0) AS "after1",
           COALESCE(SUM(CASE WHEN julianday(je."transDate") > julianday(${endOfMonthStr[2]}) THEN CAST(jl."debit" AS REAL) - CAST(jl."credit" AS REAL) ELSE 0 END), 0) AS "after2",
@@ -185,6 +191,26 @@ export async function GET() {
         where: { companyId, status: { not: "PAID" } },
         select: { dueDate: true, transDate: true, grandTotal: true, paidAmount: true },
       }),
+      // Desktop saja (SSR mobile melewatinya demi hemat D1).
+      isDesktopView
+        ? prisma.salesInvoice.findMany({
+            where: { companyId, status: { in: ["OPEN", "PARTIAL"] } },
+            select: { dueDate: true, balanceDue: true, transDate: true },
+          })
+        : Promise.resolve(null),
+      isDesktopView
+        ? prisma.$queryRaw<Array<{ monthKey: string; count: number; total: number }>>`
+            SELECT
+              strftime('%Y-%m', "transDate") AS "monthKey",
+              COUNT(*) AS "count",
+              COALESCE(SUM(CAST("grandTotal" AS REAL)), 0) AS "total"
+            FROM "SalesInvoice"
+            WHERE "companyId" = ${companyId}
+              AND "status" <> 'VOID'
+              AND "transDate" >= ${new Date(months[0].year, months[0].month, 1).toISOString()}
+            GROUP BY strftime('%Y-%m', "transDate")
+          `
+        : Promise.resolve([] as Array<{ monthKey: string; count: number; total: number }>),
     ]);
 
     const cashAccounts = accounts.filter((a) => a.isCashBank);
@@ -283,11 +309,116 @@ export async function GET() {
       return { label: m.label, gross: pm.rev - pm.cogs, net: pm.rev - pm.cogs - pm.exp };
     });
 
+    if (!isDesktopView) {
+      return NextResponse.json({
+        cashWidgets,
+        apAging,
+        expenseBreakdown,
+        profitLossMonthly: { netProfitYear, series: plSeries },
+      });
+    }
+
+    // --- Cabang desktop: derivasi persis SSR /home owner desktop ---
+    const openSales = queriedOpenSales ?? [];
+    const arAging = buildAgingBuckets(
+      openSales.map((x: { dueDate: Date; balanceDue: unknown }) => ({
+        dueDate: x.dueDate,
+        balanceDue: Number(x.balanceDue),
+      })),
+      now
+    );
+    // Donut biaya desktop memakai posNet per baris jurnal (SSR),
+    // beda dari mobile API (neto per akun) — dipertahankan per view.
+    const desktopExpenses = new Map<string, number>();
+    for (const row of monthlyAgg) {
+      if (row.monthKey !== currentMonthKey) continue;
+      const acc = accountById.get(row.accountId);
+      if (!acc || acc.category !== "expense") continue;
+      const val = Number(row.posNet);
+      if (val > 0) desktopExpenses.set(acc.name, (desktopExpenses.get(acc.name) || 0) + val);
+    }
+    const desktopSlices = Array.from(desktopExpenses.entries())
+      .map(([name, value]) => ({ name, value }))
+      .sort((a, b) => b.value - a.value);
+    const salesByMonth = new Map<string, { monthKey: string; count: number; total: number }>(
+      (salesAgg as Array<{ monthKey: string; count: number; total: number }>).map((r) => [r.monthKey, r] as const)
+    );
+    const prevMonthKey = monthKeyOf({ year: prevMonthDate.getFullYear(), month: prevMonthDate.getMonth() });
+    const cashFlowMonthly = months.map((m, i) => {
+      let cashIn = 0;
+      let cashOut = 0;
+      for (const row of monthlyAgg) {
+        if (row.monthKey !== monthKeys[i]) continue;
+        const acc = accountById.get(row.accountId);
+        if (!acc || !acc.isCashBank || acc.category !== "asset") continue;
+        cashIn += Number(row.debit);
+        cashOut += Number(row.credit);
+      }
+      return { label: m.label, inVal: cashIn, outVal: cashOut, net: cashIn - cashOut };
+    });
+    const salesSeries = months.map((m, i) => {
+      const monthSales = salesByMonth.get(monthKeys[i]);
+      return { label: m.label, value: monthSales ? Number(monthSales.total) : 0 };
+    });
+    const arApSeries = months.map((m) => {
+      const monthAr = openSales
+        .filter((x: { transDate: Date }) => {
+          const d = new Date(x.transDate);
+          return d.getFullYear() === m.year && d.getMonth() === m.month;
+        })
+        .reduce((sum: number, x: { balanceDue: unknown }) => sum + Number(x.balanceDue), 0);
+      const monthAp = openPayables
+        .filter((x) => {
+          const d = new Date(x.transDate);
+          return d.getFullYear() === m.year && d.getMonth() === m.month;
+        })
+        .reduce((sum, x) => sum + x.balanceDue, 0);
+      return { label: m.label, ar: monthAr, ap: monthAp, net: monthAr - monthAp };
+    });
+    const netAccountMovements = accounts
+      .filter((a) => a.isCashBank || a.subCategory === "piutang" || a.subCategory === "utang_usaha")
+      .map((acc) => {
+        const calc = (fn: (monthKey: string) => boolean) =>
+          monthlyAgg
+            .filter((r: { accountId: string; monthKey: string }) => r.accountId === acc.id && fn(r.monthKey))
+            .reduce(
+              (sum: number, r: { debit: number; credit: number }) =>
+                sum + (acc.normalBalance === "DEBIT" ? Number(r.debit) - Number(r.credit) : Number(r.credit) - Number(r.debit)),
+              0
+            );
+        return {
+          id: acc.id,
+          code: acc.code,
+          name: acc.name,
+          thisMonth: calc((k) => k === currentMonthKey),
+          thisYear: calc((k) => k.startsWith(yearPrefix)),
+          lastMonth: calc((k) => k === prevMonthKey),
+        };
+      });
+    const thisMonthSales = salesByMonth.get(currentMonthKey);
     return NextResponse.json({
       cashWidgets,
       apAging,
-      expenseBreakdown,
+      arAging,
+      expenseBreakdown: {
+        slices: desktopSlices,
+        total: desktopSlices.reduce((sum, x) => sum + x.value, 0),
+      },
+      cashFlowMonthly,
       profitLossMonthly: { netProfitYear, series: plSeries },
+      netAccountMovements,
+      salesMonthly: {
+        thisMonthCount: thisMonthSales ? Number(thisMonthSales.count) : 0,
+        thisMonthTotal: thisMonthSales ? Number(thisMonthSales.total) : 0,
+        series: salesSeries,
+      },
+      arApMonthly: {
+        apCount: apAging.openCount,
+        apTotal: apAging.openTotal,
+        arCount: arAging.openCount,
+        arTotal: arAging.openTotal,
+        series: arApSeries,
+      },
     });
   } catch (e) {
     console.error("[dashboard] GET /api/dashboard gagal:", e);

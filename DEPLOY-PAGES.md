@@ -1,16 +1,22 @@
 # Deploy KASKU ke Cloudflare Pages
 
-Tahap 1 + 2 + 3 migrasi Pages (21 Des 2026). Proyek Pages live:
+Tahap 1 + 2 + 3 + 4 migrasi Pages (21 Des 2026). Proyek Pages live:
 `ayamary` (https://ayamary.pages.dev, dari GitHub
 `waroengary-a11y/kasku` branch main, build `npm run build:pages`,
 output `pages-app/out`). Proyek lama `kasku-pages` JANGAN dihapus
 dulu sampai ayamary terbukti end-to-end.
 Yang statis di Pages: `/` (menu self order), `/login`, `/daftar`,
-`/tracking/[token]`, `/kasir`, `/pesanan-masuk`, `/home` (beranda
-kasir; owner sementara tampilan mobile /api/dashboard, desktop
-penuh tahap 4), dan tahap 3: `/pembelian` + `/biaya` (Belanja,
+`/tracking/[token]`, `/kasir`, `/pesanan-masuk`, `/home` (beranda kasir;
+owner mobile /api/dashboard, owner desktop penuh
+/api/dashboard?view=desktop, isMobileView dari UA server), tahap 3: `/pembelian` + `/biaya` (Belanja,
 termasuk `/buat`, `/[id]`, `/[id]/edit`), `/penjualan` (termasuk
-buat/detail/edit), `/kehadiran`, `/riwayat-shift`. Detail/edit
+buat/detail/edit), `/kehadiran`, `/riwayat-shift`, dan tahap 4:
+`/laporan` + 4 sub-laporan, `/produk`, `/pusat-harga`, `/resep`,
+`/pengaturan` + `/promo` + `/pemetaan-pembayaran` + `/karyawan`,
+`/kontak`, `/inventori`, `/kas-bank` + `/kas-bank/[id]`, `/jurnal`,
+`/konversi`, `/perusahaan`, `/akun`, `/penggajian`. Menu yang
+disembunyikan (penggajian, akun, jurnal, konversi,
+pemetaan-pembayaran) tetap tersembunyi, hanya bisa via URL. Detail/edit
 disajikan shell statis lewat `_redirects` (tujuan bentuk direktori,
 bukan index.html — bentuk index.html ditolak Pages sebagai infinite
 loop), id dibaca client dari URL. Data awal semua layar app dari
@@ -62,13 +68,12 @@ satu panggilan API dihitung dua request Workers (Function + Worker
 tujuan); dengan service binding dihitung satu. Volume toko
 <100 transaksi/hari tetap jauh di bawah kuota 100 ribu/hari.
 
-## PENTING: halaman yang belum migrasi masih 404 di Pages
+## Semua halaman app sudah migrasi (tahap 4 selesai di kode)
 
-Kasir, pesanan masuk, beranda, Belanja (pembelian + biaya),
-penjualan, kehadiran, dan riwayat-shift sudah migrasi, tapi halaman
-app lain (laporan, produk, pusat harga, resep, pengaturan, dll —
-tahap 4) di Pages masih 404 jujur, termasuk tombol Laporan di nav
-kasir. Itu wajar sampai tahap 4 selesai, bukan error build.
+Seluruh halaman app kini statis di Pages; tombol Laporan di nav
+kasir hidup. Sisa tahap 5 bersih-bersih: Worker hanya API (halaman
+lama redirect ke Pages), hapus proyek dobel `kasku-pages`, pantau
+meter. Itu menunggu tes end-to-end sesudah reset kuota.
 `kasku.waroengary.workers.dev` tetap hidup sebagai alamat Worker
 penuh + API APK + rollback.
 
@@ -101,9 +106,15 @@ masih 429):
   harga + foto tampil, buka shift, checkout tunai/QRIS/split, cetak
   struk. Login owner -> `/home`. Sesi bertahan sesudah refresh
   (cookie same-origin).
-- `/home` beranda kasir angka sama seperti APK; nav bawah
-  Beranda-Belanja-Kasir-Pesanan-Laporan + balon tampil (Laporan
-  masih 404 sampai tahap 4).
+- `/home` beranda kasir angka sama seperti APK; owner desktop
+  dashboard 9 widget penuh, owner mobile 4 widget; nav bawah
+  Beranda-Belanja-Kasir-Pesanan-Laporan + balon tampil.
+- Tahap 4: laporan + 4 sub-laporan, produk, pusat-harga, resep,
+  pengaturan/promo (simpan promo tidak menghapus
+  recipes/konversi/pemetaan), karyawan (non-owner -> /home),
+  kontak, inventori, kas-bank + detail (refresh URL detail),
+  jurnal, konversi + pemetaan via URL langsung (menu tetap
+  tersembunyi), perusahaan, akun, penggajian.
 - Belanja: `/pembelian` daftar + tab Biaya, buat pembelian (akun kas
   shift terkunci untuk kasir), buka detail, edit, catat pembayaran;
   sama untuk `/biaya`. `/penjualan` daftar/buat/detail/edit.

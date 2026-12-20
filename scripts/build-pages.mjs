@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execSync } from "node:child_process";
 
-// Build statis Cloudflare Pages (migrasi tahap 1 + 2 + 3):
+// Build statis Cloudflare Pages (migrasi tahap 1 + 2 + 3 + 4):
 // halaman publik (/, /login, /daftar, /tracking) + kasir,
 // pesanan-masuk, home + pembelian/biaya/penjualan (daftar, buat,
 // detail, edit), kehadiran, riwayat-shift di pages-app/ memakai
@@ -63,6 +63,8 @@ fs.writeFileSync(
     "/biaya/* /shell/biaya-detail/ 200",
     "/penjualan/*/edit /shell/penjualan-edit/ 200",
     "/penjualan/* /shell/penjualan-detail/ 200",
+    "# Detail kas-bank tahap 4: /kas-bank/[id] -> shell statis.",
+    "/kas-bank/* /shell/kas-bank-detail/ 200",
     "# Pengalihan lama yang sama dengan app Worker.",
     "/beranda /home 302",
     "",
@@ -84,7 +86,7 @@ fs.writeFileSync(
   "utf8"
 );
 
-// 5. Verifikasi hasil: halaman tahap 1 + 2 + 3 wajib ada.
+// 5. Verifikasi hasil: halaman tahap 1 + 2 + 3 + 4 wajib ada.
 const required = [
   "index.html",
   "login/index.html",
@@ -107,6 +109,27 @@ const required = [
   "shell/biaya-edit/index.html",
   "shell/penjualan-detail/index.html",
   "shell/penjualan-edit/index.html",
+  "laporan/index.html",
+  "laporan/pembelian-per-item/index.html",
+  "laporan/pembelian-per-vendor/index.html",
+  "laporan/penjualan-per-item/index.html",
+  "laporan/penjualan-per-pelanggan/index.html",
+  "produk/index.html",
+  "pusat-harga/index.html",
+  "resep/index.html",
+  "pengaturan/index.html",
+  "pengaturan/promo/index.html",
+  "pengaturan/pemetaan-pembayaran/index.html",
+  "pengaturan/karyawan/index.html",
+  "kontak/index.html",
+  "inventori/index.html",
+  "kas-bank/index.html",
+  "jurnal/index.html",
+  "konversi/index.html",
+  "perusahaan/index.html",
+  "akun/index.html",
+  "penggajian/index.html",
+  "shell/kas-bank-detail/index.html",
   "_redirects",
   "_headers",
   "sw.js",
