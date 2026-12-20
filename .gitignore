@@ -54,3 +54,9 @@ next-env.d.ts
 .claude/
 .windsurf/
 skills-lock.json
+
+# pages-app static export (hasil build, jangan commit)
+/pages-app/.next/
+/pages-app/out/
+/pages-app/public/
+/pages-app/next-env.d.ts

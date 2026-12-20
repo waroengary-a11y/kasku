@@ -1,0 +1,6 @@
+/* CSS yang sama persis dengan app Worker (../src/app/globals.css),
+   ditambah @source eksplisit supaya Tailwind memindai komponen
+   bersama di ../src/components (di luar folder app ini). */
+@import "../../src/app/globals.css";
+@source "../../src/components";
+@source "./";

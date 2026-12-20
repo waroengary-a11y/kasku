@@ -1,0 +1,81 @@
+import fs from "node:fs";
+import path from "node:path";
+import { execSync } from "node:child_process";
+
+// Build statis Cloudflare Pages (Tahap Persiapan + 1 migrasi Pages):
+// hanya halaman publik di pages-app/ (/, /login, /daftar, /tracking)
+// yang memakai ulang komponen client dari src/components.
+// Build Worker (npm run cf:build, OpenNext) TIDAK disentuh script ini.
+// Output: pages-app/out (build output directory di dashboard Pages).
+
+const root = process.cwd();
+const pagesApp = path.join(root, "pages-app");
+const outDir = path.join(pagesApp, "out");
+
+// 1. Aset public yang sama persis dengan app Worker (ikon, sw.js, dll)
+//    disalin ke pages-app/public supaya ikut static export.
+const publicSrc = path.join(root, "public");
+const publicDest = path.join(pagesApp, "public");
+fs.rmSync(publicDest, { recursive: true, force: true });
+fs.cpSync(publicSrc, publicDest, { recursive: true });
+// favicon app Worker ada di src/app/favicon.ico, bukan public/.
+const faviconSrc = path.join(root, "src/app/favicon.ico");
+if (fs.existsSync(faviconSrc)) {
+  fs.copyFileSync(faviconSrc, path.join(publicDest, "favicon.ico"));
+}
+
+// 2. Static export.
+execSync("npx next build pages-app", {
+  stdio: "inherit",
+  cwd: root,
+  env: { ...process.env, NODE_ENV: "production" },
+});
+
+// 3. _redirects: shell tracking untuk token dinamis + /beranda lama.
+//    Sengaja TIDAK ada fallback /* ke /index.html: rute app yang belum
+//    migrasi (mis. /home, /kasir) harus 404 jujur di Pages, bukan
+//    diam-diam menampilkan menu self order.
+fs.writeFileSync(
+  path.join(outDir, "_redirects"),
+  [
+    "# Tracking pelanggan: /tracking/[token] -> shell statis,",
+    "# token dibaca TrackingClient dari URL (URL tidak berubah).",
+    "/tracking/* /tracking/index.html 200",
+    "# Pengalihan lama yang sama dengan app Worker.",
+    "/beranda /home 302",
+    "",
+  ].join("\n"),
+  "utf8"
+);
+
+// 4. _headers: aset build ber-hash boleh cache selamanya;
+//    sw.js tidak boleh basi.
+fs.writeFileSync(
+  path.join(outDir, "_headers"),
+  [
+    "/_next/static/*",
+    "  Cache-Control: public, max-age=31536000, immutable",
+    "/sw.js",
+    "  Cache-Control: no-cache",
+    "",
+  ].join("\n"),
+  "utf8"
+);
+
+// 5. Verifikasi hasil: halaman publik wajib ada.
+const required = [
+  "index.html",
+  "login/index.html",
+  "daftar/index.html",
+  "tracking/index.html",
+  "_redirects",
+  "_headers",
+  "sw.js",
+  "manifest.webmanifest",
+];
+const missing = required.filter((f) => !fs.existsSync(path.join(outDir, f)));
+if (missing.length > 0) {
+  console.error(`build:pages GAGAL, file output hilang: ${missing.join(", ")}`);
+  process.exit(1);
+}
+console.log(`build:pages OK -> ${path.relative(root, outDir)} (${required.join(", ")})`);
