@@ -9,6 +9,14 @@ const nextConfig: NextConfig = {
         loaders: ["@tailwindcss/turbopack"],
         as: "*.css",
       },
+      // Query compiler Prisma (runtime cloudflare) adalah modul
+      // .wasm biner; tanpa aturan ini Turbopack mencoba
+      // mem-parse-nya sebagai source dan build gagal
+      // "invalid utf-8" (build Worker gagal sejak tahap 3,
+      // 2026-12-21).
+      "*.wasm": {
+        type: "wasm",
+      },
     },
   },
 };

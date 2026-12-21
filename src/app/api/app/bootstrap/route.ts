@@ -562,6 +562,7 @@ async function stage3Bootstrap(
       });
     }
 
+    if (!bill) return notFound();
     const subtotal = Number(bill.subtotal);
     const taxTotal = Number(bill.taxTotal);
     const grandTotal = Number(bill.grandTotal);
@@ -697,6 +698,7 @@ async function stage3Bootstrap(
       });
     }
 
+    if (!expense) return notFound();
     return NextResponse.json({
       ...common,
       mode: "edit",
@@ -827,6 +829,7 @@ async function stage3Bootstrap(
       });
     }
 
+    if (!invoice) return notFound();
     const subtotal = Number(invoice.subtotal);
     const taxTotal = Number(invoice.taxTotal);
     const grandTotal = Number(invoice.grandTotal);
