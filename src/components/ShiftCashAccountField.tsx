@@ -38,7 +38,7 @@ export function NoShiftCashNotice({ action = "membayar tunai" }: { action?: stri
   return (
     <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-800">
       Shift belum dibuka. Buka shift dulu di{" "}
-      <Link href="/kasir" className="font-semibold text-amber-900 underline">
+      <Link prefetch={false} href="/kasir" className="font-semibold text-amber-900 underline">
         Kasir POS
       </Link>{" "}
       untuk {action} — pembayaran kasir otomatis memakai akun kas shift aktif dan tidak

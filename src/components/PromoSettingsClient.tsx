@@ -115,7 +115,7 @@ export function PromoSettingsClient({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <Link
+            <Link prefetch={false}
               href="/pengaturan"
               className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition lg:hidden"
               title="Kembali ke Pengaturan"

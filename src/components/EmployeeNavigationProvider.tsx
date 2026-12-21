@@ -41,12 +41,18 @@ export function EmployeeNavigationProvider({ children }: { children: React.React
   const sessionRequestRef = useRef(0);
   const isFetchingRef = useRef(false);
   const lastFetchedAtRef = useRef(0);
+  // Negative cache: fetch sesi gagal (401/5xx/jaringan) tidak diulang
+  // tiap pindah halaman selama 45 detik. Jalur force (event refresh
+  // sesudah login) tetap bypass; cache dibersihkan di halaman publik
+  // supaya login berikutnya langsung fetch sesi baru.
+  const lastFailedAtRef = useRef(0);
 
   const refreshNavigationSession = useCallback(async (force = false) => {
     if (isFetchingRef.current) return;
     // Jangan fetch ulang kalau session sudah ada dan baru saja di-fetch (<30 detik).
     // Pindah halaman tidak boleh memicu fetch baru selama session masih segar.
     if (!force && navigationSessionRef.current && Date.now() - lastFetchedAtRef.current < 30000) return;
+    if (!force && Date.now() - lastFailedAtRef.current < 45000) return;
     isFetchingRef.current = true;
     const requestId = ++sessionRequestRef.current;
     try {
@@ -55,6 +61,7 @@ export function EmployeeNavigationProvider({ children }: { children: React.React
       if (response.status === 401) {
         navigationSessionRef.current = null;
         lastFetchedAtRef.current = 0;
+        lastFailedAtRef.current = Date.now();
         setNavigationSession(null);
         try {
           sessionStorage.removeItem(NAV_SESSION_CACHE_KEY);
@@ -63,16 +70,23 @@ export function EmployeeNavigationProvider({ children }: { children: React.React
         }
         return;
       }
-      if (!response.ok) return;
+      if (!response.ok) {
+        lastFailedAtRef.current = Date.now();
+        return;
+      }
       const data = await response.json();
       if (requestId !== sessionRequestRef.current) return;
-      if (!data?.user) return;
+      if (!data?.user) {
+        lastFailedAtRef.current = Date.now();
+        return;
+      }
       const nextSession = {
         isOwner: data.roleName === "Owner",
         permissions: typeof data.permissions === "string" ? data.permissions : "{}",
       };
       navigationSessionRef.current = nextSession;
       lastFetchedAtRef.current = Date.now();
+      lastFailedAtRef.current = 0;
       setNavigationSession(nextSession);
       try {
         sessionStorage.setItem(
@@ -83,6 +97,7 @@ export function EmployeeNavigationProvider({ children }: { children: React.React
         // Abaikan kalau sessionStorage tidak tersedia.
       }
     } catch {
+      lastFailedAtRef.current = Date.now();
       // Keep the last known navigation while a route's session refresh is unavailable.
     } finally {
       isFetchingRef.current = false;
@@ -110,6 +125,7 @@ export function EmployeeNavigationProvider({ children }: { children: React.React
     if (isPublicPath) {
       navigationSessionRef.current = null;
       lastFetchedAtRef.current = 0;
+      lastFailedAtRef.current = 0;
       try {
         sessionStorage.removeItem(NAV_SESSION_CACHE_KEY);
       } catch {

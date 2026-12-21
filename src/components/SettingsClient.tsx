@@ -23,10 +23,38 @@ interface UserInfo {
   email: string;
 }
 
+// Kartu pengaturan self order (QRIS/lokasi/Fonnte/FCM) lazy: data
+// kartu baru di-fetch saat kartunya mendekati viewport, bukan 4 fetch
+// sekaligus saat halaman Pengaturan dibuka (hemat request Worker).
+function useCardVisible() {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      setVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisible(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "200px" },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  return { ref, visible };
+}
+
 // Kartu upload QRIS untuk halaman self order (owner).
 // API: POST/DELETE /api/self-order/qris-image (multipart field "file"),
 // GET publik gambarnya (404 bila belum ada -> pratinjau disembunyikan).
 function SelfOrderQrisCard() {
+  const { ref: cardRef, visible: cardVisible } = useCardVisible();
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [loadingPreview, setLoadingPreview] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -35,12 +63,17 @@ function SelfOrderQrisCard() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const previewUrlRef = useRef<string | null>(null);
 
-  async function loadPreview() {
+  async function loadPreview(forceFresh = false) {
     setLoadingPreview(true);
     try {
-      const res = await fetch(`/api/self-order/qris-image?t=${Date.now()}`, {
-        cache: "no-store",
-      });
+      // Muat biasa memakai cache HTTP/edge sesuai Cache-Control server
+      // (public, max-age=60); cache-bust ?t= + no-store hanya sesudah
+      // upload/hapus supaya pratinjau langsung gambar terbaru.
+      const res = forceFresh
+        ? await fetch(`/api/self-order/qris-image?t=${Date.now()}`, {
+            cache: "no-store",
+          })
+        : await fetch("/api/self-order/qris-image");
       if (previewUrlRef.current) {
         URL.revokeObjectURL(previewUrlRef.current);
         previewUrlRef.current = null;
@@ -61,12 +94,13 @@ function SelfOrderQrisCard() {
   }
 
   useEffect(() => {
+    if (!cardVisible) return;
     void loadPreview();
     return () => {
       if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [cardVisible]);
 
   async function handleUpload(file: File) {
     setBusy(true);
@@ -85,7 +119,7 @@ function SelfOrderQrisCard() {
         return;
       }
       setSaved("Gambar QRIS berhasil disimpan.");
-      await loadPreview();
+      await loadPreview(true);
     } catch {
       setError("Terjadi kesalahan jaringan.");
     } finally {
@@ -109,7 +143,7 @@ function SelfOrderQrisCard() {
         return;
       }
       setSaved("Gambar QRIS berhasil dihapus.");
-      await loadPreview();
+      await loadPreview(true);
     } catch {
       setError("Terjadi kesalahan jaringan.");
     } finally {
@@ -118,7 +152,7 @@ function SelfOrderQrisCard() {
   }
 
   return (
-    <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
+    <div ref={cardRef} className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
       <div>
         <h2 className="flex items-center gap-2 font-semibold text-slate-900">
           <QrCode className="w-4 h-4 text-violet-600" />
@@ -200,6 +234,7 @@ function SelfOrderQrisCard() {
 // profil perusahaan + pencarian Google Maps nama resto & alamat.
 // API: GET/PUT /api/self-order/location
 function SelfOrderLocationCard() {
+  const { ref: cardRef, visible: cardVisible } = useCardVisible();
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [displayAddress, setDisplayAddress] = useState("");
@@ -219,6 +254,7 @@ function SelfOrderLocationCard() {
   }
 
   useEffect(() => {
+    if (!cardVisible) return;
     void (async () => {
       try {
         const res = await fetch("/api/self-order/location", { cache: "no-store" });
@@ -231,7 +267,7 @@ function SelfOrderLocationCard() {
         setLoading(false);
       }
     })();
-  }, []);
+  }, [cardVisible]);
 
   async function handleSave() {
     setBusy(true); setError(""); setSaved("");
@@ -251,7 +287,7 @@ function SelfOrderLocationCard() {
 
   const inputCls = "w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500";
   return (
-    <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
+    <div ref={cardRef} className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
       <div>
         <h2 className="flex items-center gap-2 font-semibold text-slate-900">
           <MapPin className="w-4 h-4 text-blue-600" />
@@ -328,6 +364,7 @@ function SelfOrderLocationCard() {
 // pernah ditampilkan utuh (hanya 4 karakter terakhir).
 // API: GET/PUT/POST /api/self-order/fonnte
 function FonnteWhatsAppCard() {
+  const { ref: cardRef, visible: cardVisible } = useCardVisible();
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [enabled, setEnabled] = useState(false);
@@ -346,6 +383,7 @@ function FonnteWhatsAppCard() {
   const [saved, setSaved] = useState("");
 
   useEffect(() => {
+    if (!cardVisible) return;
     void (async () => {
       try {
         const res = await fetch("/api/self-order/fonnte", { cache: "no-store" });
@@ -368,7 +406,7 @@ function FonnteWhatsAppCard() {
         setLoading(false);
       }
     })();
-  }, []);
+  }, [cardVisible]);
 
   async function handleSave() {
     setBusy(true); setError(""); setSaved("");
@@ -406,7 +444,7 @@ function FonnteWhatsAppCard() {
 
   const inputCls = "w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-500";
   return (
-    <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
+    <div ref={cardRef} className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
       <div>
         <h2 className="flex items-center gap-2 font-semibold text-slate-900">
           <MessageCircle className="w-4 h-4 text-emerald-600" />
@@ -494,6 +532,7 @@ function FonnteWhatsAppCard() {
 // (hanya status terhubung + project id).
 // API: GET/PUT/POST /api/self-order/fcm
 function FcmPushCard() {
+  const { ref: cardRef, visible: cardVisible } = useCardVisible();
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [enabled, setEnabled] = useState(false);
@@ -505,6 +544,7 @@ function FcmPushCard() {
   const [saved, setSaved] = useState("");
 
   useEffect(() => {
+    if (!cardVisible) return;
     void (async () => {
       try {
         const res = await fetch("/api/self-order/fcm", { cache: "no-store" });
@@ -521,7 +561,7 @@ function FcmPushCard() {
         setLoading(false);
       }
     })();
-  }, []);
+  }, [cardVisible]);
 
   async function handleSave() {
     setBusy(true); setError(""); setSaved("");
@@ -557,7 +597,7 @@ function FcmPushCard() {
 
   const inputCls = "w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500";
   return (
-    <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
+    <div ref={cardRef} className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
       <div>
         <h2 className="flex items-center gap-2 font-semibold text-slate-900">
           <Bell className="w-4 h-4 text-blue-600" />
@@ -769,7 +809,7 @@ export function SettingsClient({
             Profil perusahaan, akun login (email & password), tanggal penguncian periode, pajak, dan penomoran otomatis.
           </p>
         </div>
-        <Link
+        <Link prefetch={false}
           href="/pengaturan/promo"
           className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-semibold text-xs shadow-md shadow-orange-500/20 active:scale-95 transition"
         >

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ChevronRight, Printer, Search, Star } from "lucide-react";
 import { ProfitLossView, type PLData } from "@/components/ProfitLossView";
@@ -130,6 +130,9 @@ export function ReportsClient({
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [selectedAccountId, setSelectedAccountId] = useState("all");
+  // Ganti tanggal/filter beruntun: debounce + abort fetch laporan lama.
+  const reportAbortRef = useRef<AbortController | null>(null);
+  const reportDebounceRef = useRef<number | null>(null);
 
   // Reports with standalone pages
   const STANDALONE_ROUTES: Record<string, string> = {
@@ -161,19 +164,30 @@ export function ReportsClient({
       return;
     }
     setLoading(true);
+    reportAbortRef.current?.abort();
+    const controller = new AbortController();
+    reportAbortRef.current = controller;
+    await new Promise<void>((resolve) => {
+      reportDebounceRef.current = window.setTimeout(resolve, 300);
+    });
+    if (controller.signal.aborted) return;
     try {
       const qs = new URLSearchParams({ type: rep.id });
       if (sDate) qs.set("startDate", sDate);
       if (eDate) qs.set("endDate", eDate);
       if (extra?.year) qs.set("year", String(extra.year));
       if (extra?.compare === false) qs.set("compare", "none");
-      const res = await fetch(`/api/reports/financial?${qs.toString()}`);
+      const res = await fetch(`/api/reports/financial?${qs.toString()}`, {
+        signal: controller.signal,
+      });
       if (res.ok) {
         const d = await res.json();
-        setReportData(d);
+        if (!controller.signal.aborted) setReportData(d);
       }
+    } catch {
+      // Abort/gagal jaringan: data lama tetap tampil.
     } finally {
-      setLoading(false);
+      if (reportAbortRef.current === controller) setLoading(false);
     }
   }
 
@@ -190,6 +204,9 @@ export function ReportsClient({
           <div className="flex items-center gap-3">
             <button
               onClick={() => {
+                if (reportDebounceRef.current) window.clearTimeout(reportDebounceRef.current);
+                reportAbortRef.current?.abort();
+                setLoading(false);
                 setActiveReport(null);
                 setReportData(null);
               }}

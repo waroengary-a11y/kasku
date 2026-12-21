@@ -127,7 +127,7 @@ export function CompaniesClient({
             Pilih, tambah, atau hapus perusahaan yang terhubung dengan akun Anda.
           </p>
         </div>
-        <Link
+        <Link prefetch={false}
           href="/home"
           className="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold transition lg:hidden"
         >

@@ -31,17 +31,17 @@ export function ReportShell({
       {/* Breadcrumb */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-1.5 text-xs text-slate-500">
-          <Link href="/home" className="hover:text-blue-600">
+          <Link prefetch={false} href="/home" className="hover:text-blue-600">
             Beranda
           </Link>
           <span>·</span>
-          <Link href="/laporan" className="hover:text-blue-600">
+          <Link prefetch={false} href="/laporan" className="hover:text-blue-600">
             Laporan
           </Link>
           <span>·</span>
           <span className="font-semibold text-slate-900">{title}</span>
         </div>
-        <Link
+        <Link prefetch={false}
           href="/laporan"
           className="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 lg:hidden"
         >
@@ -197,7 +197,7 @@ function ExpandableVendorRow({
           <span className="text-lg font-bold">{isOpen ? "−" : "+"}</span>
         </td>
         <td className="px-4 py-3">
-          <Link
+          <Link prefetch={false}
             href={`/kontak`}
             className="text-blue-600 hover:underline font-medium"
             onClick={(e) => e.stopPropagation()}
@@ -216,7 +216,7 @@ function ExpandableVendorRow({
           <tr key={inv.id} className="bg-blue-50/30">
             <td className="px-4 py-2"></td>
             <td className="px-4 py-2" colSpan={2}>
-              <Link
+              <Link prefetch={false}
                 href={`/pembelian/${inv.id}`}
                 className="text-blue-600 hover:underline text-xs font-mono"
               >
@@ -457,7 +457,7 @@ function ExpandableCustomerRow({
           <span className="text-lg font-bold">{isOpen ? "−" : "+"}</span>
         </td>
         <td className="px-4 py-3">
-          <Link
+          <Link prefetch={false}
             href={`/kontak`}
             className="text-blue-600 hover:underline font-medium"
             onClick={(e) => e.stopPropagation()}
@@ -476,7 +476,7 @@ function ExpandableCustomerRow({
           <tr key={inv.id} className="bg-blue-50/30">
             <td className="px-4 py-2"></td>
             <td className="px-4 py-2" colSpan={2}>
-              <Link
+              <Link prefetch={false}
                 href={`/penjualan/${inv.id}`}
                 className="text-blue-600 hover:underline text-xs font-mono"
               >

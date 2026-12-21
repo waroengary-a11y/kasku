@@ -80,7 +80,7 @@ export function WorkforceModuleClient({ module, shifts = [] }: { module: Workfor
           </div>
         </div>
         {module === "shifts" && (
-          <Link href="/kasir" className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 sm:w-auto">
+          <Link prefetch={false} href="/kasir" className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 sm:w-auto">
             <Clock3 size={17} /> Buka Kasir POS
           </Link>
         )}

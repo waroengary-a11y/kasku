@@ -17,7 +17,7 @@ export function PageListLoading({ config }: { config: PageLoadingConfig }) {
     <main className="w-full space-y-5 p-4 lg:p-6">
       <header className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-2xl font-bold text-slate-900">{config.title}</h1>
-        {config.action && (config.href ? <Link href={config.href} className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white">
+        {config.action && (config.href ? <Link prefetch={false} href={config.href} className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white">
           <Plus className="h-4 w-4" />{config.action}
         </Link> : <button type="button" disabled className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white opacity-90">
           <Plus className="h-4 w-4" />{config.action}

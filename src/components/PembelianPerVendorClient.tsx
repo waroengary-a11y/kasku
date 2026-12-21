@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
   ReportShell,
   PembelianPerVendorTable,
@@ -17,56 +17,61 @@ export function PembelianPerVendorClient() {
   const [loading, setLoading] = useState(true);
   const [lastUpdated, setLastUpdated] = useState("");
 
+  // Ganti tanggal beruntun: debounce 300 ms + AbortController, jadi
+  // hanya rentang terakhir yang benar-benar menarik laporan dan
+  // respons lama yang terlambat tidak menimpa data baru.
+  const abortRef = useRef<AbortController | null>(null);
+  const debounceRef = useRef<number | null>(null);
+
   const fetchData = useCallback(
-    async (sd: string, ed: string) => {
+    (sd: string, ed: string, immediate = false) => {
       setLoading(true);
-      try {
-        const qs = new URLSearchParams();
-        if (sd) qs.set("startDate", sd);
-        if (ed) qs.set("endDate", ed);
-        const res = await fetch(`/api/reports/pembelian-per-vendor?${qs.toString()}`);
-        if (res.ok) {
-          const data = await res.json();
-          setRows(data.rows);
-          setLastUpdated(
-            new Date().toLocaleString("id-ID", {
-              day: "2-digit",
-              month: "short",
-              year: "numeric",
-              hour: "2-digit",
-              minute: "2-digit",
-            })
-          );
+      if (debounceRef.current) window.clearTimeout(debounceRef.current);
+      const run = async () => {
+        abortRef.current?.abort();
+        const controller = new AbortController();
+        abortRef.current = controller;
+        try {
+          const qs = new URLSearchParams();
+          if (sd) qs.set("startDate", sd);
+          if (ed) qs.set("endDate", ed);
+          const res = await fetch(`/api/reports/pembelian-per-vendor?${qs.toString()}`, {
+            signal: controller.signal,
+          });
+          if (res.ok) {
+            const data = await res.json();
+            if (controller.signal.aborted) return;
+            setRows(data.rows);
+            setLastUpdated(
+              new Date().toLocaleString("id-ID", {
+                day: "2-digit",
+                month: "short",
+                year: "numeric",
+                hour: "2-digit",
+                minute: "2-digit",
+              })
+            );
+          }
+        } catch {
+          // Abort/gagal jaringan: data lama tetap tampil.
+        } finally {
+          if (abortRef.current === controller) setLoading(false);
         }
-      } finally {
-        setLoading(false);
-      }
+      };
+      if (immediate) void run();
+      else debounceRef.current = window.setTimeout(() => void run(), 300);
     },
     []
   );
 
   useEffect(() => {
-    const qs = new URLSearchParams();
-    if (startDate) qs.set("startDate", startDate);
-    if (endDate) qs.set("endDate", endDate);
-    fetch(`/api/reports/pembelian-per-vendor?${qs.toString()}`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data) {
-          setRows(data.rows);
-          setLastUpdated(
-            new Date().toLocaleString("id-ID", {
-              day: "2-digit",
-              month: "short",
-              year: "numeric",
-              hour: "2-digit",
-              minute: "2-digit",
-            })
-          );
-        }
-      })
-      .finally(() => setLoading(false));
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    fetchData(startDate, endDate, true);
+    return () => {
+      if (debounceRef.current) window.clearTimeout(debounceRef.current);
+      abortRef.current?.abort();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <ReportShell
@@ -86,7 +91,7 @@ export function PembelianPerVendorClient() {
             🕐 Data per {lastUpdated} · Baru saja diperbarui
           </span>
           <button
-            onClick={() => fetchData(startDate, endDate)}
+            onClick={() => fetchData(startDate, endDate, true)}
             className="text-slate-500 hover:text-slate-700"
           >
             ↻ Muat ulang

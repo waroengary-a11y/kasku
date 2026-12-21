@@ -201,7 +201,7 @@ export function ChannelSettingsClient({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
-            <Link href="/pengaturan" className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition">
+            <Link prefetch={false} href="/pengaturan" className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition">
               <ArrowLeft className="w-5 h-5" />
             </Link>
             <h1 className="text-2xl font-bold text-slate-900">Pengaturan Penjualan & Channel</h1>
@@ -279,7 +279,7 @@ export function ChannelSettingsClient({
                   <div>
                     <label className="block text-xs font-semibold text-slate-600 mb-1">Harga Online</label>
                     <div className="px-3 py-2 border border-dashed border-slate-300 rounded-lg text-xs text-slate-500 bg-slate-50">
-                      Diatur di <Link href="/pusat-harga" className="font-bold text-blue-600 hover:underline">Pusat Harga</Link> (Harga UP)
+                      Diatur di <Link prefetch={false} href="/pusat-harga" className="font-bold text-blue-600 hover:underline">Pusat Harga</Link> (Harga UP)
                     </div>
                     <span className="text-[10px] text-slate-400">Markup % lama tidak lagi dipakai</span>
                   </div>
@@ -333,7 +333,7 @@ export function ChannelSettingsClient({
             <Info className="w-4 h-4 flex-shrink-0 mt-0.5" />
             <span>
               <strong>Harga Dasar & Harga UP</strong> diatur di{" "}
-              <Link href="/pusat-harga" className="font-bold underline">Pusat Harga</Link> — offline pelanggan
+              <Link prefetch={false} href="/pusat-harga" className="font-bold underline">Pusat Harga</Link> — offline pelanggan
               membayar Harga Dasar (UP didiskon otomatis), di GoFood/GrabFood/ShopeeFood berlaku Harga UP penuh.{" "}
               <strong>Pot. Tetap (Rp):</strong> isi jika produk ini memiliki potongan tetap per porsi (misal Rp 2.000) yang menggantikan komisi % global channel.
             </span>

@@ -98,7 +98,7 @@ export function CashierDashboardClient({
                 : `Menampilkan ringkasan transaksi ${data.periodLabel.toLowerCase()}`}
             </p>
           </div>
-          <Link
+          <Link prefetch={false}
             href="/kasir"
             className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-blue-700 active:scale-[0.99]"
           >
@@ -197,7 +197,7 @@ export function CashierDashboardClient({
         {recentTransactions.length === 0 ? (
           <div className="px-4 py-8 text-center">
             <p className="text-sm font-medium text-slate-500">Belum ada transaksi pada periode ini.</p>
-            <Link
+            <Link prefetch={false}
               href="/kasir"
               className="mt-3 inline-flex items-center gap-1.5 text-xs font-bold text-blue-600 hover:text-blue-700"
             >

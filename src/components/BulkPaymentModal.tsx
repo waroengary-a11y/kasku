@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   Check,
@@ -51,6 +51,9 @@ export function BulkPaymentModal({
   const [submitting, setSubmitting] = useState(false);
   const [paidCount, setPaidCount] = useState<number | null>(null);
   const [error, setError] = useState("");
+  // Akun kas/bank cukup di-fetch sekali seumur modal: daftar kosong /
+  // fetch gagal tidak boleh memicu fetch ulang tiap render parent.
+  const cashAccountsTriedRef = useRef(false);
 
   const payableItems = selectedItems.filter(
     (item) => item.status !== "PAID" && item.status !== "VOID" && item.balanceDue > 0.01
@@ -73,7 +76,8 @@ export function BulkPaymentModal({
     }
     setAmounts(initial);
 
-    if (cashAccounts.length === 0) {
+    if (!cashAccountsTriedRef.current) {
+      cashAccountsTriedRef.current = true;
       fetch("/api/accounts/cash-bank")
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => {
@@ -83,7 +87,7 @@ export function BulkPaymentModal({
         })
         .catch(() => {});
     }
-  }, [open, selectedItems, cashAccounts.length]);
+  }, [open, selectedItems]);
 
   if (!open) return null;
 

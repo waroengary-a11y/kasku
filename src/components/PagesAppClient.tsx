@@ -9,8 +9,8 @@
 // tampilan web mobile tetap 100% sama, nav kasir dari
 // EmployeeNavigationProvider di layout.
 
-import { useCallback, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { PosClient } from "@/components/PosClient";
 import { PesananMasukClient } from "@/components/PesananMasukClient";
 import { AppShell } from "@/components/AppShell";
@@ -150,11 +150,16 @@ type LoadState<T> =
 
 function useBootstrap<T extends BootstrapBase>(screen: Screen, id?: string) {
   const router = useRouter();
+  const pathname = usePathname();
   const [state, setState] = useState<LoadState<T>>({ status: "loading" });
   const [reloadKey, setReloadKey] = useState(0);
+  // Cooldown retry: tombol Coba Lagi yang diketuk beruntun (server
+  // penuh 429/503) tidak boleh menembak bootstrap tiap ketukan.
+  const lastAttemptAtRef = useRef(0);
 
   useEffect(() => {
     let alive = true;
+    lastAttemptAtRef.current = Date.now();
     (async () => {
       try {
         const res = await fetch(
@@ -169,7 +174,8 @@ function useBootstrap<T extends BootstrapBase>(screen: Screen, id?: string) {
         }
         if (res.status === 403) {
           const target = typeof data.redirectTo === "string" ? data.redirectTo : "";
-          if (MIGRATED_PATHS.has(target) && target !== `/${screen}`) {
+          const currentPath = (pathname || "").replace(/\/$/, "") || "/";
+          if (MIGRATED_PATHS.has(target) && target !== currentPath) {
             router.replace(target);
             return;
           }
@@ -204,9 +210,10 @@ function useBootstrap<T extends BootstrapBase>(screen: Screen, id?: string) {
     return () => {
       alive = false;
     };
-  }, [screen, id, router, reloadKey]);
+  }, [screen, id, router, pathname, reloadKey]);
 
   const retry = useCallback(() => {
+    if (Date.now() - lastAttemptAtRef.current < 3000) return;
     setState({ status: "loading" });
     setReloadKey((k) => k + 1);
   }, []);
@@ -502,7 +509,6 @@ export function HomePagesClient() {
 // disajikan _redirects Pages, URL tidak berubah.
 // ---------------------------------------------------------------------
 
-import { usePathname } from "next/navigation";
 
 function usePathId() {
   const pathname = usePathname() || "";

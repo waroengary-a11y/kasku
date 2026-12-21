@@ -21,10 +21,10 @@ export function TransactionListLoading({ kind }: { kind: TransactionKind }) {
         <div className="flex flex-wrap items-center justify-between gap-4">
           <h1 className="text-2xl font-bold text-slate-900">{title}</h1>
           <div className="flex items-center gap-2">
-            <Link href="/laporan" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3.5 py-2 text-xs font-medium text-slate-700">
+            <Link prefetch={false} href="/laporan" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3.5 py-2 text-xs font-medium text-slate-700">
               <BarChart3 className="h-3.5 w-3.5" /> Laporan
             </Link>
-            <Link href={createHref} className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white">
+            <Link prefetch={false} href={createHref} className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white">
               <Plus className="h-3.5 w-3.5" /> Tambah
             </Link>
             <button type="button" disabled className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3.5 py-2 text-xs font-medium text-slate-700 opacity-80">
@@ -113,7 +113,7 @@ export function TransactionListLoading({ kind }: { kind: TransactionKind }) {
             </div>
           ))}
         </div>
-        <Link href={createHref} aria-label={`Buat ${title} Baru`} className="fixed bottom-6 right-5 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-blue-600 text-white shadow-xl shadow-blue-600/30">
+        <Link prefetch={false} href={createHref} aria-label={`Buat ${title} Baru`} className="fixed bottom-6 right-5 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-blue-600 text-white shadow-xl shadow-blue-600/30">
           <Plus className="h-6 w-6" />
         </Link>
       </section>

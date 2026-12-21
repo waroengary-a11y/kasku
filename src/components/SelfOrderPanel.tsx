@@ -360,6 +360,15 @@ export function SelfOrderProvider({
   // bunyi/toast hanya untuk pesanan baru masuk, tidak berulang tiap
   // polling dan tidak untuk perubahan tahap berikutnya.
   const knownIdsRef = useRef<Set<string> | null>(null);
+  // Badge nav jangan fetch sendiri sebelum daftar pesanan provider ini
+  // terbit (publishSelfOrderBadgeCount): tandai badge baru saja
+  // di-fetch saat provider mount, jadi subscribe badge yang menyusul
+  // (bottom nav sesudah sesi termuat) kena jeda 2 detik dan menerima
+  // hitungan dari fetchOrders di bawah, bukan fetch badge terpisah.
+  useState(() => {
+    noteSelfOrderProviderMounted();
+    return true;
+  });
   // Detail pesanan: id yang dibuka + snapshot terakhir, supaya detail
   // tetap tampil (data segar dari polling bila masih ada di daftar)
   // termasuk untuk Selesai hari ini / Ditolak.
@@ -401,8 +410,8 @@ export function SelfOrderProvider({
   // Dedupe hemat D1: mount + panelOpen (pageMode) + visibilitychange
   // beruntun tidak boleh menarik daftar penuh berkali-kali. Request
   // bersamaan berbagi satu promise; fetch ulang <2 detik setelah
-  // fetch terakhir selesai diabaikan kecuali force (refresh manual
-  // / sesudah aksi kasir).
+  // fetch terakhir selesai diabaikan kecuali force (sesudah aksi
+  // kasir; refresh manual tetap menghormati jeda 2 detik ini).
   const fetchInFlightRef = useRef<Promise<void> | null>(null);
   const lastFetchAtRef = useRef(0);
 
@@ -1807,7 +1816,7 @@ export function SelfOrderProvider({
                 {renderWidthSelector()}
                 <button
                   type="button"
-                  onClick={() => void fetchOrders(true)}
+                  onClick={() => void fetchOrders()}
                   disabled={loading}
                   className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:opacity-50"
                   aria-label="Muat ulang pesanan masuk"
@@ -1994,8 +2003,26 @@ export function SelfOrderTrigger({
 let badgeCountCache = 0;
 let badgeInFlight: Promise<void> | null = null;
 let badgeLastFetchAt = 0;
-let badgeVisibilityBound = false;
+let badgeVisibilityHandler: (() => void) | null = null;
 const badgeListeners = new Set<() => void>();
+
+// Halaman publik (menu, login, daftar, tracking): badge karyawan
+// tidak boleh fetch sama sekali, termasuk dari listener visibility
+// yang tertinggal sesudah logout/pindah halaman.
+function isPublicBadgePath(): boolean {
+  if (typeof window === "undefined") return true;
+  const path = window.location.pathname;
+  return (
+    path === "/" ||
+    path === "/login" ||
+    path === "/daftar" ||
+    path.startsWith("/tracking")
+  );
+}
+
+function noteSelfOrderProviderMounted() {
+  badgeLastFetchAt = Date.now();
+}
 
 function emitBadgeCount() {
   badgeListeners.forEach((listener) => listener());
@@ -2010,6 +2037,7 @@ function publishSelfOrderBadgeCount(count: number) {
 }
 
 function refreshSelfOrderBadge(minIntervalMs = 2000): Promise<void> {
+  if (isPublicBadgePath()) return Promise.resolve();
   if (badgeInFlight) return badgeInFlight;
   if (Date.now() - badgeLastFetchAt < minIntervalMs) return Promise.resolve();
   badgeInFlight = (async () => {
@@ -2031,16 +2059,22 @@ function refreshSelfOrderBadge(minIntervalMs = 2000): Promise<void> {
 
 function subscribeSelfOrderBadge(onChange: () => void): () => void {
   badgeListeners.add(onChange);
-  if (!badgeVisibilityBound) {
-    badgeVisibilityBound = true;
-    document.addEventListener("visibilitychange", () => {
+  if (!badgeVisibilityHandler) {
+    badgeVisibilityHandler = () => {
       // Throttle 30 detik di jalur visibilitychange (mount tetap 2 dtk).
       if (document.visibilityState === "visible") void refreshSelfOrderBadge(30000);
-    });
+    };
+    document.addEventListener("visibilitychange", badgeVisibilityHandler);
   }
   void refreshSelfOrderBadge();
   return () => {
     badgeListeners.delete(onChange);
+    // Subscriber terakhir pergi (logout/pindah ke halaman publik):
+    // lepas listener supaya tidak ada fetch badge yatim.
+    if (badgeListeners.size === 0 && badgeVisibilityHandler) {
+      document.removeEventListener("visibilitychange", badgeVisibilityHandler);
+      badgeVisibilityHandler = null;
+    }
   };
 }
 

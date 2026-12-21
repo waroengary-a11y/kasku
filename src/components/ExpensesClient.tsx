@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   Calendar,
   Check,
@@ -69,6 +69,21 @@ export function ExpensesClient({
   const pathname = usePathname();
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkPayOpen, setBulkPayOpen] = useState(false);
+  // Referensi stabil: array baru tiap render membuat effect
+  // BulkPaymentModal jalan ulang (reset nominal + potensi fetch).
+  const bulkSelectedItems = useMemo(
+    () =>
+      expenses
+        .filter((exp) => selectedIds.includes(exp.id))
+        .map((exp) => ({
+          id: exp.id,
+          docNo: exp.expenseNo,
+          contactName: exp.contact?.name || "Tanpa Kontak",
+          status: exp.status,
+          balanceDue: Math.max(0, exp.grandTotal - exp.paidAmount),
+        })),
+    [expenses, selectedIds],
+  );
 
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressTriggered = useRef(false);
@@ -128,8 +143,8 @@ export function ExpensesClient({
       {/* Mobile View */}
       <div className="block lg:hidden space-y-3 pb-20">
         <div className="grid grid-cols-2 gap-1 rounded-2xl bg-slate-100 p-1">
-          <Link href="/pembelian" className="rounded-xl px-3 py-2 text-center text-sm font-bold text-slate-500">Pembelian</Link>
-          <Link href="/biaya" className="rounded-xl px-3 py-2 text-center text-sm font-bold bg-white text-blue-700 shadow-sm">Biaya</Link>
+          <Link prefetch={false} href="/pembelian" className="rounded-xl px-3 py-2 text-center text-sm font-bold text-slate-500">Pembelian</Link>
+          <Link prefetch={false} href="/biaya" className="rounded-xl px-3 py-2 text-center text-sm font-bold bg-white text-blue-700 shadow-sm">Biaya</Link>
         </div>
         <div className="grid grid-cols-2 gap-2.5">
           <div className="bg-white p-3.5 rounded-2xl border border-slate-100 shadow-xs">
@@ -152,7 +167,7 @@ export function ExpensesClient({
             const amountCls =
               exp.status === "PAID" ? "text-emerald-600" : "text-rose-500";
             return (
-              <Link
+              <Link prefetch={false}
                 key={exp.id}
                 href={`/biaya/${exp.id}`}
                 onClick={(e) => handleMobileCardClick(e, exp.id)}
@@ -362,7 +377,7 @@ export function ExpensesClient({
                     />
                   </td>
                   <td className="px-4 py-3 font-mono text-xs font-medium">
-                    <Link href={`/biaya/${exp.id}`} className="text-blue-600 hover:underline">
+                    <Link prefetch={false} href={`/biaya/${exp.id}`} className="text-blue-600 hover:underline">
                       {exp.expenseNo}
                     </Link>
                   </td>
@@ -400,15 +415,7 @@ export function ExpensesClient({
           router.refresh();
         }}
         type="EXPENSE"
-        selectedItems={expenses
-          .filter((exp) => selectedIds.includes(exp.id))
-          .map((exp) => ({
-            id: exp.id,
-            docNo: exp.expenseNo,
-            contactName: exp.contact?.name || "Tanpa Kontak",
-            status: exp.status,
-            balanceDue: Math.max(0, exp.grandTotal - exp.paidAmount),
-          }))}
+        selectedItems={bulkSelectedItems}
       />
       </div>
     </div>

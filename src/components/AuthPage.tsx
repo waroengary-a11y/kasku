@@ -294,7 +294,7 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
           </form>
           {mode === "register" && (
             <p className="mt-5 text-center text-sm text-slate-500">
-              Sudah punya akun? <Link href="/login" className="font-semibold text-emerald-700 hover:underline">Masuk</Link>
+              Sudah punya akun? <Link prefetch={false} href="/login" className="font-semibold text-emerald-700 hover:underline">Masuk</Link>
             </p>
           )}
         </div>

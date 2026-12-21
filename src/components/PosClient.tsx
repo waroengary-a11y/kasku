@@ -107,7 +107,19 @@ interface CashierShiftStatus {
   canClose: boolean;
 }
 
-const cashierShiftStatusCache = new Map<string, CashierShiftStatus>();
+// Cache status shift antar-mount Kasir dengan TTL 45 detik: bolak-balik
+// Beranda <-> Kasir dalam jeda itu tidak fetch /api/pos/shift lagi.
+// Buka/tutup shift memperbarui cache; lewat TTL tetap fetch segar
+// (shift bisa ditutup kasir lain / sesi ditendang).
+const SHIFT_STATUS_CACHE_TTL_MS = 45000;
+const cashierShiftStatusCache = new Map<
+  string,
+  { status: CashierShiftStatus; fetchedAt: number }
+>();
+
+function setShiftStatusCache(key: string, status: CashierShiftStatus) {
+  cashierShiftStatusCache.set(key, { status, fetchedAt: Date.now() });
+}
 
 interface ClosedCashierShift {
   id: string;
@@ -397,7 +409,7 @@ export function PosClient({
       blocked: Boolean(data.blocked),
       canClose: Boolean(data.canClose),
     };
-    cashierShiftStatusCache.set(shiftCacheKey, status);
+    setShiftStatusCache(shiftCacheKey, status);
     return status;
   }
 
@@ -455,7 +467,7 @@ export function PosClient({
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Shift tidak dapat dibuka.");
-      cashierShiftStatusCache.set(shiftCacheKey, {
+      setShiftStatusCache(shiftCacheKey, {
         activeShift: data.activeShift as ActiveCashierShift,
         blocked: false,
         canClose: true,
@@ -491,7 +503,7 @@ export function PosClient({
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Shift tidak dapat ditutup.");
-      cashierShiftStatusCache.set(shiftCacheKey, { activeShift: null, blocked: false, canClose: false });
+      setShiftStatusCache(shiftCacheKey, { activeShift: null, blocked: false, canClose: false });
       setShiftSummary(data.summary as ClosedCashierShift);
       setActiveShift(null);
       setShiftBlocked(false);
@@ -555,13 +567,18 @@ export function PosClient({
       pendingCloseBeforeLogout = sessionStorage.getItem("kasku_close_shift_before_logout") === "1";
     } catch { /* ignore storage errors */ }
 
-    const cachedStatus = cashierShiftStatusCache.get(shiftCacheKey);
+    const cachedEntry = cashierShiftStatusCache.get(shiftCacheKey);
+    const cachedStatus = cachedEntry?.status;
+    const cacheFresh =
+      !!cachedEntry && Date.now() - cachedEntry.fetchedAt < SHIFT_STATUS_CACHE_TTL_MS;
     if (cachedStatus && !pendingCloseBeforeLogout) {
       applyShiftStatus(cachedStatus);
       setShiftReady(true);
       // Owner tidak membuka shift (4 Des 2026): jangan pernah sodorkan
       // modal Buka Shift ke owner, walau tidak ada shift aktif.
       setShiftMode(isOwner ? null : cachedStatus.activeShift ? null : "open");
+      // Masih dalam TTL: cache cukup, jangan fetch ulang.
+      if (cacheFresh) return;
     }
 
     async function loadShift() {

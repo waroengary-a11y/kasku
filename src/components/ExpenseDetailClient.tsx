@@ -117,7 +117,7 @@ export function ExpenseDetailClient({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <Link
+          <Link prefetch={false}
             href="/biaya"
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-300 text-sm text-slate-700 hover:bg-slate-50 lg:hidden"
           >
@@ -152,7 +152,7 @@ export function ExpenseDetailClient({
             Print
           </button>
           {expense.paidAmount === 0 && (
-            <Link
+            <Link prefetch={false}
               href={`/biaya/${expense.id}/edit`}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white border border-slate-300 text-sm text-slate-700 hover:bg-slate-50"
             >

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   BarChart3,
   Calendar,
@@ -87,6 +87,21 @@ export function SalesClient({
   const [endDate, setEndDate] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkPayOpen, setBulkPayOpen] = useState(false);
+  // Referensi stabil: array baru tiap render membuat effect
+  // BulkPaymentModal jalan ulang (reset nominal + potensi fetch).
+  const bulkSelectedItems = useMemo(
+    () =>
+      invoices
+        .filter((inv) => selectedIds.includes(inv.id))
+        .map((inv) => ({
+          id: inv.id,
+          docNo: inv.invoiceNo,
+          contactName: inv.contact?.name || "-",
+          status: inv.status,
+          balanceDue: inv.balanceDue,
+        })),
+    [invoices, selectedIds],
+  );
   const [deletingSelected, setDeletingSelected] = useState(false);
   const [showAllTotal, setShowAllTotal] = useState(false);
   const [page, setPage] = useState(1);
@@ -271,7 +286,7 @@ export function SalesClient({
                 ? "Void"
                 : inv.status;
             return (
-              <Link
+              <Link prefetch={false}
                 key={inv.id}
                 href={`/penjualan/${inv.id}`}
                 onClick={(e) => handleMobileCardClick(e, inv.id)}
@@ -428,7 +443,7 @@ export function SalesClient({
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-2xl font-bold text-slate-900">Tagihan</h1>
         <div className="flex flex-wrap items-center gap-2">
-          <Link
+          <Link prefetch={false}
             href="/laporan"
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50"
           >
@@ -603,7 +618,7 @@ export function SalesClient({
                   />
                 </td>
                 <td className="px-3 py-3 font-mono text-xs font-medium">
-                  <Link href={`/penjualan/${inv.id}`} className="text-blue-600 hover:underline">
+                  <Link prefetch={false} href={`/penjualan/${inv.id}`} className="text-blue-600 hover:underline">
                     {inv.invoiceNo}
                   </Link>
                 </td>
@@ -719,15 +734,7 @@ export function SalesClient({
           router.refresh();
         }}
         type="SALES_INVOICE"
-        selectedItems={invoices
-          .filter((inv) => selectedIds.includes(inv.id))
-          .map((inv) => ({
-            id: inv.id,
-            docNo: inv.invoiceNo,
-            contactName: inv.contact?.name || "-",
-            status: inv.status,
-            balanceDue: inv.balanceDue,
-          }))}
+        selectedItems={bulkSelectedItems}
       />
       </div>
     </div>

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Filter,
   MoreVertical,
@@ -195,6 +195,11 @@ export function DashboardClient({
   const [salesPeriod, setSalesPeriod] = useState("this_year");
   const [salesData, setSalesData] = useState(data.salesMonthly);
 
+  // Filter widget beruntun: debounce 300 ms per widget + abort fetch
+  // lama widget yang sama, respons basi tidak menimpa yang baru.
+  const widgetAbortRef = useRef<Record<string, AbortController>>({});
+  const widgetDebounceRef = useRef<Record<string, number>>({});
+
   async function handleFilter(widget: string, period: string, start?: string, end?: string) {
     if (widget === "expense") setExpensePeriod(period);
     if (widget === "cashflow") setCashflowPeriod(period);
@@ -203,12 +208,27 @@ export function DashboardClient({
 
     if (period === "custom" && (!start || !end)) return;
 
+    widgetAbortRef.current[widget]?.abort();
+    const controller = new AbortController();
+    widgetAbortRef.current[widget] = controller;
+    await new Promise<void>((resolve) => {
+      widgetDebounceRef.current[widget] = window.setTimeout(resolve, 300);
+    });
+    if (controller.signal.aborted) return;
     const qs = new URLSearchParams({ widget, period });
     if (start) qs.set("start", start);
     if (end) qs.set("end", end);
-    const res = await fetch(`/api/dashboard/widget?${qs.toString()}`);
-    if (!res.ok) return;
+    let res: Response;
+    try {
+      res = await fetch(`/api/dashboard/widget?${qs.toString()}`, {
+        signal: controller.signal,
+      });
+    } catch {
+      return;
+    }
+    if (!res.ok || controller.signal.aborted) return;
     const d = await res.json();
+    if (controller.signal.aborted) return;
     if (widget === "expense") setExpenseData(d);
     if (widget === "cashflow") setCashflowData(d.series || []);
     if (widget === "pl") setPlData({ netProfitYear: d.netProfitYear ?? 0, series: d.series || [] });
@@ -280,7 +300,7 @@ export function DashboardClient({
         <div className="-mt-10 mx-4 bg-white rounded-3xl p-5 shadow-xl shadow-blue-950/10 border border-slate-100/90 relative z-20">
           <div className="grid grid-cols-4 gap-y-4 gap-x-2 text-center">
             {/* Penjualan */}
-            <Link href="/penjualan" className="flex flex-col items-center group">
+            <Link prefetch={false} href="/penjualan" className="flex flex-col items-center group">
               <div className="w-13 h-13 rounded-2xl bg-[#e6f9f0] flex items-center justify-center shadow-xs active:scale-95 transition group-hover:scale-105">
                 <ShoppingBag className="w-6 h-6 text-[#10b981]" />
               </div>
@@ -288,7 +308,7 @@ export function DashboardClient({
             </Link>
 
             {/* Pembelian */}
-            <Link href="/pembelian" className="flex flex-col items-center group">
+            <Link prefetch={false} href="/pembelian" className="flex flex-col items-center group">
               <div className="w-13 h-13 rounded-2xl bg-[#e0f2fe] flex items-center justify-center shadow-xs active:scale-95 transition group-hover:scale-105">
                 <ShoppingCart className="w-6 h-6 text-[#0284c7]" />
               </div>
@@ -296,7 +316,7 @@ export function DashboardClient({
             </Link>
 
             {/* Biaya */}
-            <Link href="/biaya" className="flex flex-col items-center group">
+            <Link prefetch={false} href="/biaya" className="flex flex-col items-center group">
               <div className="w-13 h-13 rounded-2xl bg-[#ffedd5] flex items-center justify-center shadow-xs active:scale-95 transition group-hover:scale-105">
                 <Wallet className="w-6 h-6 text-[#ea580c]" />
               </div>
@@ -304,7 +324,7 @@ export function DashboardClient({
             </Link>
 
             {/* Produk */}
-            <Link href="/produk" className="flex flex-col items-center group">
+            <Link prefetch={false} href="/produk" className="flex flex-col items-center group">
               <div className="w-13 h-13 rounded-2xl bg-[#fef3c7] flex items-center justify-center shadow-xs active:scale-95 transition group-hover:scale-105">
                 <Package className="w-6 h-6 text-[#d97706]" />
               </div>
@@ -312,7 +332,7 @@ export function DashboardClient({
             </Link>
 
             {/* Laporan */}
-            <Link href="/laporan" className="flex flex-col items-center group">
+            <Link prefetch={false} href="/laporan" className="flex flex-col items-center group">
               <div className="w-13 h-13 rounded-2xl bg-[#f3e8ff] flex items-center justify-center shadow-xs active:scale-95 transition group-hover:scale-105">
                 <BarChart3 className="w-6 h-6 text-[#9333ea]" />
               </div>
@@ -320,7 +340,7 @@ export function DashboardClient({
             </Link>
 
             {/* Kas & Bank */}
-            <Link href="/kas-bank" className="flex flex-col items-center group">
+            <Link prefetch={false} href="/kas-bank" className="flex flex-col items-center group">
               <div className="w-13 h-13 rounded-2xl bg-[#ccfbf1] flex items-center justify-center shadow-xs active:scale-95 transition group-hover:scale-105">
                 <CreditCard className="w-6 h-6 text-[#0d9488]" />
               </div>
@@ -328,7 +348,7 @@ export function DashboardClient({
             </Link>
 
             {/* Kasir POS */}
-            <Link href="/kasir" className="flex flex-col items-center group">
+            <Link prefetch={false} href="/kasir" className="flex flex-col items-center group">
               <div className="w-13 h-13 rounded-2xl bg-[#e0e7ff] flex items-center justify-center shadow-xs active:scale-95 transition group-hover:scale-105">
                 <Store className="w-6 h-6 text-[#4f46e5]" />
               </div>
@@ -336,7 +356,7 @@ export function DashboardClient({
             </Link>
 
             {/* Kontak */}
-            <Link href="/kontak" className="flex flex-col items-center group">
+            <Link prefetch={false} href="/kontak" className="flex flex-col items-center group">
               <div className="w-13 h-13 rounded-2xl bg-[#ffe4e6] flex items-center justify-center shadow-xs active:scale-95 transition group-hover:scale-105">
                 <Users className="w-6 h-6 text-[#e11d48]" />
               </div>
@@ -352,7 +372,7 @@ export function DashboardClient({
             {data.cashWidgets.map((cw) => {
               const initial = (cw.name || "K").trim().slice(0, 1).toUpperCase();
               return (
-                <Link
+                <Link prefetch={false}
                   key={cw.id}
                   href={`/kas-bank/${cw.id}`}
                   className="bg-white rounded-2xl border border-slate-100 shadow-sm p-3.5 flex items-center gap-3 min-w-[170px] flex-shrink-0 active:scale-98 transition"
@@ -384,7 +404,7 @@ export function DashboardClient({
                 className="bg-white rounded-2xl border border-slate-100 shadow-sm p-4 min-w-[285px] max-w-[320px] flex-shrink-0 space-y-3"
               >
                 <div className="flex items-center justify-between">
-                  <Link
+                  <Link prefetch={false}
                     href={`/kas-bank/${cw.id}`}
                     className="text-sm font-bold text-slate-800 hover:text-blue-600 uppercase tracking-wide"
                   >
@@ -501,7 +521,7 @@ export function DashboardClient({
           return (
             <div key={cw.id} className="bg-white rounded-xl border border-slate-200 p-5 space-y-3 shadow-xs">
               <div className="flex items-center justify-between">
-                <Link
+                <Link prefetch={false}
                   href={`/kas-bank/${cw.id}`}
                   className="text-xs font-bold uppercase tracking-wider text-slate-600 hover:text-blue-600 hover:underline"
                 >

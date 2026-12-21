@@ -216,7 +216,7 @@ export function CashBankClient({
           {filteredAccounts.map((acc) => {
             const initial = (acc.name || "K").trim().slice(0, 1).toUpperCase();
             return (
-              <Link
+              <Link prefetch={false}
                 key={acc.id}
                 href={`/kas-bank/${acc.id}`}
                 className="block bg-white rounded-2xl border border-slate-100 p-4 shadow-xs active:scale-[0.99] transition"
@@ -315,7 +315,7 @@ export function CashBankClient({
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-2xl font-bold text-slate-900">Kas &amp; Bank</h1>
         <div className="flex flex-wrap items-center gap-2">
-          <Link
+          <Link prefetch={false}
             href="/laporan"
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50"
           >
@@ -373,7 +373,7 @@ export function CashBankClient({
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2">
-                  <Link
+                  <Link prefetch={false}
                     href={`/kas-bank/${acc.id}`}
                     className="text-base font-bold text-blue-600 hover:underline"
                   >
@@ -388,7 +388,7 @@ export function CashBankClient({
                 <div className="text-xs font-mono text-slate-400">{acc.code}</div>
               </div>
               <div className="flex items-center gap-2">
-                <Link
+                <Link prefetch={false}
                   href={`/kas-bank/${acc.id}`}
                   className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-semibold transition"
                 >

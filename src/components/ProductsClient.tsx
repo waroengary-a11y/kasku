@@ -811,7 +811,7 @@ export function ProductsClient({
                   <div className="h-20 w-20 shrink-0 overflow-hidden rounded-lg bg-slate-100">
                     {(imagePreview || (imageKey && editId)) ? (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={imagePreview || `/api/products/${editId}/image`} alt="Pratinjau foto menu" className="h-full w-full object-cover" />
+                      <img src={imagePreview || `/api/products/${editId}/image?v=${encodeURIComponent(imageKey ?? "")}`} alt="Pratinjau foto menu" className="h-full w-full object-cover" />
                     ) : (
                       <div className="flex h-full items-center justify-center text-slate-400"><ImageIcon size={22} /></div>
                     )}

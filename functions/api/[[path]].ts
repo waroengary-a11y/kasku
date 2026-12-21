@@ -40,6 +40,26 @@ interface Env {
 interface PagesContext {
   request: Request;
   env: Env;
+  waitUntil: (promise: Promise<unknown>) => void;
+}
+
+// GET publik yang boleh di-cache di edge (caches.default) sesuai
+// Cache-Control dari Worker: menu self order, foto produk publik,
+// gambar QRIS. Hit cache menghemat panggilan ke Worker API/D1/R2.
+// Endpoint lain (termasuk semua yang ber-sesi) tidak pernah di-cache.
+const EDGE_CACHEABLE_PATHS = [
+  /^\/api\/self-order\/menu$/,
+  /^\/api\/self-order\/image\/[^/]+$/,
+  /^\/api\/self-order\/qris-image$/,
+];
+
+function isEdgeCacheable(request: Request, pathname: string): boolean {
+  if (request.method.toUpperCase() !== "GET") return false;
+  // Permintaan cache-bust eksplisit (mis. pratinjau QRIS sesudah
+  // upload: ?t= + no-store) wajib sampai ke Worker.
+  const cacheControl = request.headers.get("cache-control") || "";
+  if (/no-store|no-cache/i.test(cacheControl)) return false;
+  return EDGE_CACHEABLE_PATHS.some((pattern) => pattern.test(pathname));
 }
 
 const DEFAULT_API_ORIGIN = "https://kasku.waroengary.workers.dev";
@@ -47,6 +67,16 @@ const DEFAULT_API_ORIGIN = "https://kasku.waroengary.workers.dev";
 export async function onRequest(context: PagesContext): Promise<Response> {
   const { request, env } = context;
   const incoming = new URL(request.url);
+
+  const edgeCacheable = isEdgeCacheable(request, incoming.pathname);
+  // Kunci cache = URL publik apa adanya (query ikut: ?v=imageKey foto
+  // dan ?t= QRIS membedakan isi). Cookie tidak ikut kunci: respons
+  // endpoint ini publik dan sama untuk semua pengunjung.
+  const cacheKey = edgeCacheable ? new Request(incoming.toString()) : null;
+  if (cacheKey) {
+    const cached = await (caches as unknown as { default: Cache }).default.match(cacheKey);
+    if (cached) return cached;
+  }
   const apiOrigin = (env.API_ORIGIN || DEFAULT_API_ORIGIN).replace(/\/$/, "");
   const target = new URL(incoming.pathname + incoming.search, apiOrigin);
 
@@ -85,6 +115,20 @@ export async function onRequest(context: PagesContext): Promise<Response> {
   const response = env.API
     ? await env.API.fetch(proxyRequest)
     : await fetch(proxyRequest);
+
+  if (cacheKey && response.ok && !response.headers.get("set-cookie")) {
+    const cacheControl = response.headers.get("cache-control") || "";
+    // Hormati Cache-Control Worker: hanya simpan yang dinyatakan
+    // public dan bukan no-store/no-cache/private.
+    if (
+      /\bpublic\b/i.test(cacheControl) &&
+      !/no-store|no-cache|private/i.test(cacheControl)
+    ) {
+      context.waitUntil(
+        (caches as unknown as { default: Cache }).default.put(cacheKey, response.clone()).catch(() => undefined)
+      );
+    }
+  }
 
   // Redirect dari Worker yang menunjuk origin workers.dev ditulis ulang
   // ke origin Pages supaya browser tidak pindah domain (cookie sesi

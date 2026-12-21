@@ -233,7 +233,7 @@ export function BillFormClient({
         {onCancel ? (
           <button type="button" onClick={onCancel} className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-700 hover:bg-slate-50 lg:hidden">Kembali</button>
         ) : (
-          <Link href={mode === "edit" && billId ? `/pembelian/${billId}` : "/pembelian"} className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-700 hover:bg-slate-50 lg:hidden">Kembali</Link>
+          <Link prefetch={false} href={mode === "edit" && billId ? `/pembelian/${billId}` : "/pembelian"} className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-700 hover:bg-slate-50 lg:hidden">Kembali</Link>
         )}
       </div>
 
@@ -573,7 +573,7 @@ export function BillFormClient({
           {onCancel ? (
             <button type="button" onClick={onCancel} className="px-5 py-2.5 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50">Batal</button>
           ) : (
-            <Link href={mode === "edit" && billId ? `/pembelian/${billId}` : "/pembelian"} className="px-5 py-2.5 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50">Batal</Link>
+            <Link prefetch={false} href={mode === "edit" && billId ? `/pembelian/${billId}` : "/pembelian"} className="px-5 py-2.5 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50">Batal</Link>
           )}
           <button
             type="submit"
