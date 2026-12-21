@@ -136,7 +136,13 @@ export async function GET(request: Request) {
     const screenParam = url.searchParams.get("screen");
     const id = url.searchParams.get("id") || "";
     if (!SCREENS.includes(screenParam as Screen)) {
-      return NextResponse.json({ error: "Layar tidak dikenal." }, { status: 400 });
+      // screens = jumlah layar yang dikenal build Worker ini; bila Pages
+      // lebih baru dari Worker, angka ini lebih kecil dari daftar client
+      // dan langsung menunjukkan build Worker tertinggal.
+      return NextResponse.json(
+        { error: "Layar tidak dikenal.", screens: SCREENS.length },
+        { status: 400 }
+      );
     }
     const screen = screenParam as Screen;
 
