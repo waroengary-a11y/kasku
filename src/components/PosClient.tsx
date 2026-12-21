@@ -1071,14 +1071,12 @@ export function PosClient({
       qrisCashAccountId={paymentAccountMappings.QRIS}
       isOwner={isOwner}
     >
-    <div className="min-h-screen lg:h-screen lg:overflow-hidden bg-[#eef2ff] lg:bg-slate-100 flex flex-col pb-40 lg:pb-0 print:min-h-0 print:h-auto print:overflow-visible print:bg-white print:pb-0">
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden bg-[#eef2ff] lg:bg-slate-100 flex flex-col pb-28 lg:pb-0 print:min-h-0 print:h-auto print:overflow-visible print:bg-white print:pb-0">
       {/* Header mobile sama APK: biru flat, judul kiri, avatar kasir / hamburger owner */}
       <header className="lg:hidden bg-[#1d4ed8] text-white px-3 py-3 flex items-center gap-3 sticky top-0 z-30 print:hidden">
-        {isOwner && (
-          <Link prefetch={false} href="/home" className="p-1.5 -ml-1.5 text-white" aria-label="Kembali ke Beranda">
-            <ArrowLeft size={24} />
-          </Link>
-        )}
+        <Link prefetch={false} href="/home" className="p-1.5 -ml-1.5 text-white" aria-label="Kembali ke Beranda">
+          <ArrowLeft size={24} />
+        </Link>
         <div className="flex-1 min-w-0">
           <div className="text-xl font-extrabold leading-tight truncate">Kasir POS</div>
           {isOwner && (
@@ -2681,7 +2679,7 @@ export function PosClient({
 
       {/* Bar keranjang melayang mobile sama APK */}
       {!mobileCartOpen && (
-        <div className={`print:hidden lg:hidden fixed inset-x-3 z-30 ${isOwner ? "bottom-[calc(0.75rem+env(safe-area-inset-bottom))]" : "bottom-[calc(5.625rem+env(safe-area-inset-bottom))]"}`}>
+        <div className={`print:hidden lg:hidden fixed inset-x-3 z-30 bottom-[calc(0.75rem+env(safe-area-inset-bottom))]`}>
           {cart.length === 0 ? (
             <div className="flex min-h-16 items-center justify-center gap-2 rounded-2xl bg-[#2563eb] px-3.5 py-3 opacity-75">
               <ShoppingCart size={22} className="text-white" />

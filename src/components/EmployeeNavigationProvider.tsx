@@ -178,9 +178,13 @@ export function EmployeeNavigationProvider({ children }: { children: React.React
 
   const effectiveNavigationSession = isPublicPath ? null : navigationSession;
 
+  // Keputusan user 21 Des 2026: layar Kasir TANPA navbar bawah,
+  // kembali ke Home lewat tombol panah di header kasir. Home dan
+  // menu lain navbar tetap ada.
   const showNavigation = Boolean(
     effectiveNavigationSession &&
-    (!effectiveNavigationSession.isOwner || pathname === "/kasir" || pathname === "/pesanan-masuk") &&
+    pathname !== "/kasir" &&
+    (!effectiveNavigationSession.isOwner || pathname === "/pesanan-masuk") &&
     !bottomNavHidden,
   );
 
