@@ -1020,8 +1020,8 @@ export function KasBankPagesClient() {
         <CashBankClient
           cashAccounts={data.cashAccounts}
           allAccounts={data.allAccounts}
-          transfers={data.transfers}
           initialDate={data.initialDate}
+          isOwner={data.isOwner}
         />
       )}
     </Stage4Shell>
@@ -1038,7 +1038,6 @@ export function KasBankDetailPagesClient() {
       {(data) => (
         <CashAccountDetailClient
           account={data.account}
-          movements={data.movements}
           cashAccounts={data.cashAccounts}
           allAccounts={data.allAccounts}
           summary={data.summary}

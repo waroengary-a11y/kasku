@@ -47,6 +47,7 @@ model Company {
   payments         Payment[]
   expenses         Expense[]
   cashTransfers    CashTransfer[]
+  cashDeposits     CashDeposit[]
   fixedAssets      FixedAsset[]
   auditLogs        AuditLog[]
 }
@@ -606,11 +607,50 @@ model CashTransfer {
   memo           String?
   journalEntryId String?
   isDemoData     Boolean  @default(false)
+  // Pembuat transfer (nama tampil di log Kas & Bank). Kolom dibuat
+  // runtime oleh ensureCashBankTables (src/lib/cash-bank.ts) dan
+  // diakses raw SQL; baris lama null.
+  createdById    String?
+  createdByName  String?
   createdAt      DateTime @default(now())
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   @@unique([companyId, docNo])
+}
+
+// Setoran kasir ke akun Kas Tunai Owner: MENUNGGU sampai owner
+// Terima (baru jadi jurnal TRANSFER + CashTransfer) atau Tolak.
+// Tabel dibuat runtime oleh ensureCashBankTables dan diakses raw
+// SQL (pola self_orders); model ini hanya menyamakan skema.
+// Tanggal TEXT ISO + amount REAL persis tabel runtime-nya.
+model CashDeposit {
+  id               String  @id
+  companyId        String
+  cashierId        String
+  cashierName      String
+  fromAccountId    String
+  fromAccountName  String
+  toAccountId      String
+  toAccountName    String
+  amount           Float
+  status           String  @default("MENUNGGU") // MENUNGGU, DITERIMA, DITOLAK
+  note             String?
+  shiftId          String?
+  clientMutationId String?
+  createdAt        String
+  confirmedById    String?
+  confirmedByName  String?
+  confirmedAt      String?
+  rejectReason     String?
+  cashTransferId   String?
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, clientMutationId])
+  @@index([companyId, status, createdAt])
+  @@index([companyId, cashierId, createdAt])
+  @@map("cash_deposits")
 }
 
 model WarehouseStock {

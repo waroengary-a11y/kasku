@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { ArrowRight, Banknote, QrCode, ReceiptText, Wallet } from "lucide-react";
+import { CashierDepositCard } from "@/components/CashDepositsPanel";
 
 export interface CashierDashboardPayload {
   periodLabel: string;
@@ -150,6 +151,9 @@ export function CashierDashboardClient({
           <p className="mt-1 text-xs text-slate-500">{summary.qrisCount} transaksi QRIS</p>
         </div>
       </section>
+
+      {/* Setor ke Owner (kartu kecil, data dari /api/cash-deposits) */}
+      <CashierDepositCard />
 
       {/* Ringkasan Transaksi */}
       <section className="rounded-2xl border border-slate-200 bg-white shadow-xs">

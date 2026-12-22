@@ -4,20 +4,18 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import {
-  ArrowDownLeft,
   ArrowRightLeft,
-  ArrowUpRight,
   BarChart3,
   ChevronRight,
   Plus,
   Printer,
   Search,
-  Trash2,
-  UserMinus,
   Wallet,
 } from "lucide-react";
 import { AreaChartSVG } from "@/components/DashboardCharts";
 import { CurrencyInput } from "@/components/CurrencyInput";
+import { CashMovementsList } from "@/components/CashMovementsList";
+import { CashierDepositCard, OwnerDepositsPanel } from "@/components/CashDepositsPanel";
 
 type CashAccount = {
   id: string;
@@ -28,36 +26,16 @@ type CashAccount = {
   series: Array<{ label: string; value: number }>;
 };
 type AccountOpt = { id: string; code: string; name: string };
-type Transfer = {
-  id: string;
-  docNo: string;
-  type: string;
-  transDate: string;
-  amount: number;
-  memo: string | null;
-};
 
 const fmt = (v: number) => Math.round(v || 0).toLocaleString("id-ID");
 const money = (v: number) =>
   new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(v || 0);
 
-const TYPE_ICONS: Record<string, typeof ArrowDownLeft> = {
-  RECEIVE: ArrowDownLeft,
-  SEND: ArrowUpRight,
-  TRANSFER: ArrowRightLeft,
-  PRIVE: UserMinus,
-};
 const TYPE_LABELS: Record<string, string> = {
   RECEIVE: "Terima Dana",
   SEND: "Kirim Dana",
   TRANSFER: "Transfer",
   PRIVE: "Prive",
-};
-const TYPE_COLORS: Record<string, string> = {
-  RECEIVE: "text-emerald-600",
-  SEND: "text-red-600",
-  TRANSFER: "text-blue-600",
-  PRIVE: "text-orange-600",
 };
 
 const CHART_COLORS = ["#ff5a79", "#f7c348", "#42bfb9", "#2f80ed"];
@@ -65,16 +43,16 @@ const CHART_COLORS = ["#ff5a79", "#f7c348", "#42bfb9", "#2f80ed"];
 export function CashBankClient({
   cashAccounts,
   allAccounts,
-  transfers: init,
   initialDate,
+  isOwner,
 }: {
   cashAccounts: CashAccount[];
   allAccounts: AccountOpt[];
-  transfers: Transfer[];
   initialDate: string;
+  isOwner: boolean;
 }) {
   const router = useRouter();
-  const [transfers, setTransfers] = useState(init);
+  const [movementsRefreshKey, setMovementsRefreshKey] = useState(0);
   const [search, setSearch] = useState("");
   const [showTransferModal, setShowTransferModal] = useState(false);
   const [showAddAccountModal, setShowAddAccountModal] = useState(false);
@@ -93,12 +71,8 @@ export function CashBankClient({
   const [accName, setAccName] = useState("");
   const [accKind, setAccKind] = useState<"cash_bank" | "credit_card">("cash_bank");
 
-  async function refresh() {
-    const res = await fetch("/api/cash-transfers");
-    if (res.ok) {
-      const d = await res.json();
-      setTransfers(d.transfers.map((t: Record<string, unknown>) => ({ ...t, amount: Number(t.amount) })));
-    }
+  function refresh() {
+    setMovementsRefreshKey((k) => k + 1);
     router.refresh();
   }
 
@@ -122,7 +96,7 @@ export function CashBankClient({
     setShowTransferModal(false);
     setAmount("");
     setMemo("");
-    await refresh();
+    refresh();
   }
 
   async function handleCreateAccount(e: React.FormEvent) {
@@ -152,17 +126,7 @@ export function CashBankClient({
     router.refresh();
   }
 
-  async function handleDeleteTransfer(id: string) {
-    if (!confirm("Hapus transaksi kas/bank ini?")) return;
-    await fetch(`/api/cash-transfers/${id}`, { method: "DELETE" });
-    await refresh();
-  }
 
-  function openTransferForAccount(accountId: string) {
-    setFromAccountId(accountId);
-    setError("");
-    setShowTransferModal(true);
-  }
 
   const q = search.trim().toLowerCase();
   const filteredAccounts = cashAccounts.filter(
@@ -172,7 +136,7 @@ export function CashBankClient({
   return (
     <div>
       {/* Mobile View */}
-      <div className="block lg:hidden space-y-4 pb-20">
+      <div className="block lg:hidden space-y-4">
         {/* Search Bar */}
         <div className="relative">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -264,49 +228,6 @@ export function CashBankClient({
           )}
         </div>
 
-        {/* Mobile Transfer History */}
-        <div className="pt-2 space-y-2.5">
-          <h2 className="text-sm font-bold text-slate-900 px-1">Riwayat Transaksi Kas &amp; Transfer</h2>
-          {transfers.map((t) => {
-            const Icon = TYPE_ICONS[t.type] || ArrowRightLeft;
-            return (
-              <div
-                key={t.id}
-                className="bg-white rounded-2xl border border-slate-100 p-3.5 shadow-xs flex items-center justify-between gap-3"
-              >
-                <div className="min-w-0 space-y-0.5">
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-xs font-bold text-blue-600">{t.docNo}</span>
-                    <span className={`inline-flex items-center gap-1 text-[11px] font-semibold ${TYPE_COLORS[t.type] || ""}`}>
-                      <Icon className="w-3 h-3" />
-                      {TYPE_LABELS[t.type] || t.type}
-                    </span>
-                  </div>
-                  <div className="text-xs text-slate-700 truncate">{t.memo || "—"}</div>
-                  <div className="text-[11px] text-slate-400">
-                    {new Date(t.transDate).toLocaleDateString("id-ID")}
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 flex-shrink-0">
-                  <span className="text-sm font-bold text-slate-900">{money(t.amount)}</span>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteTransfer(t.id)}
-                    className="p-1.5 rounded-lg text-rose-400 hover:text-rose-600 hover:bg-rose-50"
-                    aria-label="Hapus transaksi"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-          {transfers.length === 0 && (
-            <div className="bg-white rounded-2xl border border-slate-100 p-6 text-center text-xs text-slate-400">
-              Belum ada transaksi kas/bank.
-            </div>
-          )}
-        </div>
       </div>
 
       {/* Desktop View */}
@@ -421,60 +342,25 @@ export function CashBankClient({
         ))}
       </div>
 
-      {/* Riwayat Transaksi Kas / Transfer */}
-      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden overflow-x-auto">
-        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
-          <h2 className="text-sm font-bold text-slate-900">Riwayat Transaksi Kas &amp; Transfer</h2>
-        </div>
-        <table className="w-full text-sm">
-          <thead className="bg-slate-50 border-b border-slate-200 text-left text-xs font-semibold text-slate-500 uppercase">
-            <tr>
-              <th className="px-4 py-3">No.</th>
-              <th className="px-4 py-3">Tipe</th>
-              <th className="px-4 py-3">Tanggal</th>
-              <th className="px-4 py-3">Memo</th>
-              <th className="px-4 py-3 text-right">Jumlah</th>
-              <th className="px-4 py-3 text-right">Aksi</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {transfers.map((t) => {
-              const Icon = TYPE_ICONS[t.type] || ArrowRightLeft;
-              return (
-                <tr key={t.id} className="hover:bg-slate-50">
-                  <td className="px-4 py-3 font-mono text-xs text-blue-700 font-medium">{t.docNo}</td>
-                  <td className="px-4 py-3">
-                    <span className={`inline-flex items-center gap-1.5 text-xs font-medium ${TYPE_COLORS[t.type] || ""}`}>
-                      <Icon className="w-3.5 h-3.5" />
-                      {TYPE_LABELS[t.type] || t.type}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 text-slate-600">
-                    {new Date(t.transDate).toLocaleDateString("id-ID")}
-                  </td>
-                  <td className="px-4 py-3 text-slate-800">{t.memo || "—"}</td>
-                  <td className="px-4 py-3 text-right font-semibold">{money(t.amount)}</td>
-                  <td className="px-4 py-3 text-right">
-                    <button
-                      onClick={() => handleDeleteTransfer(t.id)}
-                      className="text-xs text-red-600 hover:underline"
-                    >
-                      Hapus
-                    </button>
-                  </td>
-                </tr>
-              );
-            })}
-            {transfers.length === 0 && (
-              <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
-                  Belum ada transaksi kas/bank.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
       </div>
+
+      {/* Setoran kasir + log mutasi lengkap (sekali render untuk
+          mobile & desktop supaya tidak fetch dobel) */}
+      <div className="space-y-4 lg:space-y-5 mt-4 lg:mt-5 pb-20 lg:pb-0">
+        {isOwner ? (
+          <OwnerDepositsPanel onChanged={refresh} />
+        ) : (
+          <CashierDepositCard />
+        )}
+        <CashMovementsList
+          initialAccounts={cashAccounts.map((a) => ({
+            id: a.id,
+            code: a.code,
+            name: a.name,
+            balance: a.balance,
+          }))}
+          refreshKey={movementsRefreshKey}
+        />
       </div>
 
       {/* Modal Transaksi Kas/Bank */}

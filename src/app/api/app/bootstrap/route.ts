@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getCashBankAccountsWithBalance } from "@/lib/accounting";
+import { getCashAccountDetailData, getCashBankPageData } from "@/lib/cash-bank";
 import { getChannelSettings } from "@/lib/channel-settings-server";
 import { CHANNEL_IDS } from "@/lib/channel-settings";
 import {
@@ -926,8 +927,6 @@ async function stage3Bootstrap(
 // cache saldo (sama seperti SSR) — bukan tulisan bisnis.
 // ---------------------------------------------------------------------
 
-const MONTH_NAMES_ID = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agt", "Sep", "Okt", "Nov", "Des"];
-
 type StockRow = { productId: string; avgCost: unknown; qtyOnHand: unknown };
 
 function stockAvgCostsOf(stocks: StockRow[]) {
@@ -1328,113 +1327,29 @@ async function stage4Bootstrap(
   }
 
   if (screen === "kas-bank") {
-    const now = new Date();
-    const today = now.toISOString().slice(0, 10);
-    const months: Array<{ year: number; month: number; label: string }> = [];
-    for (let i = 5; i >= 0; i--) {
-      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-      months.push({ year: d.getFullYear(), month: d.getMonth(), label: MONTH_NAMES_ID[d.getMonth()] });
-    }
-    const [accounts, journalLines, transfers] = await Promise.all([
-      prisma.account.findMany({ where: { companyId }, orderBy: { code: "asc" } }),
-      prisma.journalLine.findMany({
-        where: { journalEntry: { companyId, status: "POSTED" } },
-        include: { journalEntry: { select: { transDate: true } } },
-        orderBy: { journalEntry: { transDate: "asc" } },
-      }),
-      prisma.cashTransfer.findMany({
-        where: { companyId },
-        orderBy: [{ transDate: "desc" }, { createdAt: "desc" }],
-      }),
-    ]);
-    type Acc = { id: string; code: string; name: string; category: string; isCashBank: boolean };
-    type Line = { accountId: string; debit: unknown; credit: unknown; journalEntry: { transDate: Date } };
-    const cashAccounts = (accounts as Acc[])
-      .filter((a) => a.isCashBank)
-      .map((acc) => {
-        const accLines = (journalLines as Line[]).filter((l) => l.accountId === acc.id);
-        // Rumus SSR persis: debit-credit tanpa normalBalance.
-        const balance = accLines.reduce((s, l) => s + Number(l.debit) - Number(l.credit), 0);
-        const series = months.map((m) => {
-          const endOfMonth = new Date(m.year, m.month + 1, 0, 23, 59, 59);
-          const val = accLines
-            .filter((l) => new Date(l.journalEntry.transDate) <= endOfMonth)
-            .reduce((s, l) => s + Number(l.debit) - Number(l.credit), 0);
-          return { label: m.label, value: val };
-        });
-        return { id: acc.id, code: acc.code, name: acc.name, category: acc.category, balance, series };
-      });
+    // Sama persis kas-bank/page.tsx: akun + saldo saja; mutasi +
+    // setoran diambil client dari endpoint movements/deposits.
+    const { cashAccounts, allAccounts } = await getCashBankPageData(companyId);
     return NextResponse.json({
       ...base,
       cashAccounts,
-      allAccounts: (accounts as Acc[]).map((a) => ({ id: a.id, code: a.code, name: a.name })),
-      transfers: transfers.map((t: {
-        id: string; docNo: string; type: string; transDate: Date; amount: unknown; memo: string | null;
-      }) => ({
-        id: t.id, docNo: t.docNo, type: t.type,
-        transDate: t.transDate.toISOString(), amount: Number(t.amount), memo: t.memo,
-      })),
-      initialDate: today,
+      allAccounts,
+      initialDate: new Date().toISOString().slice(0, 10),
     });
   }
 
   if (screen === "kas-bank-detail") {
-    const now = new Date();
-    const [account, accounts, lines] = await Promise.all([
-      prisma.account.findFirst({ where: { id, companyId } }),
-      prisma.account.findMany({ where: { companyId }, orderBy: { code: "asc" } }),
-      prisma.journalLine.findMany({
-        where: { accountId: id, journalEntry: { companyId } },
-        include: { journalEntry: true },
-        orderBy: [{ journalEntry: { transDate: "asc" } }, { journalEntry: { createdAt: "asc" } }],
-      }),
-    ]);
-    if (!account) return notFound();
-    let running = 0;
-    let totalInMonth = 0;
-    let totalOutMonth = 0;
-    const movements: Array<{
-      id: string; transDate: string; entryNo: string; memo: string;
-      description: string | null; debit: number; credit: number;
-      runningBalance: number; status: string;
-    }> = [];
-    for (const l of lines as Array<{
-      id: string; debit: unknown; credit: unknown; description: string | null;
-      journalEntry: { transDate: Date; entryNo: string; memo: string; status: string };
-    }>) {
-      const d = Number(l.debit);
-      const c = Number(l.credit);
-      if (l.journalEntry.status === "POSTED") {
-        running += d - c;
-        const dt = new Date(l.journalEntry.transDate);
-        if (dt.getFullYear() === now.getFullYear() && dt.getMonth() === now.getMonth()) {
-          totalInMonth += d;
-          totalOutMonth += c;
-        }
-      }
-      movements.push({
-        id: l.id,
-        transDate: l.journalEntry.transDate.toISOString(),
-        entryNo: l.journalEntry.entryNo,
-        memo: l.journalEntry.memo,
-        description: l.description,
-        debit: d,
-        credit: c,
-        runningBalance: running,
-        status: l.journalEntry.status,
-      });
-    }
-    type Acc = { id: string; code: string; name: string; isCashBank: boolean };
+    // Sama persis kas-bank/[id]/page.tsx: akun + ringkasan saja;
+    // mutasi 50/halaman dari endpoint movements.
+    const data = await getCashAccountDetailData(companyId, id);
+    if (!data) return notFound();
     return NextResponse.json({
       ...base,
-      account: { id: account.id, code: account.code, name: account.name },
-      movements: [...movements].reverse(),
-      cashAccounts: (accounts as Acc[])
-        .filter((a) => a.isCashBank)
-        .map((a) => ({ id: a.id, code: a.code, name: a.name })),
-      allAccounts: (accounts as Acc[]).map((a) => ({ id: a.id, code: a.code, name: a.name })),
-      summary: { balance: running, totalInMonth, totalOutMonth, netMonth: totalInMonth - totalOutMonth },
-      initialDate: now.toISOString().slice(0, 10),
+      account: data.account,
+      cashAccounts: data.cashAccounts,
+      allAccounts: data.allAccounts,
+      summary: data.summary,
+      initialDate: new Date().toISOString().slice(0, 10),
     });
   }
 

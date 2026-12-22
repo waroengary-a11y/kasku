@@ -413,6 +413,9 @@ export interface FcmMessage {
   // Data-only: tanpa blok notification, membangunkan background
   // task APK (headless) untuk bunyi berulang / penghentinya.
   dataOnly?: boolean;
+  // true = notifikasi biasa tanpa channel/sound pesanan masuk
+  // (Android memakai channel default aplikasi). Untuk setor kasir.
+  defaultChannel?: boolean;
 }
 
 /**
@@ -428,6 +431,19 @@ export function buildFcmPayload(recipient: FcmRecipient, message: FcmMessage) {
         token,
         data: message.data ?? {},
         android: { priority: "HIGH" },
+      },
+    };
+  }
+  if (message.defaultChannel) {
+    return {
+      message: {
+        token,
+        notification: { title: message.title, body: message.body },
+        data: message.data ?? {},
+        android: {
+          priority: "HIGH",
+          notification: { visibility: "PUBLIC" },
+        },
       },
     };
   }
@@ -677,5 +693,65 @@ export async function notifyStopRinging(input: {
     });
   } catch (err) {
     console.error("[push] stop-ring gagal", err);
+  }
+}
+
+/**
+ * Token FCM owner perusahaan saja (untuk setor kasir: kasir lain
+ * tidak perlu tahu). Pola sama recipientTokens, filter role Owner.
+ */
+async function ownerRecipientTokens(companyId: string): Promise<FcmRecipient[]> {
+  await ensurePushTokenTable();
+  const members = await prisma.companyUser.findMany({
+    where: { companyId, isActive: true },
+    select: { userId: true, role: { select: { name: true } } },
+  });
+  const userIds = members
+    .filter((m: { role: { name: string } }) => m.role.name === "Owner")
+    .map((m: { userId: string }) => m.userId);
+  if (userIds.length === 0) return [];
+  const placeholders = userIds.map(() => "?").join(", ");
+  const rows: Array<{ token: string; sound: string | null }> =
+    await prisma.$queryRawUnsafe(
+      `SELECT "token", "sound" FROM "push_tokens"
+       WHERE "companyId" = ? AND "kind" = 'fcm' AND "userId" IN (${placeholders})`,
+      companyId,
+      ...userIds
+    );
+  return toRecipients(rows);
+}
+
+/**
+ * Push "Setoran Kasir" ke owner saja, bunyi notifikasi biasa
+ * (bukan channel pesanan masuk). Tidak pernah melempar: kegagalan
+ * push tidak menggagalkan setoran yang sudah tersimpan.
+ */
+export async function notifyCashDeposit(deposit: {
+  companyId: string;
+  depositId: string;
+  cashierName: string;
+  amount: number;
+  fromAccountName: string;
+}): Promise<void> {
+  try {
+    const settings = await getFcmSettings(deposit.companyId);
+    if (!settings?.enabled || !settings.serviceAccount) return;
+    const recipients = await ownerRecipientTokens(deposit.companyId);
+    if (recipients.length === 0) return;
+    const result = await sendFcmToTokens(settings.serviceAccount, recipients, {
+      title: "Setoran Kasir Menunggu Diterima",
+      body: `${deposit.cashierName} setor ${formatRupiah(deposit.amount)} dari ${deposit.fromAccountName}`,
+      defaultChannel: true,
+      data: {
+        type: "cash-deposit",
+        route: "/kas-bank",
+        depositId: deposit.depositId,
+      },
+    });
+    if (result.failed > 0) {
+      console.error("[push] FCM setor sebagian gagal", result.errors);
+    }
+  } catch (err) {
+    console.error("[push] gagal mengirim notifikasi setoran kasir", err);
   }
 }

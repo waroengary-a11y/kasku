@@ -2,17 +2,47 @@ import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { createBalancedJournal, getNextDocNumber } from "@/lib/accounting";
+import {
+  canAccessCashBank,
+  ensureCashBankTables,
+  insertCashTransfer,
+} from "@/lib/cash-bank";
 
+// Transfer kas/bank manual: owner atau permission cashBank saja.
+// Pembuat dicatat (createdById/Name) dan tampil di log mutasi.
 export async function GET() {
   try {
     const session = await getSession();
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
-    const transfers = await prisma.cashTransfer.findMany({
-      where: { companyId: session.companyId },
-      orderBy: { createdAt: "desc" },
-      take: 100,
-    });
+    if (!canAccessCashBank(session)) {
+      return NextResponse.json({ error: "Tidak memiliki akses Kas & Bank." }, { status: 403 });
+    }
+    await ensureCashBankTables();
+    const rows = (await prisma.$queryRawUnsafe(
+      `SELECT "id", "companyId", "docNo", "type", "fromAccountId", "toAccountId",
+              "transDate", CAST("amount" AS REAL) AS "amount", "memo",
+              "journalEntryId", "createdAt", "createdById", "createdByName"
+       FROM "CashTransfer"
+       WHERE "companyId" = ?
+       ORDER BY "createdAt" DESC
+       LIMIT 100`,
+      session.companyId
+    )) as Array<Record<string, unknown>>;
+    const toIso = (v: unknown) => {
+      const d =
+        typeof v === "number" || /^\d+$/.test(String(v))
+          ? new Date(Number(v))
+          : new Date(String(v));
+      return Number.isNaN(d.getTime()) ? String(v) : d.toISOString();
+    };
+    const transfers = rows.map((t) => ({
+      ...t,
+      amount: Number(t.amount) || 0,
+      transDate: toIso(t.transDate),
+      createdAt: toIso(t.createdAt),
+      createdById: (t.createdById as string | null) ?? null,
+      createdByName: (t.createdByName as string | null) ?? null,
+    }));
     return NextResponse.json({ transfers });
   } catch (err) {
     console.error("[GET /api/cash-transfers]", err);
@@ -23,6 +53,9 @@ export async function GET() {
 export async function POST(req: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!canAccessCashBank(session)) {
+    return NextResponse.json({ error: "Tidak memiliki akses Kas & Bank." }, { status: 403 });
+  }
 
   try {
     const { type, fromAccountId, toAccountId, transDate, amount, memo } = await req.json();
@@ -77,21 +110,39 @@ export async function POST(req: Request) {
       ],
     });
 
-    const transfer = await prisma.cashTransfer.create({
-      data: {
-        companyId: session.companyId,
-        docNo,
-        type,
-        fromAccountId: fromAccountId || null,
-        toAccountId: toAccountId || null,
-        transDate: new Date(transDate),
-        amount: amt,
-        memo: memoText,
-        journalEntryId: journal.id,
-      },
+    const transferId = await insertCashTransfer({
+      companyId: session.companyId,
+      docNo,
+      type,
+      fromAccountId: fromAccountId || null,
+      toAccountId: toAccountId || null,
+      transDate: new Date(transDate),
+      amount: amt,
+      memo: memoText,
+      journalEntryId: journal.id,
+      createdById: session.userId,
+      createdByName: session.name,
     });
 
-    return NextResponse.json({ transfer }, { status: 201 });
+    return NextResponse.json(
+      {
+        transfer: {
+          id: transferId,
+          companyId: session.companyId,
+          docNo,
+          type,
+          fromAccountId: fromAccountId || null,
+          toAccountId: toAccountId || null,
+          transDate: new Date(transDate).toISOString(),
+          amount: amt,
+          memo: memoText,
+          journalEntryId: journal.id,
+          createdById: session.userId,
+          createdByName: session.name,
+        },
+      },
+      { status: 201 }
+    );
   } catch (err: unknown) {
     return NextResponse.json({ error: err instanceof Error ? err.message : "Gagal membuat transfer." }, { status: 400 });
   }

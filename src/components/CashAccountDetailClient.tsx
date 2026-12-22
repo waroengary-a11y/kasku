@@ -11,22 +11,10 @@ import {
   ChevronDown,
   Plus,
   Printer,
-  Search,
   UserMinus,
 } from "lucide-react";
 import { CurrencyInput } from "@/components/CurrencyInput";
-
-interface MovementRow {
-  id: string;
-  transDate: string;
-  entryNo: string;
-  memo: string;
-  description: string | null;
-  debit: number;
-  credit: number;
-  runningBalance: number;
-  status: string;
-}
+import { CashMovementsList } from "@/components/CashMovementsList";
 
 interface AccountOpt {
   id: string;
@@ -38,25 +26,20 @@ const fmt = (v: number) => Math.round(v || 0).toLocaleString("id-ID");
 
 export function CashAccountDetailClient({
   account,
-  movements,
   cashAccounts,
   allAccounts,
   summary,
   initialDate,
 }: {
   account: { id: string; code: string; name: string };
-  movements: MovementRow[];
   cashAccounts: AccountOpt[];
   allAccounts: AccountOpt[];
   summary: { balance: number; totalInMonth: number; totalOutMonth: number; netMonth: number };
   initialDate: string;
 }) {
   const router = useRouter();
-  const [tab, setTab] = useState<"kasku" | "bank" | "rekonsiliasi" | "void">("kasku");
-  const [search, setSearch] = useState("");
-  const [startDate, setStartDate] = useState("");
-  const [endDate, setEndDate] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
+  const [movementsRefreshKey, setMovementsRefreshKey] = useState(0);
 
   // Modal state
   const [modalType, setModalType] = useState<"TRANSFER" | "SEND" | "RECEIVE" | "PRIVE" | null>(null);
@@ -116,19 +99,10 @@ export function CashAccountDetailClient({
     setModalType(null);
     setAmount("");
     setMemo("");
+    setMovementsRefreshKey((k) => k + 1);
     router.refresh();
   }
 
-  const q = search.trim().toLowerCase();
-  const filtered = movements.filter((m) => {
-    if (tab === "void" && m.status !== "VOID") return false;
-    if (tab === "kasku" && m.status === "VOID") return false;
-    if (q && !m.memo.toLowerCase().includes(q) && !m.entryNo.toLowerCase().includes(q)) return false;
-    const d = m.transDate.slice(0, 10);
-    if (startDate && d < startDate) return false;
-    if (endDate && d > endDate) return false;
-    return true;
-  });
 
   const modalTitle =
     modalType === "TRANSFER"
@@ -240,112 +214,14 @@ export function CashAccountDetailClient({
         </div>
       </div>
 
-      {/* Transactions Card */}
-      <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="relative w-64">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari deskripsi atau nomor..."
-              className="w-full pl-9 pr-3 py-1.5 border border-slate-300 rounded-lg text-xs"
-            />
-          </div>
-          <div className="flex items-center gap-2 text-xs">
-            <input
-              type="date"
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
-              className="px-2.5 py-1.5 border border-slate-300 rounded-lg"
-            />
-            <span className="text-slate-400">→</span>
-            <input
-              type="date"
-              value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
-              className="px-2.5 py-1.5 border border-slate-300 rounded-lg"
-            />
-          </div>
-        </div>
-
-        {/* Tabs */}
-        <div className="flex gap-1 border-b border-slate-200 text-xs font-medium">
-          {[
-            { key: "kasku", label: "Transaksi di KASKU" },
-            { key: "bank", label: "Transaksi di Bank" },
-            { key: "rekonsiliasi", label: "Rekonsiliasi" },
-            { key: "void", label: "Void" },
-          ].map((t) => (
-            <button
-              key={t.key}
-              type="button"
-              onClick={() => setTab(t.key as typeof tab)}
-              className={`px-4 py-2.5 border-b-2 transition ${
-                tab === t.key
-                  ? "border-blue-600 text-blue-600 font-semibold"
-                  : "border-transparent text-slate-500 hover:text-slate-800"
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-
-        {tab === "bank" || tab === "rekonsiliasi" ? (
-          <div className="py-10 text-center text-sm text-slate-500">
-            Fitur mutasi rekening koran bank &amp; rekonsiliasi otomatis tersedia di tahap lanjutan.
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-slate-50 border-b border-slate-200 text-left text-xs font-semibold text-slate-500">
-                <tr>
-                  <th className="px-4 py-3">Tanggal</th>
-                  <th className="px-4 py-3">Deskripsi</th>
-                  <th className="px-4 py-3">Referensi</th>
-                  <th className="px-4 py-3 text-right">Terima</th>
-                  <th className="px-4 py-3 text-right">Kirim</th>
-                  <th className="px-4 py-3 text-right">Saldo</th>
-                  <th className="px-4 py-3">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filtered.map((m) => (
-                  <tr key={m.id} className="hover:bg-slate-50">
-                    <td className="px-4 py-3 text-slate-600">
-                      {new Date(m.transDate).toLocaleDateString("id-ID")}
-                    </td>
-                    <td className="px-4 py-3 text-blue-600 font-medium">
-                      {m.memo}
-                      {m.description ? ` — ${m.description}` : ""}
-                    </td>
-                    <td className="px-4 py-3 font-mono text-xs text-slate-500">{m.entryNo}</td>
-                    <td className="px-4 py-3 text-right text-slate-900">
-                      {m.debit > 0 ? fmt(m.debit) : ""}
-                    </td>
-                    <td className="px-4 py-3 text-right text-slate-900">
-                      {m.credit > 0 ? fmt(m.credit) : ""}
-                    </td>
-                    <td className="px-4 py-3 text-right font-semibold text-slate-900">
-                      {fmt(m.runningBalance)}
-                    </td>
-                    <td className="px-4 py-3 text-xs font-medium text-red-500">Unreconciled</td>
-                  </tr>
-                ))}
-                {filtered.length === 0 && (
-                  <tr>
-                    <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
-                      Belum ada transaksi pada akun ini.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+      {/* Mutasi akun ini: 50/halaman dari endpoint movements,
+          saldo berjalan per baris, tombol Muat Lagi. */}
+      <CashMovementsList
+        fixedAccountId={account.id}
+        initialAccounts={cashAccounts.map((a) => ({ ...a, balance: 0 }))}
+        refreshKey={movementsRefreshKey}
+        title="Riwayat Mutasi"
+      />
 
       {/* Modal Transaksi Baru */}
       {modalType && (
