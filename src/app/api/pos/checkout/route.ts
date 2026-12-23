@@ -7,6 +7,7 @@ import { CHANNEL_IDS, type ChannelId } from "@/lib/channel-settings";
 import { hasPagePermission, parseEmployeeSalesChannels } from "@/lib/permissions";
 import { executeD1Statement, getD1Database, type D1BatchDatabase } from "@/lib/d1-batch";
 import { createPosCheckoutWithD1Batch } from "@/lib/pos-checkout-d1";
+import { getOwnActiveShift } from "@/lib/pos-shift";
 
 interface PosItemInput {
   productId: string;
@@ -195,14 +196,11 @@ export async function POST(req: Request) {
     const isOnlineChannelEarly = channelId !== "offline";
     let cashAccountId = requestedCashAccountId || "";
     let cashAccountName: string | null = null;
-    const activeShift = await prisma.cashierShift.findUnique({ where: { registerLockKey: session.companyId } });
-    if (!isOwner) {
-      if (!activeShift || activeShift.status !== "OPEN") {
-        return NextResponse.json({ error: "Buka shift kasir terlebih dahulu sebelum menyimpan transaksi." }, { status: 409 });
-      }
-      if (activeShift.cashierId !== session.userId) {
-        return NextResponse.json({ error: `Kasir POS sedang digunakan oleh ${activeShift.cashierName}. Transaksi hanya dapat dibuat oleh kasir yang membuka shift.` }, { status: 409 });
-      }
+    // Shift milik kasir ini sendiri; kasir lain boleh shift+login
+    // bersamaan (23 Des 2026). Owner tanpa shift (shiftId null).
+    const activeShift = isOwner ? null : await getOwnActiveShift(session.companyId, session.userId);
+    if (!isOwner && (!activeShift || activeShift.status !== "OPEN")) {
+      return NextResponse.json({ error: "Buka shift kasir terlebih dahulu sebelum menyimpan transaksi." }, { status: 409 });
     }
     // Aturan Owner vs Kasir (4 Des 2026): owner BOLEH jualan tanpa shift.
     // Owner berjualan paralel dengan shift kasir yang sedang berjalan —
@@ -324,14 +322,14 @@ export async function POST(req: Request) {
       ? (await executeD1Statement(
           d1,
           `UPDATE "CashierShift" SET "checkoutLeaseId"=?,"checkoutLeaseUntil"=? WHERE "id"=? AND "status"='OPEN' AND "registerLockKey"=? AND ("checkoutLeaseId" IS NULL OR "checkoutLeaseUntil"<=?)`,
-          [leaseId, leaseUntil.toISOString(), activeShift.id, session.companyId, leaseNow.toISOString()],
+          [leaseId, leaseUntil.toISOString(), activeShift.id, activeShift.registerLockKey, leaseNow.toISOString()],
           "Gagal mengunci transaksi kasir yang sedang diproses.",
         )).meta?.changes === 1
       : (await prisma.cashierShift.updateMany({
           where: {
             id: activeShift.id,
             status: "OPEN",
-            registerLockKey: session.companyId,
+            registerLockKey: activeShift.registerLockKey,
             OR: [
               { checkoutLeaseId: null },
               { checkoutLeaseUntil: { lte: leaseNow } },

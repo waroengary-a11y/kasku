@@ -1,6 +1,8 @@
 import { prisma } from "@/lib/prisma";
 import { ensureD1Indexes } from "./d1-indexes";
 
+export { shiftLockKey } from "./pos-shift-core";
+
 export async function getShiftCashSummary(
   companyId: string,
   shiftId: string,
@@ -111,18 +113,24 @@ export function serializeShiftAmounts<T extends {
   };
 }
 
+// Shift aktif (OPEN/CLOSING) milik kasir ini. Dicari per cashierId,
+// bukan per kunci, supaya shift lama yang kuncinya masih companyId
+// polos (sebelum perubahan ini) tetap terbaca sebagai shift pemiliknya.
+export async function getOwnActiveShift(companyId: string, cashierId: string) {
+  return prisma.cashierShift.findFirst({
+    where: { companyId, cashierId, status: { not: "CLOSED" } },
+    orderBy: { openedAt: "desc" },
+  });
+}
+
 // Akun kas shift OPEN milik user ini (untuk pembayaran Pembelian/Biaya oleh
 // kasir: terkunci ke akun ini, sama seperti APK kasir). Null bila user tidak
-// punya shift OPEN sendiri — termasuk bila shift aktif milik kasir lain atau
-// sedang CLOSING; pembayaran tunai kasir harus diblokir dalam keadaan itu.
+// punya shift OPEN sendiri atau sedang CLOSING.
 export async function getOwnOpenShiftCashAccount(
   companyId: string,
   userId: string,
 ): Promise<{ id: string; name: string } | null> {
-  const shift = await prisma.cashierShift.findUnique({
-    where: { registerLockKey: companyId },
-    select: { cashierId: true, status: true, cashAccountId: true, cashAccountName: true },
-  });
-  if (!shift || shift.status !== "OPEN" || shift.cashierId !== userId) return null;
+  const shift = await getOwnActiveShift(companyId, userId);
+  if (!shift || shift.status !== "OPEN") return null;
   return { id: shift.cashAccountId, name: shift.cashAccountName };
 }

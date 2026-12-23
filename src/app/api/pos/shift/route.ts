@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { hasPagePermission } from "@/lib/permissions";
-import { getShiftCashSummary, serializeShiftAmounts } from "@/lib/pos-shift";
+import { getOwnActiveShift, getShiftCashSummary, serializeShiftAmounts, shiftLockKey } from "@/lib/pos-shift";
 
 const MAX_SHIFT_CASH = 1_000_000_000_000;
 
@@ -35,34 +35,27 @@ export async function GET() {
   if ("response" in access) return access.response;
   const { session, isOwner } = access;
 
-  let shift = await prisma.cashierShift.findUnique({ where: { registerLockKey: session.companyId } });
+  // Shift aktif milik kasir ini sendiri. Kasir lain boleh shift
+  // bersamaan (23 Des 2026) — shift mereka tidak memblokir apa pun.
+  // Owner melihat shift aktif terbaru untuk bisa menutupnya.
+  let shift = isOwner
+    ? await prisma.cashierShift.findFirst({
+        where: { companyId: session.companyId, status: { not: "CLOSED" } },
+        orderBy: { openedAt: "desc" },
+      })
+    : await getOwnActiveShift(session.companyId, session.userId);
   if (shift?.status === "CLOSING" && shift.closingLeaseUntil && shift.closingLeaseUntil <= new Date()) {
     await prisma.cashierShift.updateMany({
       where: { id: shift.id, status: "CLOSING", closingToken: shift.closingToken },
       data: { status: "OPEN", closingToken: null, closingLeaseUntil: null },
     });
-    shift = await prisma.cashierShift.findUnique({ where: { registerLockKey: session.companyId } });
+    shift = await prisma.cashierShift.findUnique({ where: { id: shift.id } });
   }
-  if (!shift) return NextResponse.json({ activeShift: null, blocked: false });
-
-  const canManageShift = shift.cashierId === session.userId || isOwner;
-  if (!canManageShift) {
-    return NextResponse.json({
-      blocked: true,
-      activeShift: {
-        id: shift.id,
-        cashierId: shift.cashierId,
-        cashierName: shift.cashierName,
-        openedAt: shift.openedAt.toISOString(),
-        status: shift.status,
-      },
-      canClose: false,
-    });
-  }
+  if (!shift || shift.status === "CLOSED") return NextResponse.json({ activeShift: null, blocked: false });
 
   const cashSummary = await getShiftCashSummary(session.companyId, shift.id, shift.cashAccountId, shift.openedAt);
   return NextResponse.json({
-    blocked: shift.cashierId !== session.userId || shift.status !== "OPEN",
+    blocked: shift.status !== "OPEN",
     canClose: shift.status === "OPEN",
     activeShift: serializeShiftAmounts(shift, cashSummary),
   });
@@ -99,13 +92,13 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: "Pilih akun kas dan masukkan modal awal yang valid." }, { status: 400 });
       }
 
-      const current = await prisma.cashierShift.findUnique({ where: { registerLockKey: session.companyId } });
+      const current = await getOwnActiveShift(session.companyId, session.userId);
       if (current) {
         if (current.cashierId === session.userId && current.status === "OPEN") {
           const cashSummary = await getShiftCashSummary(session.companyId, current.id, current.cashAccountId, current.openedAt);
           return NextResponse.json({ activeShift: serializeShiftAmounts(current, cashSummary), resumed: true });
         }
-        return NextResponse.json({ error: `Kasir sedang digunakan oleh ${current.cashierName}. Tutup shift yang aktif sebelum berganti kasir.` }, { status: 409 });
+        return NextResponse.json({ error: "Shift kamu sebelumnya masih diproses. Muat ulang lalu coba lagi." }, { status: 409 });
       }
 
       const cashAccount = await prisma.account.findFirst({
@@ -122,15 +115,18 @@ export async function POST(req: Request) {
             cashierName: session.name,
             cashAccountId: cashAccount.id,
             cashAccountName: cashAccount.name,
-            registerLockKey: session.companyId,
+            registerLockKey: shiftLockKey(session.companyId, session.userId),
             openingCash: Math.round(openingCash),
           },
         });
         return NextResponse.json({ activeShift: serializeShiftAmounts(opened), resumed: false }, { status: 201 });
       } catch (error) {
-        const racedShift = await prisma.cashierShift.findUnique({ where: { registerLockKey: session.companyId } });
-        if (racedShift) {
-          return NextResponse.json({ error: `Kasir sedang digunakan oleh ${racedShift.cashierName}. Tutup shift yang aktif sebelum berganti kasir.` }, { status: 409 });
+        // Balapan dua perangkat akun yang sama: kunci per kasir
+        // menolak shift kedua; kembalikan shift yang sudah terbuka.
+        const racedShift = await getOwnActiveShift(session.companyId, session.userId);
+        if (racedShift && racedShift.status === "OPEN") {
+          const cashSummary = await getShiftCashSummary(session.companyId, racedShift.id, racedShift.cashAccountId, racedShift.openedAt);
+          return NextResponse.json({ activeShift: serializeShiftAmounts(racedShift, cashSummary), resumed: true });
         }
         throw error;
       }
@@ -144,7 +140,7 @@ export async function POST(req: Request) {
       }
 
       const shift = await prisma.cashierShift.findFirst({
-        where: { id: shiftId, companyId: session.companyId, registerLockKey: session.companyId },
+        where: { id: shiftId, companyId: session.companyId, status: { not: "CLOSED" } },
       });
       if (!shift) return NextResponse.json({ error: "Shift sudah ditutup atau tidak ditemukan." }, { status: 409 });
       if (shift.cashierId !== session.userId && !isOwner) {
@@ -154,7 +150,7 @@ export async function POST(req: Request) {
       const closingToken = crypto.randomUUID();
       const closingLeaseUntil = new Date(Date.now() + 2 * 60 * 1000);
       const claimed = await prisma.cashierShift.updateMany({
-        where: { id: shift.id, companyId: session.companyId, status: "OPEN", registerLockKey: session.companyId },
+        where: { id: shift.id, companyId: session.companyId, status: "OPEN" },
         data: { status: "CLOSING", closingToken, closingLeaseUntil },
       });
       if (claimed.count !== 1) return NextResponse.json({ error: "Shift sedang diproses. Muat ulang lalu coba lagi." }, { status: 409 });

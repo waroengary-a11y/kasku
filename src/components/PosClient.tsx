@@ -110,7 +110,7 @@ interface CashierShiftStatus {
 // Cache status shift antar-mount Kasir dengan TTL 45 detik: bolak-balik
 // Beranda <-> Kasir dalam jeda itu tidak fetch /api/pos/shift lagi.
 // Buka/tutup shift memperbarui cache; lewat TTL tetap fetch segar
-// (shift bisa ditutup kasir lain / sesi ditendang).
+// (shift bisa ditutup owner dari perangkat lain).
 const SHIFT_STATUS_CACHE_TTL_MS = 45000;
 const cashierShiftStatusCache = new Map<
   string,
@@ -1385,8 +1385,8 @@ export function PosClient({
               <div className="space-y-4 text-center">
                 <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-50 text-amber-700"><Users size={22} /></span>
                 <div>
-                  <h2 id="pos-shift-title" className="text-xl font-bold text-slate-900">{activeShift.status === "CLOSING" ? "Shift sedang ditutup" : "Kasir sedang digunakan"}</h2>
-                  <p className="mt-2 text-sm leading-5 text-slate-600">{activeShift.status === "CLOSING" ? "Penutupan kas sedang diproses. Tunggu sebentar lalu muat ulang status shift." : `${activeShift.cashierName} membuka shift pada ${new Date(activeShift.openedAt).toLocaleString("id-ID")}. Minta kasir aktif atau owner menutup shift sebelum kasir lain memakai POS.`}</p>
+                  <h2 id="pos-shift-title" className="text-xl font-bold text-slate-900">"Shift sedang ditutup"</h2>
+                  <p className="mt-2 text-sm leading-5 text-slate-600">"Penutupan kas sedang diproses. Tunggu sebentar lalu muat ulang status shift."</p>
                 </div>
                 {shiftError && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{shiftError}</p>}
                 {activeShift.status === "OPEN" && (activeShift.cashierId === cashierId || isOwner) && <button type="button" onClick={() => void beginCloseShift(false)} disabled={shiftBusy} className="min-h-12 w-full rounded-xl bg-amber-500 px-4 text-sm font-bold text-white hover:bg-amber-600 disabled:opacity-50">Tutup Shift dan Hitung Kas</button>}

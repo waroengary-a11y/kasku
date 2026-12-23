@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { setSessionCookie } from "@/lib/auth";
 import { hasPagePermission } from "@/lib/permissions";
-import { getShiftCashSummary } from "@/lib/pos-shift";
 import { hashPassword, needsRehash, verifyPassword } from "@/lib/password";
 // Catatan: @/lib/seed-company TIDAK diimpor di atas file — hanya dipakai
 // cabang demo@kasku.id lewat import dinamis di bawah, supaya cold start
@@ -10,11 +9,8 @@ import { hashPassword, needsRehash, verifyPassword } from "@/lib/password";
 
 // Kuota D1 gratis habis (rows written >100 rb/hari) membuat semua
 // tulisan gagal sampai reset tengah malam UTC = 07.00 WIB. Login
-// TIDAK boleh ikut gagal karenanya: password sudah terverifikasi dari
-// bacaan saja, sesi JWT diterbitkan tanpa tulisan. Tulisan tendang
-// kasir di bawah bersifat penegakan "satu kasir aktif" — bila gagal
-// karena kuota, login tetap berhasil dan penegakan itu tertunda
-// sampai kuota reset (risiko: sesi kasir lama belum tertendang).
+// TIDAK boleh ikut gagal karenanya: password terverifikasi dari
+// bacaan saja dan sesi JWT diterbitkan tanpa tulisan apa pun.
 function isQuotaError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
   return /quota|exceeded|too many|limit.*(write|row)|d1.*(limit|quota)/i.test(msg);
@@ -146,107 +142,12 @@ export async function POST(req: Request) {
     }
 
     const isOwner = companyUser.role.name === "Owner";
-    let sessionVersion = user.sessionVersion;
-    let loginWarning: string | undefined;
-    // Owner: nol tulisan (rehash di atas sudah tidak menggagalkan).
-    // Kasir: tulisan tendang di dalam try — gagal tulis (kuota D1
-    // habis) tidak menggagalkan login, sesi diterbitkan dengan
-    // sessionVersion lama dari bacaan.
-    try {
-    if (!isOwner && hasPagePermission(companyUser.role.permissions, "pos")) {
-      // Satu kasir aktif per toko (17 Des 2026): kasir yang login
-      // menendang kasir aktif sebelumnya. Shift kasir lama yang masih
-      // terbuka ditutup otomatis oleh sistem dengan uang tutup =
-      // angka seharusnya (selisih 0, tanpa hitung fisik), lalu sesi
-      // semua kasir lain dimatikan lewat kenaikan sessionVersion.
-      // Owner tidak menendang dan tidak tertendang.
-      const activeShift = await prisma.cashierShift.findUnique({
-        where: { registerLockKey: companyUser.companyId },
-      });
-      if (activeShift && activeShift.status !== "CLOSED" && activeShift.cashierId !== user.id) {
-        const now = new Date();
-        const checkoutBusy =
-          activeShift.checkoutLeaseId && activeShift.checkoutLeaseUntil && activeShift.checkoutLeaseUntil > now;
-        const closingBusy =
-          activeShift.status === "CLOSING" && activeShift.closingLeaseUntil && activeShift.closingLeaseUntil > now;
-        if (checkoutBusy || closingBusy) {
-          return NextResponse.json(
-            { error: `Transaksi ${activeShift.cashierName} masih diproses. Coba login lagi sebentar.` },
-            { status: 409 },
-          );
-        }
-        const cashSummary = await getShiftCashSummary(
-          companyUser.companyId,
-          activeShift.id,
-          activeShift.cashAccountId,
-          activeShift.openedAt,
-          now,
-        );
-        const expectedCash = Math.round(Number(activeShift.openingCash) + cashSummary.cashMovement);
-        const closed = await prisma.cashierShift.updateMany({
-          where: { id: activeShift.id, companyId: companyUser.companyId, registerLockKey: companyUser.companyId },
-          data: {
-            status: "CLOSED",
-            expectedCash,
-            closingCash: expectedCash,
-            cashDifference: 0,
-            closedAt: now,
-            closedById: user.id,
-            closedByName: `Sistem (tertendang login ${user.name})`,
-            registerLockKey: null,
-            checkoutLeaseId: null,
-            checkoutLeaseUntil: null,
-            closingToken: null,
-            closingLeaseUntil: null,
-          },
-        });
-        if (closed.count !== 1) {
-          return NextResponse.json(
-            { error: "Shift kasir sebelumnya berubah saat diproses. Coba login lagi." },
-            { status: 409 },
-          );
-        }
-      }
-
-      // Matikan sesi kasir lain di toko ini + sesi lama akun ini di
-      // perangkat lain, supaya hanya login terbaru yang berlaku.
-      const members = await prisma.companyUser.findMany({
-        where: { companyId: companyUser.companyId, isActive: true },
-        select: { userId: true, role: { select: { name: true, permissions: true } } },
-      });
-      type MemberRow = { userId: string; role: { name: string; permissions: string } };
-      const kickedIds = (members as MemberRow[])
-        .filter(
-          (m) =>
-            m.userId !== user.id &&
-            m.role.name !== "Owner" &&
-            hasPagePermission(m.role.permissions, "pos"),
-        )
-        .map((m) => m.userId);
-      if (kickedIds.length) {
-        await prisma.user.updateMany({
-          where: { id: { in: kickedIds } },
-          data: { sessionVersion: { increment: 1 } },
-        });
-      }
-      const bumped = await prisma.user.update({
-        where: { id: user.id },
-        data: { sessionVersion: { increment: 1 } },
-        select: { sessionVersion: true },
-      });
-      sessionVersion = bumped.sessionVersion;
-    }
-    } catch (kickErr) {
-      // Tulisan tendang/tutup shift gagal. Password sudah benar, jadi
-      // login tetap diterbitkan; penegakan satu kasir aktif tertunda.
-      // Shift lama mungkin masih terbuka — kasir bisa perlu menutupnya
-      // manual, dan sesi kasir lain belum tertendang sampai login
-      // berikutnya setelah kuota reset.
-      console.error("Tendang kasir saat login gagal (login tetap lanjut):", kickErr);
-      loginWarning = isQuotaError(kickErr)
-        ? QUOTA_MESSAGE
-        : "Login berhasil, tapi sesi kasir sebelumnya belum bisa dimatikan. Coba login lagi nanti.";
-    }
+    // Kasir boleh login di mana saja dan siapa saja bersamaan
+    // (perintah user 23 Des 2026): login TIDAK menendang kasir lain,
+    // tidak menutup shift siapa pun, dan tidak menaikkan
+    // sessionVersion. Sesi lama di perangkat lain tetap berlaku.
+    // Login kasir = nol tulisan.
+    const sessionVersion = user.sessionVersion;
 
     await setSessionCookie({
       userId: user.id,
@@ -260,7 +161,6 @@ export async function POST(req: Request) {
       user: { id: user.id, name: user.name, email: user.email },
       company: companyUser.company,
       nextPath: !isOwner && hasPagePermission(companyUser.role.permissions, "pos") ? "/kasir" : "/",
-      ...(loginWarning ? { warning: loginWarning } : {}),
     });
   } catch (err) {
     console.error("Login error:", err);

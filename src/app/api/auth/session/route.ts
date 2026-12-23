@@ -6,11 +6,11 @@ export async function POST() {
   try {
     const session = await getSession();
     if (session) {
-      const activeShift = await prisma.cashierShift.findUnique({
-        where: { registerLockKey: session.companyId },
-        select: { cashierId: true, status: true },
+      const activeShift = await prisma.cashierShift.findFirst({
+        where: { companyId: session.companyId, cashierId: session.userId, status: { not: "CLOSED" } },
+        select: { status: true },
       });
-      if (activeShift?.cashierId === session.userId && activeShift.status !== "CLOSED") {
+      if (activeShift) {
         return NextResponse.json({ error: "Tutup shift dan hitung kas sebelum keluar.", closeShiftFirst: true }, { status: 409 });
       }
     }

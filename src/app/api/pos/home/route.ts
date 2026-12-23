@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { Prisma } from "@/generated/prisma/client";
 import { hasPagePermission, parseEmployeeSalesChannels } from "@/lib/permissions";
 import { CHANNEL_IDS } from "@/lib/channel-settings";
-import { getShiftCashSummary } from "@/lib/pos-shift";
+import { getOwnActiveShift, getShiftCashSummary } from "@/lib/pos-shift";
 
 // Ringkasan ringan Beranda kasir (dipakai APK, 5 Des 2026).
 // Menggantikan hitung-ulang di HP dari GET /api/pos/history:
@@ -53,8 +53,8 @@ export async function GET() {
     const allowed = isOwner ? [...CHANNEL_IDS] : parseEmployeeSalesChannels(session.permissions);
 
     const companyId = session.companyId;
-    const shift = await prisma.cashierShift.findUnique({ where: { registerLockKey: companyId } });
-    const ownShift = shift && shift.status === "OPEN" && shift.cashierId === session.userId ? shift : null;
+    const shift = await getOwnActiveShift(companyId, session.userId);
+    const ownShift = shift && shift.status === "OPEN" ? shift : null;
 
     // Batas awal periode (lihat komentar di atas).
     let sinceIso: string;

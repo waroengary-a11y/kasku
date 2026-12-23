@@ -13,9 +13,9 @@ export interface SessionPayload {
   companyId: string;
   email: string;
   name: string;
-  // Versi sesi (User.sessionVersion) saat token dibuat. Token lama yang
-  // belum membawa field ini dianggap versi 0 — sama dengan nilai awal
-  // semua akun — jadi tidak ada yang mendadak terlempar saat deploy.
+  // Sisa field token lama (User.sessionVersion). TIDAK dicek lagi
+  // sejak 23 Des 2026: kasir boleh login bersamaan di mana saja,
+  // sesi lama tidak dimatikan login baru. Kolomnya dibiarkan di DB.
   sv?: number;
 }
 
@@ -63,10 +63,10 @@ export interface AuthSession extends SessionPayload {
 // memanggilnya beberapa kali membayar berkali-kali. Sekarang:
 // 1. cache() React: dedupe per request (render/route yang sama
 //    berbagi satu hasil).
-// 2. Satu query JOIN CompanyUser+Role+User menggantikan dua query
-//    Prisma terpisah. Perilaku identik: membership tidak ada /
-//    isActive false -> null; sessionVersion token != DB (logout-all
-//    dari perangkat lain) -> null.
+// 2. Satu query JOIN CompanyUser+Role menggantikan query Prisma
+//    terpisah. Membership tidak ada / isActive false -> null.
+//    sessionVersion TIDAK dicek (23 Des 2026): login kasir lain
+//    tidak mematikan sesi ini.
 export const getSession = cache(async (): Promise<AuthSession | null> => {
   const session = await readSessionCookie();
   if (!session) return null;
@@ -76,14 +76,12 @@ export const getSession = cache(async (): Promise<AuthSession | null> => {
       isActive: number | boolean;
       roleName: string;
       permissions: string;
-      sessionVersion: number;
     }>
   >(
     `SELECT cu."isActive" AS "isActive", r."name" AS "roleName",
-            r."permissions" AS "permissions", u."sessionVersion" AS "sessionVersion"
+            r."permissions" AS "permissions"
      FROM "CompanyUser" cu
      JOIN "Role" r ON r."id" = cu."roleId"
-     JOIN "User" u ON u."id" = cu."userId"
      WHERE cu."companyId" = ? AND cu."userId" = ?
      LIMIT 1`,
     session.companyId,
@@ -91,7 +89,6 @@ export const getSession = cache(async (): Promise<AuthSession | null> => {
   );
   const membership = rows[0];
   if (!membership || !membership.isActive) return null;
-  if ((session.sv ?? 0) !== Number(membership.sessionVersion)) return null;
 
   return {
     ...session,

@@ -55,12 +55,11 @@ export default async function HomeDashboardPage() {
     if (!hasPagePermission(permissions, "dashboard") && !hasPagePermission(permissions, "pos")) {
       redirect(getFirstAllowedPage(permissions));
     }
-    const activeShift = await prisma.cashierShift.findUnique({
-      where: { registerLockKey: company.id },
+    const activeShift = await prisma.cashierShift.findFirst({
+      where: { companyId: company.id, cashierId: session.userId, status: { not: "CLOSED" } },
+      orderBy: { openedAt: "desc" },
     });
-    const ownActiveShift = activeShift && activeShift.status !== "CLOSED" && activeShift.cashierId === session.userId
-      ? activeShift
-      : null;
+    const ownActiveShift = activeShift;
 
     const todayStart = new Date();
     todayStart.setHours(0, 0, 0, 0);
