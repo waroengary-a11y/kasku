@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import { PwaRegister } from "@/components/PwaRegister";
 import { NavigationProgressBar } from "@/components/NavigationProgressBar";
 import { EmployeeNavigationProvider } from "@/components/EmployeeNavigationProvider";
+import { BootstrapCacheNotice } from "@/components/BootstrapCacheNotice";
 import "./globals.css";
 
 // Layout statis Cloudflare Pages. Metadata/font sama dengan layout
@@ -50,6 +51,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="min-h-full flex flex-col bg-slate-50 text-slate-900">
         <EmployeeNavigationProvider>
           <NavigationProgressBar />
+          <BootstrapCacheNotice />
           <PwaRegister />
           {children}
         </EmployeeNavigationProvider>

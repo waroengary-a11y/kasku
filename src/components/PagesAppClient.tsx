@@ -51,6 +51,18 @@ import { JournalsClient } from "@/components/JournalsClient";
 import { KonversiClient } from "@/components/KonversiClient";
 import { CompaniesClient } from "@/components/CompaniesClient";
 import { AccountsClient } from "@/components/AccountsClient";
+import {
+  bootstrapCacheKey,
+  bootstrapFailureBackoffActive,
+  clearBootstrapCache,
+  dedupeBootstrapFetch,
+  getAnyBootstrapBase,
+  getBootstrapCache,
+  installBootstrapCacheInvalidation,
+  isBootstrapCacheFresh,
+  noteBootstrapFailure,
+  setBootstrapCache,
+} from "@/lib/pages-bootstrap-cache";
 
 type Screen =
   | "kasir"
@@ -146,33 +158,76 @@ interface BootstrapBase {
 type LoadState<T> =
   | { status: "loading" }
   | { status: "error"; message: string }
-  | { status: "ready"; data: T };
+  | { status: "ready"; data: T; stale?: boolean };
+
+// Sesudah mount pertama, navigasi client berikutnya boleh membaca
+// cache sinkron saat render (tanpa skeleton sekejap). Render pertama
+// tetap loading agar cocok dengan HTML statis hasil prerender.
+let bootstrapClientMounted = false;
+
+function notifyBootstrapCache(text: string | null, error = false) {
+  try {
+    window.dispatchEvent(new CustomEvent("kasku:bootstrap-cache", { detail: { text, error } }));
+  } catch { /* abaikan */ }
+}
 
 function useBootstrap<T extends BootstrapBase>(screen: Screen, id?: string) {
   const router = useRouter();
   const pathname = usePathname();
-  const [state, setState] = useState<LoadState<T>>({ status: "loading" });
+  const key = bootstrapCacheKey(screen, id);
+  const [state, setState] = useState<LoadState<T>>(() => {
+    if (!bootstrapClientMounted) return { status: "loading" };
+    const cached = getBootstrapCache<T>(key);
+    return cached
+      ? { status: "ready", data: cached.data, stale: !isBootstrapCacheFresh(cached) }
+      : { status: "loading" };
+  });
   const [reloadKey, setReloadKey] = useState(0);
-  // Cooldown retry: tombol Coba Lagi yang diketuk beruntun (server
-  // penuh 429/503) tidak boleh menembak bootstrap tiap ketukan.
   const lastAttemptAtRef = useRef(0);
+  const stateRef = useRef(state);
+  stateRef.current = state;
 
   useEffect(() => {
+    bootstrapClientMounted = true;
+    installBootstrapCacheInvalidation();
     let alive = true;
+
+    const cached = getBootstrapCache<T>(key);
+    if (cached) {
+      // Render cache segera; skeleton hanya kunjungan pertama.
+      setState({ status: "ready", data: cached.data, stale: !isBootstrapCacheFresh(cached) });
+      if (isBootstrapCacheFresh(cached) && reloadKey === 0) {
+        notifyBootstrapCache(null);
+        return () => { alive = false; };
+      }
+      if (bootstrapFailureBackoffActive() && reloadKey === 0) {
+        notifyBootstrapCache("Data mungkin belum terbaru. Server sedang penuh.", true);
+        return () => { alive = false; };
+      }
+      notifyBootstrapCache("Memperbarui data…");
+    } else if (stateRef.current.status !== "ready") {
+      setState({ status: "loading" });
+    }
+
     lastAttemptAtRef.current = Date.now();
-    (async () => {
-      try {
-        const res = await fetch(
-          `/api/app/bootstrap?screen=${screen}${id ? `&id=${encodeURIComponent(id)}` : ""}`,
-          { cache: "no-store" }
-        );
-        const data = await res.json().catch(() => ({}));
+    dedupeBootstrapFetch(key, async () => {
+      const res = await fetch(
+        `/api/app/bootstrap?screen=${screen}${id ? `&id=${encodeURIComponent(id)}` : ""}`,
+        { cache: "no-store" }
+      );
+      const data = await res.json().catch(() => ({}));
+      return { status: res.status, ok: res.ok, data, retryAfter: res.headers.get("retry-after") };
+    })
+      .then(({ status, ok, data, retryAfter }) => {
         if (!alive) return;
-        if (res.status === 401) {
-          router.replace("/login");
-          return;
-        }
-        if (res.status === 403) {
+        if (status === 401 || status === 403) {
+          // Sesi/izin berubah: cache akun lama tidak boleh tampil lagi.
+          clearBootstrapCache();
+          notifyBootstrapCache(null);
+          if (status === 401) {
+            router.replace("/login");
+            return;
+          }
           const target = typeof data.redirectTo === "string" ? data.redirectTo : "";
           const currentPath = (pathname || "").replace(/\/$/, "") || "/";
           if (MIGRATED_PATHS.has(target) && target !== currentPath) {
@@ -185,36 +240,46 @@ function useBootstrap<T extends BootstrapBase>(screen: Screen, id?: string) {
           });
           return;
         }
-        if (!res.ok) {
-          setState({
-            status: "error",
-            message:
-              res.status === 404
-                ? data.error || "Data tidak ditemukan."
-                : res.status === 429 || res.status === 503
-                ? "Server sedang penuh. Tunggu sebentar lalu coba lagi."
-                : data.error || "Gagal memuat data. Periksa sinyal lalu coba lagi.",
-          });
+        if (!ok) {
+          const retryAfterMs = Number(retryAfter) > 0 ? Number(retryAfter) * 1000 : 30_000;
+          noteBootstrapFailure(status === 429 || status === 503 ? Math.max(15_000, retryAfterMs) : 10_000);
+          const message =
+            status === 404
+              ? data.error || "Data tidak ditemukan."
+              : status === 429 || status === 503
+              ? "Server sedang penuh. Tunggu sebentar lalu coba lagi."
+              : data.error || "Gagal memuat data. Periksa sinyal lalu coba lagi.";
+          if (cached) {
+            // Refresh latar gagal: data cache tetap tampil.
+            notifyBootstrapCache("Data mungkin belum terbaru. Gagal memperbarui.", true);
+          } else {
+            setState({ status: "error", message });
+          }
           return;
         }
-        setState({ status: "ready", data: data as T });
-      } catch {
-        if (alive) {
-          setState({
-            status: "error",
-            message: "Gagal memuat data. Periksa sinyal lalu coba lagi.",
-          });
+        setBootstrapCache(key, data);
+        notifyBootstrapCache(null);
+        setState({ status: "ready", data: data as T, stale: false });
+      })
+      .catch(() => {
+        if (!alive) return;
+        noteBootstrapFailure(10_000);
+        if (cached) {
+          notifyBootstrapCache("Data mungkin belum terbaru. Periksa sinyal.", true);
+        } else {
+          setState({ status: "error", message: "Gagal memuat data. Periksa sinyal lalu coba lagi." });
         }
-      }
-    })();
+      });
     return () => {
       alive = false;
     };
-  }, [screen, id, router, pathname, reloadKey]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, screen, id, reloadKey]);
 
   const retry = useCallback(() => {
     if (Date.now() - lastAttemptAtRef.current < 3000) return;
-    setState({ status: "loading" });
+    // Dengan cache, Coba Lagi tidak mengosongkan layar.
+    if (stateRef.current.status !== "ready") setState({ status: "loading" });
     setReloadKey((k) => k + 1);
   }, []);
 
@@ -222,7 +287,16 @@ function useBootstrap<T extends BootstrapBase>(screen: Screen, id?: string) {
 }
 
 function LoadingScreen() {
-  return (
+  const pathname = usePathname() || "";
+  const [base, setBase] = useState<BootstrapBase | null>(null);
+  useEffect(() => {
+    // Shell/sidebar dari base cache menu sebelumnya: pindah menu
+    // tidak mengosongkan seluruh layar. Kasir/Pesanan/Beranda punya
+    // shell sendiri, jadi tanpa AppShell di sana.
+    if (/^\/(kasir|pesanan-masuk|home)(\/|$)/.test(pathname)) return;
+    setBase(getAnyBootstrapBase<BootstrapBase>());
+  }, [pathname]);
+  const skeleton = (
     <div className="mx-auto w-full max-w-3xl animate-pulse space-y-3 px-4 pt-6" aria-label="Memuat">
       <div className="h-8 w-48 rounded-xl bg-slate-200" />
       <div className="h-28 rounded-2xl bg-slate-200" />
@@ -232,6 +306,17 @@ function LoadingScreen() {
         <div className="h-24 rounded-2xl bg-slate-200" />
       </div>
     </div>
+  );
+  if (!base) return skeleton;
+  return (
+    <AppShell
+      companyName={base.company.name}
+      userName={base.user.name}
+      isDemo={base.company.isDemo}
+      isOwner={base.isOwner}
+    >
+      {skeleton}
+    </AppShell>
   );
 }
 
@@ -348,6 +433,18 @@ export function HomePagesClient() {
   useEffect(() => {
     if (!base) return;
     let alive = true;
+    // Payload Beranda ikut cache-first: kunjungan kedua render angka
+    // cache segera, refresh latar hanya bila lewat TTL lunak.
+    const payloadKey = `home-payload:${base.user.userId}:${base.company.id}:${base.isOwner ? (base.isMobileView === false ? "desktop" : "mobile") : "kasir"}`;
+    const cachedPayload = getBootstrapCache<typeof payload>(payloadKey);
+    if (cachedPayload?.data) {
+      setPayload(cachedPayload.data);
+      if (isBootstrapCacheFresh(cachedPayload) && reloadKey === 0) return;
+    }
+    const savePayload = (value: NonNullable<typeof payload>) => {
+      setBootstrapCache(payloadKey, value);
+      if (alive) setPayload(value);
+    };
     (async () => {
       try {
         if (!base.isOwner) {
@@ -355,12 +452,13 @@ export function HomePagesClient() {
           const data = await res.json().catch(() => ({}));
           if (!alive) return;
           if (!res.ok) {
-            setPayloadError(data.error || "Gagal memuat Beranda kasir.");
+            if (!cachedPayload?.data) setPayloadError(data.error || "Gagal memuat Beranda kasir.");
+            else notifyBootstrapCache("Angka Beranda mungkin belum terbaru.", true);
             return;
           }
           const summary = data.summary ?? {};
           const otherTotal = Number(summary.otherTotal ?? 0);
-          setPayload({
+          savePayload({
             kind: "kasir",
             data: {
               periodLabel: data.periodLabel ?? "Hari Ini",
@@ -409,16 +507,18 @@ export function HomePagesClient() {
           const data = await res.json().catch(() => ({}));
           if (!alive) return;
           if (!res.ok) {
-            setPayloadError(data.error || "Gagal memuat dashboard.");
+            if (!cachedPayload?.data) setPayloadError(data.error || "Gagal memuat dashboard.");
+            else notifyBootstrapCache("Angka Beranda mungkin belum terbaru.", true);
             return;
           }
-          setPayload({ kind: "owner", data: data as DashboardPayload });
+          savePayload({ kind: "owner", data: data as DashboardPayload });
         } else {
           const res = await fetch("/api/dashboard", { cache: "no-store" });
           const data = await res.json().catch(() => ({}));
           if (!alive) return;
           if (!res.ok) {
-            setPayloadError(data.error || "Gagal memuat dashboard.");
+            if (!cachedPayload?.data) setPayloadError(data.error || "Gagal memuat dashboard.");
+            else notifyBootstrapCache("Angka Beranda mungkin belum terbaru.", true);
             return;
           }
           const emptyAging = {
@@ -434,7 +534,7 @@ export function HomePagesClient() {
               { label: "Older", value: 0 },
             ],
           };
-          setPayload({
+          savePayload({
             kind: "owner",
             data: {
               cashWidgets: data.cashWidgets ?? [],
@@ -450,7 +550,9 @@ export function HomePagesClient() {
           });
         }
       } catch {
-        if (alive) setPayloadError("Gagal memuat Beranda. Periksa sinyal lalu coba lagi.");
+        if (!alive) return;
+        if (!cachedPayload?.data) setPayloadError("Gagal memuat Beranda. Periksa sinyal lalu coba lagi.");
+        else notifyBootstrapCache("Angka Beranda mungkin belum terbaru. Periksa sinyal.", true);
       }
     })();
     return () => {
