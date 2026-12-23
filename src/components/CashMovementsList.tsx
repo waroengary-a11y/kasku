@@ -2,6 +2,22 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowDownLeft, ArrowUpRight } from "lucide-react";
+import {
+  isValidDateOnly,
+  jakartaToday,
+  presetDateRange,
+  type CashDatePreset,
+  type CashDateRange,
+} from "@/lib/cash-bank-core";
+
+const DATE_PRESETS: Array<{ key: CashDatePreset; label: string }> = [
+  { key: "all", label: "Semua" },
+  { key: "today", label: "Hari Ini" },
+  { key: "yesterday", label: "Kemarin" },
+  { key: "last7", label: "7 Hari Terakhir" },
+  { key: "month", label: "Bulan Ini" },
+  { key: "custom", label: "Tanggal Bebas" },
+];
 
 export interface CashMovement {
   id: string;
@@ -67,6 +83,10 @@ export function CashMovementsList({
   title?: string;
 }) {
   const [filterAccountId, setFilterAccountId] = useState(fixedAccountId ?? "all");
+  const [datePreset, setDatePreset] = useState<CashDatePreset>("all");
+  const [dateRange, setDateRange] = useState<CashDateRange>({ from: null, to: null });
+  const [customFrom, setCustomFrom] = useState(jakartaToday());
+  const [customTo, setCustomTo] = useState(jakartaToday());
   const [accounts, setAccounts] = useState<MovementAccount[]>(initialAccounts);
   const [movements, setMovements] = useState<CashMovement[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -76,10 +96,12 @@ export function CashMovementsList({
   const requestSeq = useRef(0);
 
   const load = useCallback(
-    async (accountId: string, cursor: string | null) => {
+    async (accountId: string, range: CashDateRange, cursor: string | null) => {
       const seq = ++requestSeq.current;
       try {
         const params = new URLSearchParams({ accountId, limit: "50" });
+        if (range.from) params.set("from", range.from);
+        if (range.to) params.set("to", range.to);
         if (cursor) params.set("cursor", cursor);
         const res = await fetch(`/api/cash-bank/movements?${params.toString()}`);
         const data = await res.json().catch(() => ({}));
@@ -106,8 +128,36 @@ export function CashMovementsList({
   );
 
   useEffect(() => {
-    void load(filterAccountId, null);
-  }, [filterAccountId, refreshKey, load]);
+    void load(filterAccountId, dateRange, null);
+  }, [filterAccountId, dateRange, refreshKey, load]);
+
+  const rangeActive = dateRange.from !== null || dateRange.to !== null;
+
+  function applyPreset(preset: CashDatePreset) {
+    setDatePreset(preset);
+    setError("");
+    if (preset === "custom") {
+      setCustomFrom(dateRange.from ?? jakartaToday());
+      setCustomTo(dateRange.to ?? jakartaToday());
+      return;
+    }
+    setLoading(true);
+    setDateRange(presetDateRange(preset));
+  }
+
+  function applyCustom() {
+    if (!isValidDateOnly(customFrom) || !isValidDateOnly(customTo)) {
+      setError("Tanggal Dari dan Sampai wajib diisi dengan benar.");
+      return;
+    }
+    if (customFrom > customTo) {
+      setError("Tanggal Dari tidak boleh sesudah tanggal Sampai.");
+      return;
+    }
+    setError("");
+    setLoading(true);
+    setDateRange({ from: customFrom, to: customTo });
+  }
 
   return (
     <div className="bg-white rounded-2xl lg:rounded-xl border border-slate-100 lg:border-slate-200 shadow-xs overflow-hidden">
@@ -134,6 +184,59 @@ export function CashMovementsList({
         )}
       </div>
 
+      <div className="px-4 lg:px-5 py-3 border-b border-slate-100 lg:border-slate-200 space-y-2.5">
+        <div className="flex gap-1.5 overflow-x-auto pb-0.5 -mx-1 px-1">
+          {DATE_PRESETS.map((preset) => (
+            <button
+              key={preset.key}
+              type="button"
+              onClick={() => applyPreset(preset.key)}
+              className={`flex-shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold border ${
+                datePreset === preset.key
+                  ? "bg-blue-600 border-blue-600 text-white"
+                  : "bg-white border-slate-300 text-slate-700 hover:bg-slate-50"
+              }`}
+            >
+              {preset.label}
+            </button>
+          ))}
+        </div>
+        {datePreset === "custom" && (
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="text-xs text-slate-500">
+              Dari
+              <input
+                type="date"
+                value={customFrom}
+                onChange={(e) => setCustomFrom(e.target.value)}
+                className="mt-1 block px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
+              />
+            </label>
+            <label className="text-xs text-slate-500">
+              Sampai
+              <input
+                type="date"
+                value={customTo}
+                onChange={(e) => setCustomTo(e.target.value)}
+                className="mt-1 block px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={applyCustom}
+              className="px-3.5 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700"
+            >
+              Terapkan
+            </button>
+          </div>
+        )}
+        {rangeActive && dateRange.from && dateRange.to && (
+          <div className="text-[11px] text-slate-400">
+            Menampilkan mutasi {dateRange.from} s.d. {dateRange.to} (WIB)
+          </div>
+        )}
+      </div>
+
       {error && (
         <div className="m-4 p-3 rounded-lg bg-red-50 text-red-700 text-xs flex items-center justify-between gap-2">
           <span>{error}</span>
@@ -142,7 +245,7 @@ export function CashMovementsList({
             onClick={() => {
               setLoading(true);
               setError("");
-              void load(filterAccountId, null);
+              void load(filterAccountId, dateRange, null);
             }}
             className="font-semibold underline"
           >
@@ -156,8 +259,17 @@ export function CashMovementsList({
           Memuat riwayat mutasi...
         </div>
       ) : movements.length === 0 ? (
-        <div className="px-4 py-10 text-center text-sm text-slate-400">
-          Belum ada mutasi kas/bank.
+        <div className="px-4 py-10 text-center text-sm text-slate-400 space-y-3">
+          <div>{rangeActive ? "Tidak ada mutasi pada rentang tanggal ini" : "Belum ada mutasi kas/bank."}</div>
+          {rangeActive && (
+            <button
+              type="button"
+              onClick={() => applyPreset("all")}
+              className="px-4 py-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              Reset ke Semua
+            </button>
+          )}
         </div>
       ) : (
         <ul className="divide-y divide-slate-100">
@@ -213,7 +325,7 @@ export function CashMovementsList({
             onClick={() => {
               setLoadingMore(true);
               setError("");
-              void load(filterAccountId, nextCursor);
+              void load(filterAccountId, dateRange, nextCursor);
             }}
             className="px-4 py-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
           >

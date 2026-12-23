@@ -9,7 +9,12 @@ import {
   decodeCursor,
   depositAgeDays,
   encodeCursor,
+  isValidDateOnly,
+  isWithinJakartaRange,
+  jakartaRangeBounds,
+  jakartaToday,
   netMovement,
+  presetDateRange,
   pickFromAccount,
   pickOwnerAccount,
   sourceLabel,
@@ -142,6 +147,79 @@ check("depositAgeDays", () => {
   assert.equal(depositAgeDays("2026-12-22T01:00:00.000Z", now), 0);
   assert.equal(depositAgeDays("2026-12-20T12:00:00.000Z", now), 2);
   assert.equal(depositAgeDays("bukan-tanggal", now), 0);
+});
+
+
+// --- Filter tanggal Jakarta ---
+check("batas rentang WIB: 00:00 WIB = 17:00 UTC hari sebelumnya", () => {
+  const { startText, endExclusiveText } = jakartaRangeBounds({ from: "2026-12-23", to: "2026-12-23" });
+  assert.equal(startText, "2026-12-22T17:00:00.000+00:00");
+  assert.equal(endExclusiveText, "2026-12-23T17:00:00.000+00:00");
+  // 23:59 WIB 23 Des masuk, 00:00 WIB 24 Des tidak, 00:30 WIB 23 Des masuk
+  // (UTC-nya masih 22 Des — jangan geser hari).
+  assert.equal(isWithinJakartaRange("2026-12-23T16:59:59.000Z", { from: "2026-12-23", to: "2026-12-23" }), true);
+  assert.equal(isWithinJakartaRange("2026-12-23T17:00:00.000Z", { from: "2026-12-23", to: "2026-12-23" }), false);
+  assert.equal(isWithinJakartaRange("2026-12-22T17:30:00.000Z", { from: "2026-12-23", to: "2026-12-23" }), true);
+  assert.equal(isWithinJakartaRange("2026-12-22T16:59:59.000Z", { from: "2026-12-23", to: "2026-12-23" }), false);
+});
+
+check("preset tanggal dari tanggal Jakarta, bukan UTC", () => {
+  // 2026-12-23 01:00 WIB = 2026-12-22 18:00 UTC.
+  const now = new Date("2026-12-22T18:00:00.000Z");
+  assert.equal(jakartaToday(now), "2026-12-23");
+  assert.deepEqual(presetDateRange("today", now), { from: "2026-12-23", to: "2026-12-23" });
+  assert.deepEqual(presetDateRange("yesterday", now), { from: "2026-12-22", to: "2026-12-22" });
+  assert.deepEqual(presetDateRange("last7", now), { from: "2026-12-17", to: "2026-12-23" });
+  assert.deepEqual(presetDateRange("month", now), { from: "2026-12-01", to: "2026-12-23" });
+  assert.deepEqual(presetDateRange("all", now), { from: null, to: null });
+});
+
+check("validasi tanggal kalender", () => {
+  assert.equal(isValidDateOnly("2026-02-29"), false); // 2026 bukan kabisat
+  assert.equal(isValidDateOnly("2024-02-29"), true);
+  assert.equal(isValidDateOnly("23-12-2026"), false);
+  assert.equal(isValidDateOnly("2026-13-01"), false);
+  assert.equal(isValidDateOnly(null), false);
+});
+
+// Rentang lampau + gabung filter akun + paginasi halaman 2.
+// Kas: 20 Des +80 (saldo 130), 21 Des -30 (100), 22 Des +50 (150),
+// 23 Des +200 (350 = saldo sekarang). Rentang 20-22 Des: baris
+// terbaru harus saldo 150 (akhir rentang), BUKAN 350.
+check("saldo akhir rentang lampau + halaman 2 + filter akun", () => {
+  const all = [
+    { accountId: "bank", normalBalance: "DEBIT", debit: 999, credit: 0, at: "2026-12-21T03:00:00.000Z" },
+    { accountId: "kas", normalBalance: "DEBIT", debit: 200, credit: 0, at: "2026-12-23T03:00:00.000Z" },
+    { accountId: "kas", normalBalance: "DEBIT", debit: 50, credit: 0, at: "2026-12-22T03:00:00.000Z" },
+    { accountId: "kas", normalBalance: "DEBIT", debit: 0, credit: 30, at: "2026-12-21T03:00:00.000Z" },
+    { accountId: "kas", normalBalance: "DEBIT", debit: 80, credit: 0, at: "2026-12-20T03:00:00.000Z" },
+  ];
+  const range = { from: "2026-12-20", to: "2026-12-22" };
+  const filtered = all.filter(
+    (r) => r.accountId === "kas" && isWithinJakartaRange(r.at, range)
+  );
+  assert.equal(filtered.length, 3);
+  // Net sesudah akhir rentang (aggregate server): +200.
+  const netAfter = all
+    .filter((r) => r.accountId === "kas" && !isWithinJakartaRange(r.at, { from: null, to: range.to }))
+    .reduce((sum, r) => sum + netMovement(r.normalBalance, r.debit, r.credit), 0);
+  assert.equal(netAfter, 200);
+  const startBalance = 350 - netAfter;
+  assert.equal(startBalance, 150);
+  const page1 = computeRunningBalances(filtered.slice(0, 2), { kas: startBalance }, () => 0);
+  assert.deepEqual(page1.running, [150, 100]);
+  const cursor = decodeCursor(encodeCursor({
+    transDate: "2026-12-21T03:00:00.000+00:00",
+    createdAt: "2026-12-21T03:00:00.000+00:00",
+    id: "line-21",
+    balances: page1.nextStartBalances,
+    from: range.from,
+    to: range.to,
+  }));
+  assert.equal(cursor?.from, "2026-12-20");
+  assert.equal(cursor?.to, "2026-12-22");
+  const page2 = computeRunningBalances(filtered.slice(2), cursor!.balances, () => 0);
+  assert.deepEqual(page2.running, [130]);
 });
 
 console.log(`\n${passed} tes lolos.`);

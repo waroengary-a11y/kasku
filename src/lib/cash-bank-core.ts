@@ -55,6 +55,10 @@ export interface MovementCursor {
   createdAt: string;
   id: string;
   balances: Record<string, number>;
+  // Rentang tanggal halaman ini; cursor rentang lain ditolak server
+  // supaya saldo awal tidak tertukar antarfilter.
+  from?: string | null;
+  to?: string | null;
 }
 
 export function encodeCursor(cursor: MovementCursor): string {
@@ -87,7 +91,14 @@ export function decodeCursor(raw: string | null | undefined): MovementCursor | n
         if (typeof v === "number" && Number.isFinite(v)) balances[k] = v;
       }
     }
-    return { transDate: p.transDate, createdAt: p.createdAt, id: p.id, balances };
+    return {
+      transDate: p.transDate,
+      createdAt: p.createdAt,
+      id: p.id,
+      balances,
+      from: typeof p.from === "string" ? p.from : null,
+      to: typeof p.to === "string" ? p.to : null,
+    };
   } catch {
     return null;
   }
@@ -182,4 +193,94 @@ export function depositAgeDays(createdAtIso: string, now = new Date()): number {
   const created = new Date(createdAtIso).getTime();
   if (!Number.isFinite(created)) return 0;
   return Math.max(0, Math.floor((now.getTime() - created) / 86_400_000));
+}
+
+// ------------------------------------------------------------
+// Filter tanggal log mutasi (Asia/Jakarta, UTC+7 tetap, tanpa DST)
+// ------------------------------------------------------------
+
+export type CashDatePreset = "all" | "today" | "yesterday" | "last7" | "month" | "custom";
+
+export interface CashDateRange {
+  from: string | null; // YYYY-MM-DD inklusif, null = tanpa batas bawah
+  to: string | null; // YYYY-MM-DD inklusif, null = tanpa batas atas
+}
+
+const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Parse YYYY-MM-DD ketat; null bila format/tanggal kalender tidak sah. */
+export function parseDateOnly(value: string | null | undefined): { y: number; m: number; d: number } | null {
+  if (!value || !DATE_ONLY_RE.test(value)) return null;
+  const [y, m, d] = value.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
+  return { y, m, d };
+}
+
+export function isValidDateOnly(value: string | null | undefined): boolean {
+  return parseDateOnly(value) !== null;
+}
+
+function formatDateOnlyUTC(dt: Date): string {
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}-${String(dt.getUTCDate()).padStart(2, "0")}`;
+}
+
+/** Tanggal kalender Asia/Jakarta untuk instan `now`, sebagai YYYY-MM-DD. */
+export function jakartaToday(now = new Date()): string {
+  return formatDateOnlyUTC(new Date(now.getTime() + 7 * 3_600_000));
+}
+
+function shiftDateOnly(dateOnly: string, days: number): string {
+  const p = parseDateOnly(dateOnly)!;
+  return formatDateOnlyUTC(new Date(Date.UTC(p.y, p.m - 1, p.d + days)));
+}
+
+/** Rentang preset berdasarkan tanggal Jakarta hari ini. */
+export function presetDateRange(preset: Exclude<CashDatePreset, "custom">, now = new Date()): CashDateRange {
+  const today = jakartaToday(now);
+  switch (preset) {
+    case "today":
+      return { from: today, to: today };
+    case "yesterday": {
+      const y = shiftDateOnly(today, -1);
+      return { from: y, to: y };
+    }
+    case "last7":
+      return { from: shiftDateOnly(today, -6), to: today };
+    case "month":
+      return { from: `${today.slice(0, 8)}01`, to: today };
+    default:
+      return { from: null, to: null };
+  }
+}
+
+/**
+ * Batas instan rentang tanggal Jakarta dalam format TEXT D1
+ * ("+00:00", sama dengan serialisasi Prisma): start = 00:00:00 WIB
+ * tanggal `from`, endExclusive = 00:00:00 WIB hari sesudah `to`.
+ * Perbandingan leksikografis di SQL = perbandingan instan.
+ */
+export function jakartaRangeBounds(range: CashDateRange): {
+  startText: string | null;
+  endExclusiveText: string | null;
+} {
+  const bound = (dateOnly: string, addDays: number): string => {
+    const p = parseDateOnly(dateOnly)!;
+    const utc = new Date(Date.UTC(p.y, p.m - 1, p.d + addDays) - 7 * 3_600_000);
+    return utc.toISOString().replace("Z", "+00:00");
+  };
+  return {
+    startText: range.from ? bound(range.from, 0) : null,
+    endExclusiveText: range.to ? bound(range.to, 1) : null,
+  };
+}
+
+/** Apakah instan ISO berada di dalam rentang tanggal Jakarta. */
+export function isWithinJakartaRange(iso: string, range: CashDateRange): boolean {
+  const t = new Date(iso).getTime();
+  if (!Number.isFinite(t)) return false;
+  const { startText, endExclusiveText } = jakartaRangeBounds(range);
+  if (startText && t < new Date(startText).getTime()) return false;
+  if (endExclusiveText && t >= new Date(endExclusiveText).getTime()) return false;
+  return true;
 }

@@ -28,6 +28,8 @@ import {
   decodeCursor,
   depositAgeDays,
   encodeCursor,
+  isValidDateOnly,
+  jakartaRangeBounds,
   pickFromAccount,
   pickOwnerAccount,
   sourceLabel,
@@ -209,11 +211,29 @@ interface MovementRowRaw {
 
 export async function getCashBankMovements(
   companyId: string,
-  opts: { accountId?: string | null; cursor?: string | null; limit?: number }
+  opts: {
+    accountId?: string | null;
+    cursor?: string | null;
+    limit?: number;
+    from?: string | null;
+    to?: string | null;
+  }
 ) {
   await ensureCashBankTables();
   const limit = Math.min(50, Math.max(1, Math.floor(opts.limit ?? 50) || 50));
+  const from = opts.from?.trim() || null;
+  const to = opts.to?.trim() || null;
+  if ((from && !isValidDateOnly(from)) || (to && !isValidDateOnly(to))) {
+    throw new CashBankError(400, "Format tanggal tidak valid. Gunakan YYYY-MM-DD.");
+  }
+  if (from && to && from > to) {
+    throw new CashBankError(400, "Tanggal Dari tidak boleh sesudah tanggal Sampai.");
+  }
+  const { startText, endExclusiveText } = jakartaRangeBounds({ from, to });
   const cursor = decodeCursor(opts.cursor);
+  if (cursor && ((cursor.from ?? null) !== from || (cursor.to ?? null) !== to)) {
+    throw new CashBankError(400, "Filter tanggal berubah. Muat ulang riwayat dari awal.");
+  }
   const accountId =
     opts.accountId && opts.accountId !== "all" ? opts.accountId : null;
 
@@ -234,7 +254,7 @@ export async function getCashBankMovements(
 
   // Akun di luar kas/bank perusahaan ini: kosong, jangan bocorkan.
   if (accountId && !balanceByAccount.has(accountId)) {
-    return { movements: [], nextCursor: null, accounts, pendingDepositsCount };
+    return { movements: [], nextCursor: null, accounts, pendingDepositsCount, range: { from, to } };
   }
 
   const params: unknown[] = [companyId];
@@ -256,6 +276,14 @@ export async function getCashBankMovements(
   if (accountId) {
     sql += ` AND jl."accountId" = ?`;
     params.push(accountId);
+  }
+  if (startText) {
+    sql += ` AND je."transDate" >= ?`;
+    params.push(startText);
+  }
+  if (endExclusiveText) {
+    sql += ` AND je."transDate" < ?`;
+    params.push(endExclusiveText);
   }
   if (cursor) {
     sql += ` AND (je."transDate" < ?
@@ -279,10 +307,37 @@ export async function getCashBankMovements(
   const missingAccounts = [...new Set(page.map((r) => r.accountId))].filter(
     (id) => !(id in startBalances)
   );
+  // Halaman pertama rentang lampau: saldo awal = saldo akhir rentang,
+  // yaitu saldo sekarang dikurangi net mutasi sesudah akhir rentang.
+  // Satu aggregate GROUP BY untuk semua akun halaman ini (bukan per
+  // akun, bukan memuat barisnya). Preset dekat (hari ini/7 hari/bulan
+  // ini) aggregate-nya kecil; rentang bebas yang sangat lampau membaca
+  // baris jurnal sesudah rentang itu sebanding jaraknya ke hari ini.
+  if (!cursor && endExclusiveText && missingAccounts.length > 0) {
+    const placeholders = missingAccounts.map(() => "?").join(", ");
+    const aggRows = (await prisma.$queryRawUnsafe(
+      `SELECT jl."accountId" AS "accountId",
+              COALESCE(SUM(CASE WHEN a."normalBalance" = 'CREDIT'
+                THEN CAST(jl."credit" AS REAL) - CAST(jl."debit" AS REAL)
+                ELSE CAST(jl."debit" AS REAL) - CAST(jl."credit" AS REAL) END), 0) AS "net"
+       FROM "JournalLine" jl
+       JOIN "JournalEntry" je ON je."id" = jl."journalEntryId"
+       JOIN "Account" a ON a."id" = jl."accountId"
+       WHERE je."companyId" = ? AND je."status" = 'POSTED'
+         AND jl."accountId" IN (${placeholders})
+         AND je."transDate" >= ?
+       GROUP BY jl."accountId"`,
+      companyId, ...missingAccounts, endExclusiveText
+    )) as Array<{ accountId: string; net: number }>;
+    const netAfter = new Map(aggRows.map((r) => [r.accountId, Number(r.net) || 0]));
+    for (const id of missingAccounts) {
+      startBalances[id] = (balanceByAccount.get(id) ?? 0) - (netAfter.get(id) ?? 0);
+    }
+  }
   for (const id of missingAccounts) {
     const current = balanceByAccount.get(id) ?? 0;
     if (!cursor) {
-      startBalances[id] = current;
+      if (!(id in startBalances)) startBalances[id] = current;
     } else {
       // Akun baru muncul di halaman dalam: saldo sekarang dikurangi
       // net mutasi akun ini yang lebih baru dari cursor.
@@ -375,10 +430,12 @@ export async function getCashBankMovements(
       createdAt: rawDate(last.createdAt).raw,
       id: last.id,
       balances: nextStartBalances,
+      from,
+      to,
     });
   }
 
-  return { movements, nextCursor, accounts, pendingDepositsCount };
+  return { movements, nextCursor, accounts, pendingDepositsCount, range: { from, to } };
 }
 
 // ------------------------------------------------------------
