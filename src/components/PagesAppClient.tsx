@@ -638,7 +638,7 @@ export function PembelianEditPagesClient() {
 type BillDetailBootstrap = BootstrapBase &
   Omit<React.ComponentProps<typeof BillDetailClient>, "company" | "isOwner">;
 
-export function PembelianDetailPagesClient() {
+function PembelianDetailInner() {
   const id = usePathId();
   const { state, retry } = useBootstrap<BillDetailBootstrap>("pembelian-detail", id);
   if (state.status === "loading") return <LoadingScreen />;
@@ -695,7 +695,7 @@ export function BiayaEditPagesClient() {
 type ExpenseDetailBootstrap = BootstrapBase &
   Omit<React.ComponentProps<typeof ExpenseDetailClient>, "isOwner">;
 
-export function BiayaDetailPagesClient() {
+function BiayaDetailInner() {
   const id = usePathId();
   const { state, retry } = useBootstrap<ExpenseDetailBootstrap>("biaya-detail", id);
   if (state.status === "loading") return <LoadingScreen />;
@@ -754,7 +754,7 @@ export function PenjualanEditPagesClient() {
 type InvoiceDetailBootstrap = BootstrapBase &
   Omit<React.ComponentProps<typeof InvoiceDetailClient>, "company">;
 
-export function PenjualanDetailPagesClient() {
+function PenjualanDetailInner() {
   const id = usePathId();
   const { state, retry } = useBootstrap<InvoiceDetailBootstrap>("penjualan-detail", id);
   if (state.status === "loading") return <LoadingScreen />;
@@ -1031,7 +1031,7 @@ export function KasBankPagesClient() {
 type KasBankDetailBootstrap = BootstrapBase &
   React.ComponentProps<typeof CashAccountDetailClient>;
 
-export function KasBankDetailPagesClient() {
+function KasBankDetailInner() {
   const id = usePathId();
   return (
     <Stage4Shell<KasBankDetailBootstrap> screen="kas-bank-detail" id={id}>
@@ -1092,4 +1092,43 @@ export function PenggajianPagesClient() {
       {() => <WorkforceModuleClient module="payroll" />}
     </Stage4Shell>
   );
+}
+
+// ---------------------------------------------------------------------
+// Penjaga shell detail: _redirects Pages menyajikan shell detail
+// juga untuk segmen statis 'buat' (dan wildcard lama menangkap
+// daftar /penjualan/ dengan splat kosong) — terbukti live
+// 2026-12-23 daftar Tagihan Penjualan tampil 'Data tidak
+// ditemukan.' karena bootstrap detail dipanggil tanpa id.
+// Wrapper ini memilih layar yang benar dari URL sebelum bootstrap
+// apa pun ditembak: id kosong -> daftar, id 'buat' -> form buat,
+// selain itu detail asli. Aturan _redirects sekarang placeholder
+// :id, penjaga ini lapis kedua bila aturan berubah lagi.
+// ---------------------------------------------------------------------
+
+export function PembelianDetailPagesClient() {
+  const id = usePathId();
+  if (!id) return <PembelianPagesClient />;
+  if (id === "buat") return <PembelianBuatPagesClient />;
+  return <PembelianDetailInner />;
+}
+
+export function BiayaDetailPagesClient() {
+  const id = usePathId();
+  if (!id) return <BiayaPagesClient />;
+  if (id === "buat") return <BiayaBuatPagesClient />;
+  return <BiayaDetailInner />;
+}
+
+export function PenjualanDetailPagesClient() {
+  const id = usePathId();
+  if (!id) return <PenjualanPagesClient />;
+  if (id === "buat") return <PenjualanBuatPagesClient />;
+  return <PenjualanDetailInner />;
+}
+
+export function KasBankDetailPagesClient() {
+  const id = usePathId();
+  if (!id) return <KasBankPagesClient />;
+  return <KasBankDetailInner />;
 }
