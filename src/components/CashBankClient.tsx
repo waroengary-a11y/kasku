@@ -14,7 +14,8 @@ import {
 } from "lucide-react";
 import { AreaChartSVG } from "@/components/DashboardCharts";
 import { CurrencyInput } from "@/components/CurrencyInput";
-import { CashMovementsList } from "@/components/CashMovementsList";
+import { CashMovementsList, type MovementAccount } from "@/components/CashMovementsList";
+import type { CashDateRange } from "@/lib/cash-bank-core";
 import { CashierDepositCard, OwnerDepositsPanel } from "@/components/CashDepositsPanel";
 
 type CashAccount = {
@@ -53,6 +54,21 @@ export function CashBankClient({
 }) {
   const router = useRouter();
   const [movementsRefreshKey, setMovementsRefreshKey] = useState(0);
+  // Saldo kartu mengikuti filter log: saldo akhir rentang per akun
+  // dari halaman pertama movements. Null = belum termuat (saldo
+  // sekarang dari server). Akun non-terpilih diredupkan, angkanya
+  // tetap saldo akhir rentang akun itu sendiri.
+  const [filterBalances, setFilterBalances] = useState<{
+    byId: Map<string, number>;
+    range: CashDateRange;
+    accountId: string;
+  } | null>(null);
+  const rangeActive = Boolean(filterBalances?.range.from || filterBalances?.range.to);
+  const displayBalance = (acc: CashAccount) =>
+    filterBalances?.byId.get(acc.id) ?? acc.balance;
+  const balanceLabel = rangeActive
+    ? `Saldo akhir ${filterBalances?.range.to ?? "rentang"}`
+    : "Saldo di KASKU";
   const [search, setSearch] = useState("");
   const [showTransferModal, setShowTransferModal] = useState(false);
   const [showAddAccountModal, setShowAddAccountModal] = useState(false);
@@ -183,7 +199,7 @@ export function CashBankClient({
               <Link prefetch={false}
                 key={acc.id}
                 href={`/kas-bank/${acc.id}`}
-                className="block bg-white rounded-2xl border border-slate-100 p-4 shadow-xs active:scale-[0.99] transition"
+                className={`block bg-white rounded-2xl border border-slate-100 p-4 shadow-xs active:scale-[0.99] transition ${filterBalances && filterBalances.accountId !== "all" && filterBalances.accountId !== acc.id ? "opacity-60" : ""}`}
               >
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
@@ -204,13 +220,13 @@ export function CashBankClient({
                   </div>
                   <div className="flex items-center gap-2 flex-shrink-0">
                     <div className="text-right">
-                      <div className="text-[10px] text-slate-400">Saldo KASKU</div>
+                      <div className="text-[10px] text-slate-400">{rangeActive ? balanceLabel : "Saldo KASKU"}</div>
                       <div
                         className={`text-sm font-bold ${
-                          acc.balance < 0 ? "text-rose-600" : "text-slate-900"
+                          displayBalance(acc) < 0 ? "text-rose-600" : "text-slate-900"
                         }`}
                       >
-                        {fmt(acc.balance)}
+                        {fmt(displayBalance(acc))}
                       </div>
                     </div>
                     <div className="w-6 h-6 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center">
@@ -290,7 +306,7 @@ export function CashBankClient({
       {/* Stacked Per-Account Cards with Area Charts (Gaya Kledo) */}
       <div className="space-y-5">
         {filteredAccounts.map((acc, idx) => (
-          <div key={acc.id} className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-4">
+          <div key={acc.id} className={`bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-4 ${filterBalances && filterBalances.accountId !== "all" && filterBalances.accountId !== acc.id ? "opacity-60" : ""}`}>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2">
@@ -326,8 +342,8 @@ export function CashBankClient({
                   <div className="text-xs text-slate-400">Saldo di bank</div>
                 </div>
                 <div>
-                  <div className="text-lg font-bold text-slate-900">{fmt(acc.balance)}</div>
-                  <div className="text-xs text-slate-400">Saldo di KASKU</div>
+                  <div className="text-lg font-bold text-slate-900">{fmt(displayBalance(acc))}</div>
+                  <div className="text-xs text-slate-400">{balanceLabel}</div>
                 </div>
               </div>
               <div className="lg:col-span-9">
@@ -360,6 +376,17 @@ export function CashBankClient({
             balance: a.balance,
           }))}
           refreshKey={movementsRefreshKey}
+          onFilterSummary={({ accounts: accs, range, accountId }) =>
+            setFilterBalances({
+              byId: new Map(
+                (accs as MovementAccount[])
+                  .filter((a) => a.endBalance !== null && a.endBalance !== undefined)
+                  .map((a) => [a.id, a.endBalance as number])
+              ),
+              range,
+              accountId,
+            })
+          }
         />
       </div>
 

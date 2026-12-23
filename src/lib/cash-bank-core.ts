@@ -40,6 +40,57 @@ export function amountInOut(
 }
 
 // ------------------------------------------------------------
+// Ringkasan total log terfilter (akun + rentang tanggal).
+// Server menghitung SATU aggregate GROUP BY akun atas jurnal
+// POSTED dalam rentang; fungsi murni ini menggabungkan baris
+// aggregate itu jadi total yang tampil. Klien TIDAK menjumlah
+// 50 baris halaman (total harus mencakup semua halaman).
+// ------------------------------------------------------------
+
+export interface MovementSummary {
+  totalMasuk: number;
+  totalKeluar: number;
+  neto: number;
+  jumlahMutasi: number;
+}
+
+export interface AccountMovementAggregate {
+  accountId: string;
+  totalIn: number;
+  totalOut: number;
+  count: number;
+}
+
+export const EMPTY_MOVEMENT_SUMMARY: MovementSummary = {
+  totalMasuk: 0,
+  totalKeluar: 0,
+  neto: 0,
+  jumlahMutasi: 0,
+};
+
+/** Gabung aggregate per akun; accountId null = semua akun. */
+export function summarizeMovementAggregates(
+  aggregates: AccountMovementAggregate[],
+  accountId: string | null
+): MovementSummary {
+  let totalMasuk = 0;
+  let totalKeluar = 0;
+  let jumlahMutasi = 0;
+  for (const agg of aggregates) {
+    if (accountId && agg.accountId !== accountId) continue;
+    totalMasuk += Number(agg.totalIn) || 0;
+    totalKeluar += Number(agg.totalOut) || 0;
+    jumlahMutasi += Number(agg.count) || 0;
+  }
+  return { totalMasuk, totalKeluar, neto: totalMasuk - totalKeluar, jumlahMutasi };
+}
+
+/** Saldo akhir rentang = saldo sekarang - net mutasi sesudah rentang. */
+export function endOfRangeBalance(currentBalance: number, netAfterRange: number): number {
+  return currentBalance - netAfterRange;
+}
+
+// ------------------------------------------------------------
 // Cursor keyset halaman mutasi (opaque untuk klien).
 // { transDate, createdAt, id } = baris terakhir halaman ini dalam
 // urutan transDate desc, createdAt desc, journalLine id desc;

@@ -14,7 +14,8 @@ import {
   UserMinus,
 } from "lucide-react";
 import { CurrencyInput } from "@/components/CurrencyInput";
-import { CashMovementsList } from "@/components/CashMovementsList";
+import { CashMovementsList, type CashMovementSummary, type MovementAccount } from "@/components/CashMovementsList";
+import type { CashDateRange } from "@/lib/cash-bank-core";
 
 interface AccountOpt {
   id: string;
@@ -40,6 +41,18 @@ export function CashAccountDetailClient({
   const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
   const [movementsRefreshKey, setMovementsRefreshKey] = useState(0);
+  // KPI mengikuti filter tanggal log (total + saldo akhir rentang
+  // dari halaman pertama movements). Null = angka awal server
+  // (saldo sekarang + total bulan ini) sebelum log termuat.
+  const [filterSummary, setFilterSummary] = useState<{
+    summary: CashMovementSummary;
+    endBalance: number | null;
+    range: CashDateRange;
+  } | null>(null);
+  const rangeActive = Boolean(filterSummary?.range.from || filterSummary?.range.to);
+  const rangeLabel = rangeActive
+    ? `${filterSummary?.range.from} s.d. ${filterSummary?.range.to} (WIB)`
+    : "semua tanggal";
 
   // Modal state
   const [modalType, setModalType] = useState<"TRANSFER" | "SEND" | "RECEIVE" | "PRIVE" | null>(null);
@@ -192,25 +205,27 @@ export function CashAccountDetailClient({
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
           <div className="text-xs font-bold uppercase text-slate-500">SALDO</div>
-          <div className="mt-2 text-2xl font-bold text-slate-900">{fmt(summary.balance)}</div>
-          <div className="mt-1 text-[11px] text-slate-400">Saldo di KASKU saat ini</div>
+          <div className="mt-2 text-2xl font-bold text-slate-900">{fmt(filterSummary?.endBalance ?? summary.balance)}</div>
+          <div className="mt-1 text-[11px] text-slate-400">{rangeActive ? `Saldo akhir ${filterSummary?.range.to}` : "Saldo di KASKU saat ini"}</div>
         </div>
         <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
           <div className="text-xs font-bold uppercase text-slate-500">MASUK</div>
-          <div className="mt-2 text-2xl font-bold text-emerald-600">{fmt(summary.totalInMonth)}</div>
-          <div className="mt-1 text-[11px] text-slate-400">Total masuk bulan ini</div>
+          <div className="mt-2 text-2xl font-bold text-emerald-600">{fmt(filterSummary?.summary.totalMasuk ?? summary.totalInMonth)}</div>
+          <div className="mt-1 text-[11px] text-slate-400">Total masuk · {filterSummary ? rangeLabel : "bulan ini"}</div>
         </div>
         <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
           <div className="text-xs font-bold uppercase text-slate-500">KELUAR</div>
-          <div className="mt-2 text-2xl font-bold text-red-600">{fmt(summary.totalOutMonth)}</div>
-          <div className="mt-1 text-[11px] text-slate-400">Total keluar bulan ini</div>
+          <div className="mt-2 text-2xl font-bold text-red-600">{fmt(filterSummary?.summary.totalKeluar ?? summary.totalOutMonth)}</div>
+          <div className="mt-1 text-[11px] text-slate-400">Total keluar · {filterSummary ? rangeLabel : "bulan ini"}</div>
         </div>
         <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
           <div className="text-xs font-bold uppercase text-slate-500">NET</div>
-          <div className={`mt-2 text-2xl font-bold ${summary.netMonth >= 0 ? "text-emerald-600" : "text-red-600"}`}>
-            {fmt(summary.netMonth)}
+          <div className={`mt-2 text-2xl font-bold ${(filterSummary?.summary.neto ?? summary.netMonth) >= 0 ? "text-emerald-600" : "text-red-600"}`}>
+            {fmt(filterSummary?.summary.neto ?? summary.netMonth)}
           </div>
-          <div className="mt-1 text-[11px] text-slate-400">Selisih bulan ini</div>
+          <div className="mt-1 text-[11px] text-slate-400">
+            Selisih · {filterSummary ? `${rangeLabel} · ${filterSummary.summary.jumlahMutasi.toLocaleString("id-ID")} mutasi` : "bulan ini"}
+          </div>
         </div>
       </div>
 
@@ -221,6 +236,14 @@ export function CashAccountDetailClient({
         initialAccounts={cashAccounts.map((a) => ({ ...a, balance: 0 }))}
         refreshKey={movementsRefreshKey}
         title="Riwayat Mutasi"
+        onFilterSummary={({ summary: sum, accounts: accs, range }) =>
+          setFilterSummary({
+            summary: sum,
+            endBalance:
+              (accs as MovementAccount[]).find((a) => a.id === account.id)?.endBalance ?? null,
+            range,
+          })
+        }
       />
 
       {/* Modal Transaksi Baru */}

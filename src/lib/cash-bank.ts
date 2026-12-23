@@ -27,13 +27,18 @@ import {
   computeRunningBalances,
   decodeCursor,
   depositAgeDays,
+  EMPTY_MOVEMENT_SUMMARY,
   encodeCursor,
+  endOfRangeBalance,
   isValidDateOnly,
   jakartaRangeBounds,
   pickFromAccount,
   pickOwnerAccount,
   sourceLabel,
+  summarizeMovementAggregates,
+  type AccountMovementAggregate,
   type CashAccountLite,
+  type MovementSummary,
 } from "@/lib/cash-bank-core";
 
 export class CashBankError extends Error {
@@ -254,7 +259,14 @@ export async function getCashBankMovements(
 
   // Akun di luar kas/bank perusahaan ini: kosong, jangan bocorkan.
   if (accountId && !balanceByAccount.has(accountId)) {
-    return { movements: [], nextCursor: null, accounts, pendingDepositsCount, range: { from, to } };
+    return {
+      movements: [],
+      nextCursor: null,
+      accounts: accounts.map((a: { id: string; code: string; name: string; balance: number }) => ({ ...a, endBalance: a.balance })),
+      summary: { ...EMPTY_MOVEMENT_SUMMARY },
+      pendingDepositsCount,
+      range: { from, to },
+    };
   }
 
   const params: unknown[] = [companyId];
@@ -298,46 +310,112 @@ export async function getCashBankMovements(
   sql += ` ORDER BY je."transDate" DESC, je."createdAt" DESC, jl."id" DESC LIMIT ?`;
   params.push(limit + 1);
 
-  const rows = (await prisma.$queryRawUnsafe(sql, ...params)) as MovementRowRaw[];
+  // Halaman pertama: daftar 50 + SATU aggregate summary terfilter
+  // (GROUP BY akun, rentang+akun sama persis dengan daftar) + SATU
+  // aggregate net sesudah akhir rentang untuk saldo akhir rentang
+  // SEMUA akun kas/bank (kartu akun lain tidak menyesatkan).
+  // Halaman cursor: summary null + endBalance null, klien mempertahankan
+  // total halaman pertama — tidak hitung ulang, hemat D1.
+  // Rows read halaman pertama filter Hari Ini: <=51 baris daftar +
+  // baris jurnal hari ini (aggregate summary) + baris future-date
+  // sesudah hari ini (biasanya 0). Filter Semua: aggregate summary
+  // membaca semua baris jurnal kas/bank all-time — itu sebabnya
+  // preset dekat jauh lebih hemat; klien meng-cache hasilnya.
+  const summaryParams: unknown[] = [companyId];
+  let summarySql = `
+    SELECT jl."accountId" AS "accountId",
+           COALESCE(SUM(CASE WHEN a."normalBalance" = 'CREDIT'
+             THEN CAST(jl."credit" AS REAL) ELSE CAST(jl."debit" AS REAL) END), 0) AS "totalIn",
+           COALESCE(SUM(CASE WHEN a."normalBalance" = 'CREDIT'
+             THEN CAST(jl."debit" AS REAL) ELSE CAST(jl."credit" AS REAL) END), 0) AS "totalOut",
+           COUNT(*) AS "count"
+    FROM "JournalLine" jl
+    JOIN "JournalEntry" je ON je."id" = jl."journalEntryId"
+    JOIN "Account" a ON a."id" = jl."accountId"
+    WHERE je."companyId" = ? AND je."status" = 'POSTED' AND a."isCashBank" = 1`;
+  if (accountId) {
+    summarySql += ` AND jl."accountId" = ?`;
+    summaryParams.push(accountId);
+  }
+  if (startText) {
+    summarySql += ` AND je."transDate" >= ?`;
+    summaryParams.push(startText);
+  }
+  if (endExclusiveText) {
+    summarySql += ` AND je."transDate" < ?`;
+    summaryParams.push(endExclusiveText);
+  }
+  summarySql += ` GROUP BY jl."accountId"`;
+
+  const allAccountIds = accounts.map((a: { id: string }) => a.id);
+  const [rows, summaryAgg, netAfterAgg] = await Promise.all([
+    prisma.$queryRawUnsafe(sql, ...params) as Promise<MovementRowRaw[]>,
+    cursor
+      ? Promise.resolve(null)
+      : (prisma.$queryRawUnsafe(summarySql, ...summaryParams) as Promise<
+          AccountMovementAggregate[]
+        >),
+    !cursor && endExclusiveText && allAccountIds.length > 0
+      ? (prisma.$queryRawUnsafe(
+          `SELECT jl."accountId" AS "accountId",
+                  COALESCE(SUM(CASE WHEN a."normalBalance" = 'CREDIT'
+                    THEN CAST(jl."credit" AS REAL) - CAST(jl."debit" AS REAL)
+                    ELSE CAST(jl."debit" AS REAL) - CAST(jl."credit" AS REAL) END), 0) AS "net"
+           FROM "JournalLine" jl
+           JOIN "JournalEntry" je ON je."id" = jl."journalEntryId"
+           JOIN "Account" a ON a."id" = jl."accountId"
+           WHERE je."companyId" = ? AND je."status" = 'POSTED'
+             AND jl."accountId" IN (${allAccountIds.map(() => "?").join(", ")})
+             AND je."transDate" >= ?
+           GROUP BY jl."accountId"`,
+          companyId, ...allAccountIds, endExclusiveText
+        ) as Promise<Array<{ accountId: string; net: number }>>)
+      : Promise.resolve(null),
+  ]);
   const hasMore = rows.length > limit;
   const page = hasMore ? rows.slice(0, limit) : rows;
+
+  const summary: MovementSummary | null = summaryAgg
+    ? summarizeMovementAggregates(
+        summaryAgg.map((r) => ({
+          accountId: r.accountId,
+          totalIn: Number(r.totalIn) || 0,
+          totalOut: Number(r.totalOut) || 0,
+          count: Number(r.count) || 0,
+        })),
+        accountId
+      )
+    : null;
+
+  // Saldo akhir rentang per akun; tanpa batas atas (Semua) = saldo
+  // sekarang. Halaman cursor: null (klien pakai halaman pertama).
+  const netAfterByAccount = new Map(
+    (netAfterAgg ?? []).map((r) => [r.accountId, Number(r.net) || 0])
+  );
+  const endBalanceByAccount = new Map<string, number | null>(
+    accounts.map((a: { id: string; balance: number }) => [
+      a.id,
+      cursor
+        ? null
+        : endExclusiveText
+          ? endOfRangeBalance(a.balance, netAfterByAccount.get(a.id) ?? 0)
+          : a.balance,
+    ])
+  );
+  const accountsOut = accounts.map((a: { id: string; code: string; name: string; balance: number }) => ({
+    ...a,
+    endBalance: endBalanceByAccount.get(a.id) ?? null,
+  }));
 
   // Saldo awal akun yang belum ada di cursor.
   const startBalances: Record<string, number> = { ...(cursor?.balances ?? {}) };
   const missingAccounts = [...new Set(page.map((r) => r.accountId))].filter(
     (id) => !(id in startBalances)
   );
-  // Halaman pertama rentang lampau: saldo awal = saldo akhir rentang,
-  // yaitu saldo sekarang dikurangi net mutasi sesudah akhir rentang.
-  // Satu aggregate GROUP BY untuk semua akun halaman ini (bukan per
-  // akun, bukan memuat barisnya). Preset dekat (hari ini/7 hari/bulan
-  // ini) aggregate-nya kecil; rentang bebas yang sangat lampau membaca
-  // baris jurnal sesudah rentang itu sebanding jaraknya ke hari ini.
-  if (!cursor && endExclusiveText && missingAccounts.length > 0) {
-    const placeholders = missingAccounts.map(() => "?").join(", ");
-    const aggRows = (await prisma.$queryRawUnsafe(
-      `SELECT jl."accountId" AS "accountId",
-              COALESCE(SUM(CASE WHEN a."normalBalance" = 'CREDIT'
-                THEN CAST(jl."credit" AS REAL) - CAST(jl."debit" AS REAL)
-                ELSE CAST(jl."debit" AS REAL) - CAST(jl."credit" AS REAL) END), 0) AS "net"
-       FROM "JournalLine" jl
-       JOIN "JournalEntry" je ON je."id" = jl."journalEntryId"
-       JOIN "Account" a ON a."id" = jl."accountId"
-       WHERE je."companyId" = ? AND je."status" = 'POSTED'
-         AND jl."accountId" IN (${placeholders})
-         AND je."transDate" >= ?
-       GROUP BY jl."accountId"`,
-      companyId, ...missingAccounts, endExclusiveText
-    )) as Array<{ accountId: string; net: number }>;
-    const netAfter = new Map(aggRows.map((r) => [r.accountId, Number(r.net) || 0]));
-    for (const id of missingAccounts) {
-      startBalances[id] = (balanceByAccount.get(id) ?? 0) - (netAfter.get(id) ?? 0);
-    }
-  }
   for (const id of missingAccounts) {
     const current = balanceByAccount.get(id) ?? 0;
     if (!cursor) {
-      if (!(id in startBalances)) startBalances[id] = current;
+      startBalances[id] = endBalanceByAccount.get(id) ?? current;
     } else {
       // Akun baru muncul di halaman dalam: saldo sekarang dikurangi
       // net mutasi akun ini yang lebih baru dari cursor.
@@ -435,7 +513,14 @@ export async function getCashBankMovements(
     });
   }
 
-  return { movements, nextCursor, accounts, pendingDepositsCount, range: { from, to } };
+  return {
+    movements,
+    nextCursor,
+    accounts: accountsOut,
+    summary,
+    pendingDepositsCount,
+    range: { from, to },
+  };
 }
 
 // ------------------------------------------------------------

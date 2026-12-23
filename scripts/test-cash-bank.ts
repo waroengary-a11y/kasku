@@ -8,6 +8,8 @@ import {
   computeRunningBalances,
   decodeCursor,
   depositAgeDays,
+  EMPTY_MOVEMENT_SUMMARY,
+  endOfRangeBalance,
   encodeCursor,
   isValidDateOnly,
   isWithinJakartaRange,
@@ -18,6 +20,7 @@ import {
   pickFromAccount,
   pickOwnerAccount,
   sourceLabel,
+  summarizeMovementAggregates,
 } from "../src/lib/cash-bank-core";
 
 let passed = 0;
@@ -220,6 +223,35 @@ check("saldo akhir rentang lampau + halaman 2 + filter akun", () => {
   assert.equal(cursor?.to, "2026-12-22");
   const page2 = computeRunningBalances(filtered.slice(2), cursor!.balances, () => 0);
   assert.deepEqual(page2.running, [130]);
+});
+
+// --- Total terfilter: aggregate server, bukan 50 baris halaman ---
+check("summary rentang lampau + gabung filter akun + kosong=0", () => {
+  // Aggregate GROUP BY akun untuk rentang 20-22 Des (server):
+  // kas masuk 130 keluar 30 (3 mutasi), bank masuk 999 (1 mutasi).
+  const agg = [
+    { accountId: "kas", totalIn: 130, totalOut: 30, count: 3 },
+    { accountId: "bank", totalIn: 999, totalOut: 0, count: 1 },
+  ];
+  assert.deepEqual(summarizeMovementAggregates(agg, "kas"), {
+    totalMasuk: 130, totalKeluar: 30, neto: 100, jumlahMutasi: 3,
+  });
+  assert.deepEqual(summarizeMovementAggregates(agg, null), {
+    totalMasuk: 1129, totalKeluar: 30, neto: 1099, jumlahMutasi: 4,
+  });
+  // Rentang kosong: tidak ada baris aggregate -> semua 0.
+  assert.deepEqual(summarizeMovementAggregates([], "kas"), EMPTY_MOVEMENT_SUMMARY);
+  assert.deepEqual(summarizeMovementAggregates(agg, "tidak-ada"), EMPTY_MOVEMENT_SUMMARY);
+  // Halaman 2 tidak mengubah total: summary hanya dari aggregate
+  // halaman pertama, cursor mengembalikan null (klien mempertahankan).
+  const page1Summary = summarizeMovementAggregates(agg, "kas");
+  assert.equal(page1Summary.jumlahMutasi, 3); // > 2 baris halaman 1
+});
+
+check("saldo akhir rentang per akun", () => {
+  assert.equal(endOfRangeBalance(350, 200), 150); // kas akhir 22 Des
+  assert.equal(endOfRangeBalance(999, 0), 999);
+  assert.equal(endOfRangeBalance(100, -50), 150); // net sesudah negatif
 });
 
 console.log(`\n${passed} tes lolos.`);

@@ -44,6 +44,16 @@ export interface MovementAccount {
   code: string;
   name: string;
   balance: number;
+  // Saldo akhir rentang terfilter (halaman pertama saja; null di
+  // halaman cursor supaya klien mempertahankan nilai pertama).
+  endBalance?: number | null;
+}
+
+export interface CashMovementSummary {
+  totalMasuk: number;
+  totalKeluar: number;
+  neto: number;
+  jumlahMutasi: number;
 }
 
 const fmt = (v: number) => Math.round(v || 0).toLocaleString("id-ID");
@@ -76,11 +86,21 @@ export function CashMovementsList({
   initialAccounts,
   refreshKey = 0,
   title = "Riwayat Mutasi Kas & Bank",
+  onFilterSummary,
 }: {
   fixedAccountId?: string;
   initialAccounts: MovementAccount[];
   refreshKey?: number;
   title?: string;
+  // Dipanggil tiap halaman pertama termuat: total + saldo akhir
+  // rentang mengikuti filter akun+tanggal aktif (kartu saldo di
+  // halaman induk ikut berubah, bukan saldo sekarang terus).
+  onFilterSummary?: (info: {
+    summary: CashMovementSummary;
+    accounts: MovementAccount[];
+    range: CashDateRange;
+    accountId: string;
+  }) => void;
 }) {
   const [filterAccountId, setFilterAccountId] = useState(fixedAccountId ?? "all");
   const [datePreset, setDatePreset] = useState<CashDatePreset>("all");
@@ -89,6 +109,7 @@ export function CashMovementsList({
   const [customTo, setCustomTo] = useState(jakartaToday());
   const [accounts, setAccounts] = useState<MovementAccount[]>(initialAccounts);
   const [movements, setMovements] = useState<CashMovement[]>([]);
+  const [summary, setSummary] = useState<CashMovementSummary | null>(null);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -114,7 +135,20 @@ export function CashMovementsList({
           cursor ? [...prev, ...(data.movements as CashMovement[])] : (data.movements as CashMovement[])
         );
         setNextCursor(data.nextCursor ?? null);
-        if (Array.isArray(data.accounts)) setAccounts(data.accounts);
+        // Summary + saldo akhir rentang hanya dari halaman pertama;
+        // Muat Lagi (cursor) tidak mengubah total.
+        if (!cursor) {
+          if (Array.isArray(data.accounts)) setAccounts(data.accounts);
+          if (data.summary) {
+            setSummary(data.summary as CashMovementSummary);
+            onFilterSummary?.({
+              summary: data.summary as CashMovementSummary,
+              accounts: (data.accounts ?? []) as MovementAccount[],
+              range,
+              accountId,
+            });
+          }
+        }
       } catch {
         if (seq === requestSeq.current) setError("Gagal mengambil riwayat mutasi.");
       } finally {
@@ -124,6 +158,7 @@ export function CashMovementsList({
         }
       }
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     []
   );
 
@@ -177,7 +212,7 @@ export function CashMovementsList({
             <option value="all">Semua Akun</option>
             {accounts.map((a) => (
               <option key={a.id} value={a.id}>
-                {a.name} ({money(a.balance)})
+                {a.name} ({money(a.endBalance ?? a.balance)})
               </option>
             ))}
           </select>
@@ -235,6 +270,38 @@ export function CashMovementsList({
             Menampilkan mutasi {dateRange.from} s.d. {dateRange.to} (WIB)
           </div>
         )}
+        {/* Total mengikuti filter akun + tanggal (dihitung server
+            atas semua mutasi terfilter, bukan 50 baris halaman). */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+          <div className="rounded-xl bg-emerald-50 px-3 py-2">
+            <div className="text-[10px] font-bold uppercase text-emerald-700">Total Masuk</div>
+            <div className="text-sm font-bold text-emerald-700">{summary ? fmt(summary.totalMasuk) : "—"}</div>
+          </div>
+          <div className="rounded-xl bg-rose-50 px-3 py-2">
+            <div className="text-[10px] font-bold uppercase text-rose-700">Total Keluar</div>
+            <div className="text-sm font-bold text-rose-700">{summary ? fmt(summary.totalKeluar) : "—"}</div>
+          </div>
+          <div className="rounded-xl bg-slate-50 px-3 py-2">
+            <div className="text-[10px] font-bold uppercase text-slate-500">Neto</div>
+            <div className={`text-sm font-bold ${summary && summary.neto < 0 ? "text-rose-600" : "text-slate-900"}`}>
+              {summary ? fmt(summary.neto) : "—"}
+            </div>
+          </div>
+          <div className="rounded-xl bg-slate-50 px-3 py-2">
+            <div className="text-[10px] font-bold uppercase text-slate-500">Mutasi</div>
+            <div className="text-sm font-bold text-slate-900">
+              {summary ? `${summary.jumlahMutasi.toLocaleString("id-ID")} transaksi` : "—"}
+            </div>
+          </div>
+        </div>
+        <div className="text-[11px] text-slate-400">
+          Total untuk {fixedAccountId || filterAccountId !== "all"
+            ? accounts.find((a) => a.id === (fixedAccountId ?? filterAccountId))?.name ?? "akun terpilih"
+            : "semua akun kas/bank"}
+          {rangeActive && dateRange.from && dateRange.to
+            ? ` · ${dateRange.from} s.d. ${dateRange.to} (WIB)`
+            : " · semua tanggal"}
+        </div>
       </div>
 
       {error && (
