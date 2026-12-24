@@ -56,6 +56,7 @@ import {
 } from "@/lib/pos-split";
 import { useEmployeeNavigation } from "@/components/EmployeeNavigationProvider";
 import { SelfOrderProvider } from "@/components/SelfOrderPanel";
+import { buildVariantCartKey, normalizeItemNote, selectionsFromOptionIds } from "@/lib/pos-cart";
 
 interface ProductItem {
   id: string;
@@ -77,6 +78,7 @@ interface CartItem {
   customPrice?: number; // Override harga jika diubah kasir
   variantsLabel?: string;
   variantsExtraPrice?: number;
+  variantOptionIds?: string[];
   itemNote?: string;
 }
 
@@ -690,14 +692,17 @@ export function PosClient({
   }, [channelVisibleProducts, selectedCat, search]);
 
   // Cart operations
-  function addToCart(p: ProductItem) {
+  // Ketuk kartu/tombol Tambah membuka popup Tambahkan Menu yang sama
+  // di mobile + desktop. Dari tombol + baris keranjang, pilihan dan
+  // catatan baris itu terisi lagi (qty mulai 1 untuk tambahan baru).
+  function addToCart(p: ProductItem, prefill?: CartItem) {
     const groups = getProductVariantGroups(p.id, channelSettings);
     if (groups.length > 0) {
       setVariantModalProduct(p);
-      setVariantSelections({});
+      setVariantSelections(prefill ? selectionsFromOptionIds(groups, prefill.variantOptionIds) : {});
       setVariantError("");
       setVariantQty(1);
-      setVariantNote("");
+      setVariantNote(prefill?.itemNote ?? "");
       return;
     }
     const priceInfo = getProductPriceInfo(p);
@@ -730,13 +735,9 @@ export function PosClient({
     });
     const extraPrice = chosenOptions.reduce((s, o) => s + (o.extraPrice || 0), 0);
     const variantsLabel = chosenOptions.map((o) => o.name).join(", ");
-    const sortedIds = chosenOptions.map((o) => o.id).sort().join(",");
     const qtyToAdd = Math.max(1, Math.floor(options?.qty ?? 1) || 1);
-    const itemNote = (options?.note ?? "").trim().replace(/\s+/g, " ") || undefined;
-    const baseCartKey = sortedIds ? `${p.id}__${sortedIds}` : p.id;
-    const cartKey = itemNote
-      ? `${baseCartKey}__note:${encodeURIComponent(itemNote.toLowerCase())}`
-      : baseCartKey;
+    const itemNote = normalizeItemNote(options?.note);
+    const cartKey = buildVariantCartKey(p.id, chosenOptions.map((o) => o.id), itemNote);
     const unitPrice = getProductPrice(p) + extraPrice;
     const autoDiscountRp = getProductPriceInfo(p).autoDiscountRp;
 
@@ -757,6 +758,7 @@ export function PosClient({
           customPrice: unitPrice,
           variantsLabel: variantsLabel || undefined,
           variantsExtraPrice: extraPrice,
+          variantOptionIds: chosenOptions.map((o) => o.id),
           itemNote,
         },
       ];
@@ -788,7 +790,7 @@ export function PosClient({
   // produk tanpa variasi qty++ seperti biasa.
   function incrementItem(it: CartItem) {
     if (getProductVariantGroups(it.product.id, channelSettings).length > 0) {
-      addToCart(it.product);
+      addToCart(it.product, it);
       return;
     }
     updateQty(it.cartKey, 1);
@@ -1785,7 +1787,8 @@ export function PosClient({
           {/* Mobile uses compact list rows; desktop keeps product cards. */}
           <div className="hidden lg:grid lg:grid-cols-4 gap-3">
             {filteredProducts.map((p) => {
-              const inCartQty = cart.filter((it) => it.product.id === p.id).reduce((s, it) => s + it.qty, 0);
+              const lines = cart.filter((it) => it.product.id === p.id);
+              const inCartQty = lines.reduce((s, it) => s + it.qty, 0);
               const inCart = inCartQty > 0;
               const priceInfo = getProductPriceInfo(p);
               return (
@@ -1866,17 +1869,39 @@ export function PosClient({
                         </span>
                       ) : null}
                     </div>
-                    <button
-                      type="button"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        addToCart(p);
-                      }}
-                      className="p-2 rounded-xl bg-blue-50 text-blue-600 hover:bg-blue-100"
-                      aria-label="Tambah"
-                    >
-                      <Plus className="w-4 h-4" />
-                    </button>
+                    {inCartQty === 0 ? (
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          addToCart(p);
+                        }}
+                        className="flex items-center gap-1.5 rounded-full bg-[#dbeafe] px-3.5 py-[9px] text-sm font-extrabold text-[#2563eb] hover:bg-blue-100"
+                        aria-label={`Tambah ${p.name}`}
+                      >
+                        <ShoppingCart size={16} /> Tambah
+                      </button>
+                    ) : (
+                      <div className="flex shrink-0 items-center gap-1 rounded-full bg-[#dbeafe] p-1" onClick={(event) => event.stopPropagation()}>
+                        <button
+                          type="button"
+                          aria-label={`Kurangi ${p.name}`}
+                          onClick={() => lines[0] && updateQty(lines[0].cartKey, -1)}
+                          className="flex h-8 w-8 items-center justify-center rounded-full bg-[#eff6ff] text-[#2563eb]"
+                        >
+                          <Minus size={18} />
+                        </button>
+                        <span className="min-w-6 text-center text-[15px] font-extrabold text-slate-900">{inCartQty}</span>
+                        <button
+                          type="button"
+                          aria-label={`Tambah ${p.name}`}
+                          onClick={() => (lines[0] ? incrementItem(lines[0]) : addToCart(p))}
+                          className="flex h-8 w-8 items-center justify-center rounded-full bg-[#eff6ff] text-[#2563eb]"
+                        >
+                          <Plus size={18} />
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
               );
@@ -2091,6 +2116,11 @@ export function PosClient({
                       {it.variantsLabel && (
                         <div className="text-[11px] text-purple-600 font-semibold mt-0.5">
                           {it.variantsLabel}
+                        </div>
+                      )}
+                      {it.itemNote && (
+                        <div className="text-[11px] text-slate-500 mt-0.5">
+                          Catatan: {it.itemNote}
                         </div>
                       )}
                       <div className="text-xs text-slate-400 flex items-center gap-2">
@@ -2829,7 +2859,7 @@ export function PosClient({
         </div>
       )}
 
-      {/* Modal Pilih Variasi Menu: mobile bottom-sheet ala ShopeeFood (aksen biru KASKU), desktop tetap popup lama */}
+      {/* Modal Tambahkan Menu: satu popup untuk mobile + desktop (desktop di tengah, lebih lebar) */}
       {variantModalProduct && (() => {
         const groups = getProductVariantGroups(variantModalProduct.id, channelSettings);
         const priceInfo = getProductPriceInfo(variantModalProduct);
@@ -2859,10 +2889,10 @@ export function PosClient({
         return (
           <>
           <div
-            className="print:hidden fixed inset-0 z-50 flex items-end justify-center bg-[rgba(15,23,42,0.55)] lg:hidden"
+            className="print:hidden fixed inset-0 z-50 flex items-end justify-center bg-[rgba(15,23,42,0.55)] lg:items-center lg:p-6"
             onMouseDown={(event) => { if (event.target === event.currentTarget) setVariantModalProduct(null); }}
           >
-            <div className="flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[20px] bg-white shadow-2xl">
+            <div className="flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[20px] bg-white shadow-2xl lg:max-w-[520px] lg:rounded-[20px]">
               <div className="relative shrink-0 px-4 py-4">
                 <h3 className="text-center text-[17px] font-extrabold text-slate-900">Tambahkan Menu</h3>
                 <button
@@ -2970,82 +3000,6 @@ export function PosClient({
                   className="w-full rounded-xl bg-[#1d4ed8] py-3.5 text-[15px] font-extrabold text-white active:bg-[#1e40af]"
                 >
                   Masukkan ke Keranjang - {fmtRpCompact(unitPayPrice * variantQty)}
-                </button>
-              </div>
-            </div>
-          </div>
-          <div className="print:hidden fixed inset-0 bg-black/50 z-50 hidden lg:flex items-center justify-center p-4">
-            <div className="bg-white rounded-t-3xl lg:rounded-3xl max-w-none lg:max-w-sm w-full max-h-[92dvh] overflow-y-auto p-5 lg:p-6 space-y-4 shadow-2xl">
-              <h3 className="font-extrabold lg:font-bold text-slate-900 text-xl lg:text-base">
-                Pilih Variasi — {variantModalProduct.name}
-              </h3>
-              <div className="space-y-4 max-h-80 overflow-y-auto pr-1">
-                {groups.map((g) => (
-                  <div key={g.id}>
-                    <div className="font-bold lg:font-semibold text-[13px] lg:text-sm text-slate-700 mb-1 lg:mb-1.5 mt-2.5 lg:mt-0 flex items-center gap-1.5">
-                      {g.name}
-                      {g.required && <span className="text-[#dc2626] lg:text-[10px] lg:text-rose-500 font-bold lg:bg-rose-50 lg:px-1.5 lg:py-0.5 lg:rounded">Wajib</span>}
-                      <span className="lg:text-[10px] lg:text-slate-400">{g.selectionType === "single" ? "(Pilih 1)" : "(Bisa lebih)"}</span>
-                    </div>
-                    <div className="space-y-1.5">
-                      {g.options.map((opt) => {
-                        const sel = (variantSelections[g.id] ?? []).includes(opt.id);
-                        return (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            onClick={() => {
-                              setVariantError("");
-                              setVariantSelections((prev) => {
-                                const curr = prev[g.id] ?? [];
-                                if (g.selectionType === "single") {
-                                  return { ...prev, [g.id]: sel ? [] : [opt.id] };
-                                }
-                                return {
-                                  ...prev,
-                                  [g.id]: sel ? curr.filter((id) => id !== opt.id) : [...curr, opt.id],
-                                };
-                              });
-                            }}
-                            className={`w-full flex justify-between items-center px-2.5 lg:px-3 py-2.5 rounded-xl border text-sm font-medium transition ${
-                              sel
-                                ? "bg-[#dbeafe] lg:bg-blue-50 border-[#2563eb] lg:border-blue-500 text-slate-900 lg:text-blue-800"
-                                : "border-slate-200 text-slate-700 hover:bg-slate-50"
-                            }`}
-                          >
-                            <span className="flex items-center gap-2">
-                              <span className="text-base">{sel ? "●" : "○"}</span>
-                              {opt.name}
-                            </span>
-                            {opt.extraPrice > 0 && (
-                              <span className="text-xs text-slate-500 font-semibold">+{fmtIDR(opt.extraPrice)}</span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </div>
-              {variantError && (
-                <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
-                  {variantError}
-                </p>
-              )}
-              <div className="flex gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setVariantModalProduct(null)}
-                  className="flex-1 py-3 lg:py-2.5 rounded-xl border border-slate-300 text-[15px] lg:text-sm font-extrabold lg:font-semibold text-slate-700 hover:bg-slate-50"
-                >
-                  Batal
-                </button>
-                <button
-                  type="button"
-                  onClick={() => confirmAddWithVariants()}
-                  className="flex-1 py-3.5 lg:py-2.5 rounded-xl bg-[#2563eb] lg:bg-blue-600 text-white text-[15px] lg:text-sm font-extrabold lg:font-bold hover:bg-blue-700"
-                >
-                  Tambah ke Keranjang
                 </button>
               </div>
             </div>
