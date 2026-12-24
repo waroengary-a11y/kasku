@@ -2,11 +2,13 @@ import { AppShell } from "@/components/AppShell";
 import { SalesClient } from "@/components/SalesClient";
 import { requirePageSession } from "@/lib/require-page-session";
 import { prisma } from "@/lib/prisma";
+import { getSalesGroups, normalizeSalesGroupDate } from "@/lib/sales-groups";
 
 
 export default async function SalesPage() {
   const { session, company, isOwner } = await requirePageSession("sales");
 
+  const salesGroups = await getSalesGroups(company.id, normalizeSalesGroupDate(null));
   const invoices = await prisma.salesInvoice.findMany({
     where: { companyId: company.id },
     include: { contact: { select: { id: true, name: true } } },
@@ -27,6 +29,7 @@ export default async function SalesPage() {
   return (
     <AppShell companyName={company.name} userName={session.name} isDemo={company.isDemo} isOwner={isOwner}>
       <SalesClient
+        initialSalesGroups={salesGroups}
         invoices={invoices.map((invoice) => ({
           id: invoice.id,
           invoiceNo: invoice.invoiceNo,

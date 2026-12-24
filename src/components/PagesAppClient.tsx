@@ -667,7 +667,7 @@ export function BiayaPagesClient() {
 }
 
 type SalesBootstrap = BootstrapBase &
-  Pick<React.ComponentProps<typeof SalesClient>, "invoices">;
+  Pick<React.ComponentProps<typeof SalesClient>, "invoices" | "initialSalesGroups">;
 
 export function PenjualanPagesClient() {
   const { state, retry } = useBootstrap<SalesBootstrap>("penjualan");
@@ -675,7 +675,7 @@ export function PenjualanPagesClient() {
   if (state.status === "error") return <ErrorScreen message={state.message} onRetry={retry} />;
   return (
     <Shell data={state.data}>
-      <SalesClient invoices={state.data.invoices} />
+      <SalesClient invoices={state.data.invoices} initialSalesGroups={state.data.initialSalesGroups} />
     </Shell>
   );
 }

@@ -12,6 +12,7 @@ import {
   type PagePermission,
 } from "@/lib/permissions";
 import { getOwnOpenShiftCashAccount } from "@/lib/pos-shift";
+import { getSalesGroups, normalizeSalesGroupDate } from "@/lib/sales-groups";
 import { getRecentCashierShifts } from "@/lib/cashier-shifts";
 import { getTrialBalance } from "@/lib/accounting";
 import { getLatestPurchaseCostsByProduct, getLatestPurchaseCostsByStock, stockCostKey } from "@/lib/stock-cost";
@@ -461,6 +462,7 @@ async function stage3Bootstrap(
   }
 
   if (screen === "penjualan") {
+    const salesGroups = await getSalesGroups(companyId, normalizeSalesGroupDate(null));
     const invoices = await prisma.salesInvoice.findMany({
       where: { companyId },
       include: { contact: { select: { id: true, name: true } } },
@@ -482,6 +484,7 @@ async function stage3Bootstrap(
     );
     return NextResponse.json({
       ...base,
+      initialSalesGroups: salesGroups,
       invoices: invoices.map((invoice: {
         id: string; invoiceNo: string; transDate: Date; dueDate: Date; status: string;
         grandTotal: unknown; balanceDue: unknown;

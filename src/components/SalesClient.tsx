@@ -19,6 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { BulkPaymentModal } from "@/components/BulkPaymentModal";
+import type { SalesGroupsResult } from "@/lib/sales-groups-core";
 import { InvoiceFormClient } from "@/components/InvoiceFormClient";
 
 type Option = { id: string; name: string };
@@ -59,8 +60,23 @@ function StatusText({ status }: { status: string }) {
   return <span className={`text-xs font-medium ${m.cls}`}>{m.label}</span>;
 }
 
+interface SalesGroupDetailRow {
+  id: string;
+  invoiceId: string | null;
+  transactionNo: string;
+  invoiceNo: string | null;
+  transDate: string;
+  grandTotal: number;
+  paymentMethod: string;
+  cashierName: string | null;
+  contactName: string;
+  status: string | null;
+  balanceDue: number | null;
+}
+
 export function SalesClient({
   invoices,
+  initialSalesGroups,
   contacts = [],
   products = [],
   terms = [],
@@ -70,6 +86,7 @@ export function SalesClient({
   initialDueDate = "",
 }: {
   invoices: Invoice[];
+  initialSalesGroups?: SalesGroupsResult;
   contacts?: Option[];
   products?: SalesProductOption[];
   warehouses?: unknown[];
@@ -201,8 +218,202 @@ export function SalesClient({
     }
   }
 
+  // Kumpulan per channel per tanggal (konsep user 25 Des 2026): grup
+  // Offline/GoFood/GrabFood/ShopeeFood + Tagihan Manual terpisah.
+  const [groupDate, setGroupDate] = useState(
+    initialSalesGroups?.date ?? new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10),
+  );
+  const [salesGroups, setSalesGroups] = useState<SalesGroupsResult | null>(
+    initialSalesGroups ?? null,
+  );
+  const [groupsLoading, setGroupsLoading] = useState(false);
+  const [groupsError, setGroupsError] = useState("");
+  const [openGroup, setOpenGroup] = useState<string | null>(null);
+  const [groupRows, setGroupRows] = useState<SalesGroupDetailRow[]>([]);
+  const [groupCursor, setGroupCursor] = useState<string | null>(null);
+  const [groupDetailLoading, setGroupDetailLoading] = useState(false);
+
+  async function loadSalesGroups(date: string) {
+    setGroupsLoading(true);
+    setGroupsError("");
+    setOpenGroup(null);
+    setGroupRows([]);
+    setGroupCursor(null);
+    try {
+      const res = await fetch(`/api/sales/groups?date=${date}`, { cache: "no-store" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Gagal mengambil kumpulan penjualan.");
+      setSalesGroups(data as SalesGroupsResult);
+    } catch (e) {
+      setGroupsError(e instanceof Error ? e.message : "Gagal mengambil kumpulan penjualan.");
+    } finally {
+      setGroupsLoading(false);
+    }
+  }
+
+  async function toggleGroup(channelId: string) {
+    if (openGroup === channelId) {
+      setOpenGroup(null);
+      return;
+    }
+    setOpenGroup(channelId);
+    setGroupRows([]);
+    setGroupCursor(null);
+    setGroupDetailLoading(true);
+    setGroupsError("");
+    try {
+      const res = await fetch(
+        `/api/sales/groups?date=${groupDate}&channel=${channelId}`,
+        { cache: "no-store" },
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Gagal mengambil rincian transaksi.");
+      setGroupRows(data.rows ?? []);
+      setGroupCursor(data.nextCursor ?? null);
+    } catch (e) {
+      setGroupsError(e instanceof Error ? e.message : "Gagal mengambil rincian transaksi.");
+    } finally {
+      setGroupDetailLoading(false);
+    }
+  }
+
+  async function loadMoreGroupRows() {
+    if (!openGroup || !groupCursor || groupDetailLoading) return;
+    setGroupDetailLoading(true);
+    try {
+      const res = await fetch(
+        `/api/sales/groups?date=${groupDate}&channel=${openGroup}&cursor=${encodeURIComponent(groupCursor)}`,
+        { cache: "no-store" },
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Gagal mengambil rincian transaksi.");
+      setGroupRows((prev) => [...prev, ...(data.rows ?? [])]);
+      setGroupCursor(data.nextCursor ?? null);
+    } catch (e) {
+      setGroupsError(e instanceof Error ? e.message : "Gagal mengambil rincian transaksi.");
+    } finally {
+      setGroupDetailLoading(false);
+    }
+  }
+
   return (
     <div>
+      {/* Kumpulan per channel per tanggal */}
+      <section className="mb-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-base font-extrabold text-slate-900">Penjualan per Channel</h2>
+          <input
+            type="date"
+            value={groupDate}
+            onChange={(e) => {
+              if (!e.target.value) return;
+              setGroupDate(e.target.value);
+              void loadSalesGroups(e.target.value);
+            }}
+            aria-label="Tanggal kumpulan penjualan"
+            className="min-h-9 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800"
+          />
+          {salesGroups && (
+            <span className="text-xs font-semibold text-slate-500">
+              Total {salesGroups.grandCount} transaksi · Rp {fmtNum(salesGroups.grandTotal)}
+            </span>
+          )}
+          {groupsLoading && <span className="text-xs font-semibold text-blue-600">Memperbarui…</span>}
+        </div>
+        {groupsError && (
+          <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
+            {groupsError}
+          </div>
+        )}
+        <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
+          {(salesGroups?.groups ?? []).map((g) => (
+            <button
+              key={g.channelId}
+              type="button"
+              onClick={() => void toggleGroup(g.channelId)}
+              className={`rounded-2xl border p-3 text-left transition ${
+                openGroup === g.channelId
+                  ? "border-blue-500 bg-blue-50"
+                  : "border-slate-200 bg-white hover:bg-slate-50"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-extrabold text-slate-900">{g.label}</span>
+                <ChevronRight className={`h-4 w-4 text-slate-400 transition ${openGroup === g.channelId ? "rotate-90" : ""}`} />
+              </div>
+              <div className="mt-1 text-lg font-extrabold text-slate-900">Rp {fmtNum(g.total)}</div>
+              <div className="text-xs font-semibold text-slate-500">{g.count} transaksi</div>
+              {g.methods.length > 0 && (
+                <div className="mt-2 space-y-1 border-t border-slate-100 pt-2">
+                  {g.methods.map((m) => (
+                    <div key={m.method} className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-slate-600">{m.method} · {m.count}x</span>
+                      <span className="font-bold text-slate-800">Rp {fmtNum(m.total)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </button>
+          ))}
+        </div>
+        {openGroup && (
+          <div className="mt-3 rounded-2xl border border-slate-200">
+            <div className="border-b border-slate-100 px-4 py-3 text-sm font-extrabold text-slate-900">
+              Rincian {salesGroups?.groups.find((g) => g.channelId === openGroup)?.label} · {groupDate}
+            </div>
+            {groupDetailLoading && groupRows.length === 0 ? (
+              <div className="px-4 py-6 text-center text-sm text-slate-400">Memuat transaksi…</div>
+            ) : groupRows.length === 0 ? (
+              <div className="px-4 py-6 text-center text-sm text-slate-400">
+                Tidak ada transaksi pada tanggal ini.
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {groupRows.map((row) => {
+                  const inner = (
+                    <>
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-bold text-slate-900">
+                          {row.transactionNo}
+                          {row.invoiceNo && row.invoiceNo !== row.transactionNo ? ` · ${row.invoiceNo}` : ""}
+                        </div>
+                        <div className="truncate text-xs text-slate-500">
+                          {row.contactName}
+                          {row.cashierName ? ` · ${row.cashierName}` : ""} · {row.paymentMethod}
+                        </div>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <div className="text-sm font-extrabold text-slate-900">Rp {fmtNum(row.grandTotal)}</div>
+                        <div className="text-xs text-slate-400">
+                          {new Date(row.transDate).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}
+                        </div>
+                      </div>
+                    </>
+                  );
+                  return row.invoiceId ? (
+                    <Link prefetch={false} key={row.id} href={`/penjualan/${row.invoiceId}`} className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50">
+                      {inner}
+                    </Link>
+                  ) : (
+                    <div key={row.id} className="flex items-center justify-between gap-3 px-4 py-3">{inner}</div>
+                  );
+                })}
+              </div>
+            )}
+            {groupCursor && (
+              <button
+                type="button"
+                onClick={() => void loadMoreGroupRows()}
+                disabled={groupDetailLoading}
+                className="w-full border-t border-slate-100 px-4 py-3 text-sm font-bold text-blue-700 hover:bg-blue-50 disabled:opacity-50"
+              >
+                {groupDetailLoading ? "Memuat…" : "Muat Lagi"}
+              </button>
+            )}
+          </div>
+        )}
+      </section>
+
       {/* Mobile View */}
       <div className="block lg:hidden space-y-3 pb-20">
         {/* Search Bar */}
