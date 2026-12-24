@@ -3,7 +3,7 @@ import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { createBalancedJournal, getNextDocNumber } from "@/lib/accounting";
 import { getChannelSettings, calculateCartNetRevenue, DEFAULT_CHANNEL_SETTINGS } from "@/lib/channel-settings-server";
-import { CHANNEL_IDS, type ChannelId } from "@/lib/channel-settings";
+import { CHANNEL_IDS, CHANNEL_META, findHiddenVariantOptions, type ChannelId } from "@/lib/channel-settings";
 import { hasPagePermission, parseEmployeeSalesChannels } from "@/lib/permissions";
 import { executeD1Statement, getD1Database, type D1BatchDatabase } from "@/lib/d1-batch";
 import { createPosCheckoutWithD1Batch } from "@/lib/pos-checkout-d1";
@@ -17,6 +17,7 @@ interface PosItemInput {
   discountRp?: number;
   discountPct?: number;
   variantsLabel?: string;
+  variantOptionIds?: string[];
 }
 
 // Satu kaki pembayaran gabungan (multi) dari klien. cashAccountId boleh
@@ -425,6 +426,28 @@ export async function POST(req: Request) {
       where: { id: { in: productIds }, companyId: session.companyId },
     });
     const productMap = new Map(dbProducts.map((p) => [p.id, p]));
+
+    // Variasi yang dikirim harus tampil di channel transaksi ini.
+    // Klien lama tanpa variantOptionIds tidak bisa divalidasi di sini
+    // (hanya label); klien baru selalu mengirimnya.
+    for (const item of items) {
+      const prod = productMap.get(item.productId);
+      if (!prod || !Array.isArray(item.variantOptionIds)) continue;
+      const hidden = findHiddenVariantOptions(
+        item.productId,
+        channelSettings,
+        item.variantOptionIds.filter((v): v is string => typeof v === "string"),
+        channelId as ChannelId
+      );
+      if (hidden.length > 0) {
+        return NextResponse.json(
+          {
+            error: `Variasi "${hidden.map((h) => h.optionName).join(", ")}" pada menu ${(prod as { name: string }).name} tidak tampil di channel ${CHANNEL_META[channelId as ChannelId].name}. Hapus baris itu dari keranjang atau ganti Jenis Pesanan.`,
+          },
+          { status: 400 }
+        );
+      }
+    }
 
     let grossSubtotal = 0;   // Penjualan bruto (sebelum diskon/komisi)
     let itemDiscountTotal = 0; // Diskon per item dari kasir

@@ -99,7 +99,7 @@ export async function GET() {
             originalPrice: Math.round(resolved.originalPrice),
             hasPromoStrike: resolved.hasPromoStrike,
             autoDiscountRp: Math.round(resolved.autoDiscountRp),
-            variantGroups: getProductVariantGroups(product.id, settings).map((group) => ({
+            variantGroups: getProductVariantGroups(product.id, settings, "offline").map((group) => ({
               id: group.id,
               name: group.name,
               selectionType: group.selectionType,

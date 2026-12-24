@@ -81,10 +81,14 @@ export interface PromoProgram {
 }
 
 // ─── 5b. Variasi / Tambahan Menu (Sambal, Extra Minum/Telur/Nasi) ──
+/** Tampil per channel: false = sembunyi di channel itu; kosong/true = tampil. */
+export type VariantChannelVisibility = Partial<Record<ChannelId, boolean>>;
+
 export interface MenuVariantOption {
   id: string;
   name: string;
   extraPrice: number;
+  channelVisibility?: VariantChannelVisibility;
 }
 
 export interface MenuVariantGroup {
@@ -92,7 +96,26 @@ export interface MenuVariantGroup {
   name: string;
   selectionType: "single" | "multiple";
   required?: boolean;
+  channelVisibility?: VariantChannelVisibility;
   options: MenuVariantOption[];
+}
+
+export function isVariantGroupVisibleInChannel(
+  group: MenuVariantGroup,
+  channelId: ChannelId
+): boolean {
+  return group.channelVisibility?.[channelId] !== false;
+}
+
+export function isVariantOptionVisibleInChannel(
+  group: MenuVariantGroup,
+  option: MenuVariantOption,
+  channelId: ChannelId
+): boolean {
+  return (
+    isVariantGroupVisibleInChannel(group, channelId) &&
+    option.channelVisibility?.[channelId] !== false
+  );
 }
 
 // ─── 5c. Konversi Satuan Beli -> Satuan Pakai (Stok) ───────────
@@ -412,16 +435,55 @@ export function getProductFixedCommission(
   return custom?.fixedCommissionRp && custom.fixedCommissionRp > 0 ? custom.fixedCommissionRp : 0;
 }
 
-/** Ambil daftar grup variasi yang tersambung ke produk tertentu */
+/**
+ * Ambil daftar grup variasi yang tersambung ke produk tertentu.
+ * Bila channelId diberikan, grup/opsi yang disembunyikan di channel
+ * itu disaring keluar; grup yang semua opsinya sembunyi ikut hilang
+ * (tidak ditampilkan dan tidak mewajibkan pilihan).
+ */
 export function getProductVariantGroups(
   productId: string,
-  settings: ChannelSettingsPayload
+  settings: ChannelSettingsPayload,
+  channelId?: ChannelId
 ): MenuVariantGroup[] {
   const ids = settings.productVariants?.[productId];
   if (!ids || ids.length === 0 || !settings.variantGroups) return [];
-  return ids
+  const groups = ids
     .map((gid) => settings.variantGroups!.find((g) => g.id === gid))
     .filter((g): g is MenuVariantGroup => Boolean(g && g.options.length > 0));
+  if (!channelId) return groups;
+  return groups
+    .filter((g) => isVariantGroupVisibleInChannel(g, channelId))
+    .map((g) => ({
+      ...g,
+      options: g.options.filter((o) => o.channelVisibility?.[channelId] !== false),
+    }))
+    .filter((g) => g.options.length > 0);
+}
+
+/**
+ * Opsi variasi terpilih yang TIDAK tampil di channel ini (grupnya
+ * sembunyi atau opsinya sembunyi). Dipakai penanda keranjang lama
+ * dan validasi checkout server. ID yang tidak dikenal diabaikan di
+ * sini (validasi keberadaan urusan pemanggil).
+ */
+export function findHiddenVariantOptions(
+  productId: string,
+  settings: ChannelSettingsPayload,
+  optionIds: string[] | undefined,
+  channelId: ChannelId
+): { groupName: string; optionName: string }[] {
+  if (!optionIds || optionIds.length === 0) return [];
+  const wanted = new Set(optionIds);
+  const hidden: { groupName: string; optionName: string }[] = [];
+  for (const group of getProductVariantGroups(productId, settings)) {
+    for (const option of group.options) {
+      if (wanted.has(option.id) && !isVariantOptionVisibleInChannel(group, option, channelId)) {
+        hidden.push({ groupName: group.name, optionName: option.name });
+      }
+    }
+  }
+  return hidden;
 }
 
 export interface CartCalcItem {

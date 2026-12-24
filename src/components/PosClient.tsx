@@ -47,7 +47,7 @@ import {
   ChannelSettingsPayload, DEFAULT_CHANNEL_SETTINGS, ChannelId,
   CHANNEL_META, CHANNEL_IDS, resolveChannelPrice,
   getProductFixedCommission, calculateCartNetRevenue, DEFAULT_SCHEMES,
-  getProductVariantGroups, isProductVisibleInChannel,
+  getProductVariantGroups, isProductVisibleInChannel, findHiddenVariantOptions,
 } from "@/lib/channel-settings";
 import { ChannelLogo } from "@/components/ChannelLogo";
 import {
@@ -696,7 +696,7 @@ export function PosClient({
   // di mobile + desktop. Dari tombol + baris keranjang, pilihan dan
   // catatan baris itu terisi lagi (qty mulai 1 untuk tambahan baru).
   function addToCart(p: ProductItem, prefill?: CartItem) {
-    const groups = getProductVariantGroups(p.id, channelSettings);
+    const groups = getProductVariantGroups(p.id, channelSettings, channel);
     if (groups.length > 0) {
       setVariantModalProduct(p);
       setVariantSelections(prefill ? selectionsFromOptionIds(groups, prefill.variantOptionIds) : {});
@@ -722,7 +722,7 @@ export function PosClient({
   function confirmAddWithVariants(options?: { qty?: number; note?: string }) {
     if (!variantModalProduct) return;
     const p = variantModalProduct;
-    const groups = getProductVariantGroups(p.id, channelSettings);
+    const groups = getProductVariantGroups(p.id, channelSettings, channel);
     const missingRequired = groups.filter((g) => g.required && (variantSelections[g.id] ?? []).length === 0);
     if (missingRequired.length > 0) {
       setVariantError(`Pilih variasi wajib terlebih dahulu: ${missingRequired.map((g) => g.name).join(", ")}.`);
@@ -789,7 +789,7 @@ export function PosClient({
   // (kombinasi sama menggabung qty, kombinasi beda jadi baris baru);
   // produk tanpa variasi qty++ seperti biasa.
   function incrementItem(it: CartItem) {
-    if (getProductVariantGroups(it.product.id, channelSettings).length > 0) {
+    if (getProductVariantGroups(it.product.id, channelSettings, channel).length > 0) {
       addToCart(it.product, it);
       return;
     }
@@ -968,8 +968,25 @@ export function PosClient({
     return base.sort((a, b) => a - b).slice(0, 4);
   }, [grandTotal, isSplit, splitCashLeg?.amount]);
 
+  // Baris keranjang lama yang variasinya tidak tampil di channel
+  // terpilih: ditandai di keranjang dan checkout diblokir sampai
+  // baris itu dihapus/diganti — tidak diam-diam hilang/berubah harga.
+  const hiddenVariantLines = cart
+    .map((it) => ({
+      item: it,
+      hidden: findHiddenVariantOptions(it.product.id, channelSettings, it.variantOptionIds, channel),
+    }))
+    .filter((x) => x.hidden.length > 0);
+
   async function handleCheckout() {
     if (cart.length === 0) return;
+    if (hiddenVariantLines.length > 0) {
+      const first = hiddenVariantLines[0];
+      setError(
+        `Variasi "${first.hidden.map((h) => h.optionName).join(", ")}" pada menu ${first.item.product.name} tidak tampil di channel ${CHANNEL_META[channel].name}. Hapus baris itu dari keranjang atau ganti Jenis Pesanan.`
+      );
+      return;
+    }
     setError("");
     setLoading(true);
 
@@ -1020,6 +1037,7 @@ export function PosClient({
             qty: it.qty,
             unitPrice: it.customPrice ?? getProductPrice(it.product),
             discountRp: it.discountRp,
+            variantOptionIds: it.variantOptionIds ?? [],
             variantsLabel:
               [it.variantsLabel, it.itemNote ? `Catatan: ${it.itemNote}` : undefined]
                 .filter(Boolean)
@@ -2042,6 +2060,11 @@ export function PosClient({
                               {it.variantsLabel && (
                                 <p className="mt-0.5 text-[11px] font-bold text-[#7c3aed]">{it.variantsLabel}</p>
                               )}
+                              {findHiddenVariantOptions(it.product.id, channelSettings, it.variantOptionIds, channel).length > 0 && (
+                                <p className="mt-1 inline-flex items-center gap-1 rounded-lg bg-rose-50 px-2 py-1 text-[11px] font-bold text-rose-600">
+                                  <AlertTriangle size={12} /> Variasi tidak tampil di {CHANNEL_META[channel].name} — hapus baris ini
+                                </p>
+                              )}
                               {it.itemNote && (
                                 <p className="mt-0.5 text-[11px] text-slate-500">Catatan: {it.itemNote}</p>
                               )}
@@ -2116,6 +2139,11 @@ export function PosClient({
                       {it.variantsLabel && (
                         <div className="text-[11px] text-purple-600 font-semibold mt-0.5">
                           {it.variantsLabel}
+                        </div>
+                      )}
+                      {findHiddenVariantOptions(it.product.id, channelSettings, it.variantOptionIds, channel).length > 0 && (
+                        <div className="mt-1 inline-flex items-center gap-1 rounded-lg bg-rose-50 px-2 py-1 text-[11px] font-bold text-rose-600">
+                          <AlertTriangle size={12} /> Variasi tidak tampil di {CHANNEL_META[channel].name} — hapus baris ini
                         </div>
                       )}
                       {it.itemNote && (
@@ -2861,7 +2889,7 @@ export function PosClient({
 
       {/* Modal Tambahkan Menu: satu popup untuk mobile + desktop (desktop di tengah, lebih lebar) */}
       {variantModalProduct && (() => {
-        const groups = getProductVariantGroups(variantModalProduct.id, channelSettings);
+        const groups = getProductVariantGroups(variantModalProduct.id, channelSettings, channel);
         const priceInfo = getProductPriceInfo(variantModalProduct);
         const chosenExtraPrice = groups.reduce((sum, g) => {
           const selIds = variantSelections[g.id] ?? [];

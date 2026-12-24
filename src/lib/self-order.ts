@@ -27,6 +27,7 @@
 import { prisma } from "@/lib/prisma";
 import {
   getProductVariantGroups,
+  findHiddenVariantOptions,
   resolveChannelPrice,
   type ChannelSettingsPayload,
   type MenuVariantGroup,
@@ -780,7 +781,9 @@ export function priceSelfOrderItems(
       }
     }
 
-    const groups: MenuVariantGroup[] = getProductVariantGroups(product.id, settings);
+    // Self order mengikuti channel Offline: grup/opsi sembunyi di
+    // Offline tidak ditawarkan dan tidak mewajibkan pilihan.
+    const groups: MenuVariantGroup[] = getProductVariantGroups(product.id, settings, "offline");
     const optionOwner = new Map<string, { group: MenuVariantGroup; name: string; extraPrice: number }>();
     for (const group of groups) {
       for (const option of group.options) {
@@ -798,8 +801,11 @@ export function priceSelfOrderItems(
     for (const optionId of selectedIds) {
       const owner = optionOwner.get(optionId);
       if (!owner) {
+        const hidden = findHiddenVariantOptions(product.id, settings, [optionId], "offline");
         throw new SelfOrderError(
-          `Pilihan variasi untuk ${product.name} tidak valid. Muat ulang menu.`
+          hidden.length > 0
+            ? `Variasi "${hidden[0].optionName}" pada menu ${product.name} tidak tampil untuk pesanan online. Muat ulang menu.`
+            : `Pilihan variasi untuk ${product.name} tidak valid. Muat ulang menu.`
         );
       }
       selectedPerGroup.set(owner.group.id, (selectedPerGroup.get(owner.group.id) ?? 0) + 1);

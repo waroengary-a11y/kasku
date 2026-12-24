@@ -43,6 +43,8 @@ export function ChannelSettingsClient({
   products: ProductRow[];
 }) {
   const [settings, setSettings] = useState<ChannelSettingsPayload>(initialSettings);
+  const [savedSettings, setSavedSettings] = useState<ChannelSettingsPayload>(initialSettings);
+  const settingsDirty = JSON.stringify(settings) !== JSON.stringify(savedSettings);
   const [activeTab, setActiveTab] = useState<"channels" | "prices" | "variants" | "schemes" | "promo" | "simulator">("channels");
   const [saving, setSaving] = useState(false);
   const [savedOk, setSavedOk] = useState(false);
@@ -60,6 +62,7 @@ export function ChannelSettingsClient({
   const [simHpp, setSimHpp] = useState(7500);
 
   async function handleSave() {
+    if (!settingsDirty) return; // simpan hanya bila berubah (hemat D1)
     setSaving(true); setError(""); setSavedOk(false);
     try {
       const res = await fetch("/api/channel-settings", {
@@ -71,6 +74,7 @@ export function ChannelSettingsClient({
         const d = await res.json().catch(() => ({}));
         setError(d.error || "Gagal menyimpan."); return;
       }
+      setSavedSettings(settings);
       setSavedOk(true);
       setTimeout(() => setSavedOk(false), 3000);
     } catch { setError("Kesalahan jaringan."); }
@@ -211,7 +215,7 @@ export function ChannelSettingsClient({
           </p>
         </div>
         <button
-          type="button" onClick={handleSave} disabled={saving}
+          type="button" onClick={handleSave} disabled={saving || !settingsDirty}
           className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 text-white font-semibold text-sm hover:bg-blue-700 shadow-md active:scale-95 transition disabled:opacity-50"
         >
           {savedOk ? <><Check className="w-4 h-4 stroke-[3]" /><span>Tersimpan!</span></> : <><Save className="w-4 h-4" /><span>{saving ? "Menyimpan..." : "Simpan"}</span></>}
@@ -742,6 +746,40 @@ export function ChannelSettingsClient({
           });
         };
 
+        // Toggle kecil tampil/sembunyi per channel (seperti Pusat Harga):
+        // Offline/GoFood/GrabFood/ShopeeFood, nonaktif redup.
+        const CHANNEL_SHORT: Record<ChannelId, string> = {
+          offline: "Offline", gofood: "GoFood", grabfood: "GrabFood", shopeefood: "ShopeeFood",
+        };
+        const renderChannelToggles = (
+          visibility: Partial<Record<ChannelId, boolean>> | undefined,
+          onToggle: (ch: ChannelId) => void,
+          labelPrefix: string
+        ) => (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <span className="text-[11px] font-semibold text-slate-500">Tampil di:</span>
+            {CHANNEL_IDS.map((ch) => {
+              const visible = visibility?.[ch] !== false;
+              const label = `${labelPrefix} ${visible ? "tampil" : "sembunyi"} di ${CHANNEL_SHORT[ch]}`;
+              return (
+                <span key={ch} className={`inline-flex items-center gap-1.5 ${visible ? "" : "opacity-40"}`}>
+                  <button
+                    type="button"
+                    onClick={() => onToggle(ch)}
+                    aria-pressed={visible}
+                    aria-label={label}
+                    title={label}
+                    className={`relative shrink-0 w-8 h-[18px] rounded-full transition-colors ${visible ? "bg-blue-600" : "bg-slate-300"}`}
+                  >
+                    <span className={`absolute top-[2px] w-[14px] h-[14px] rounded-full bg-white shadow transition-all ${visible ? "left-[16px]" : "left-[2px]"}`} />
+                  </button>
+                  <span className="text-[11px] font-semibold text-slate-600">{CHANNEL_SHORT[ch]}</span>
+                </span>
+              );
+            })}
+          </div>
+        );
+
         return (
           <div className="space-y-5">
             <div className="bg-blue-50 border border-blue-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -819,11 +857,28 @@ export function ChannelSettingsClient({
                       </button>
                     </div>
 
+                    {renderChannelToggles(
+                      grp.channelVisibility,
+                      (ch) => {
+                        const next = [...variantGroups];
+                        next[gIdx] = {
+                          ...grp,
+                          channelVisibility: {
+                            ...grp.channelVisibility,
+                            [ch]: grp.channelVisibility?.[ch] === false ? true : false,
+                          },
+                        };
+                        setGroups(next);
+                      },
+                      `Grup ${grp.name}`
+                    )}
+
                     {/* Daftar Opsi Variasi */}
                     <div className="space-y-2">
                       <div className="text-xs font-semibold text-slate-500">Daftar Pilihan / Tambahan:</div>
                       {grp.options.map((opt, oIdx) => (
-                        <div key={opt.id} className="flex items-center gap-2">
+                        <div key={opt.id} className="space-y-1.5">
+                        <div className="flex items-center gap-2">
                           <input
                             type="text"
                             value={opt.name}
@@ -864,6 +919,26 @@ export function ChannelSettingsClient({
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
+                        </div>
+                        <div className="pl-1">
+                          {renderChannelToggles(
+                            opt.channelVisibility,
+                            (ch) => {
+                              const next = [...variantGroups];
+                              const opts = [...grp.options];
+                              opts[oIdx] = {
+                                ...opt,
+                                channelVisibility: {
+                                  ...opt.channelVisibility,
+                                  [ch]: opt.channelVisibility?.[ch] === false ? true : false,
+                                },
+                              };
+                              next[gIdx] = { ...grp, options: opts };
+                              setGroups(next);
+                            },
+                            `Opsi ${opt.name || "variasi"}`
+                          )}
+                        </div>
                         </div>
                       ))}
                       <button
