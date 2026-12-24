@@ -54,7 +54,10 @@ export interface D1PosCheckoutInput {
   isOnlineChannel: boolean;
   channelSettings: ChannelSettingsPayload;
   items: CheckoutItem[];
+  // Tanggal transaksi (pilihan Owner bisa lampau); createdAt = waktu
+  // asli input, terpisah supaya jejak audit tidak ikut mundur.
   now: Date;
+  createdAt?: Date;
   grossSubtotal: number;
   totalMerchantDiscount: number;
   channelDiscountTotal: number;
@@ -96,11 +99,12 @@ function buildJournalStatements(
   journal: JournalWrite,
   input: D1PosCheckoutInput,
   nowIso: string,
+  createdIso: string,
 ) {
   statements.push(prepareD1Statement(
     db,
     `INSERT INTO "JournalEntry" ("id","companyId","entryNo","transDate","memo","sourceType","sourceId","status","isDemoData","createdAt","updatedAt") VALUES (?,?,?,?,?,?,?,'POSTED',0,?,?)`,
-    [journal.id, input.companyId, journal.entryNo, nowIso, journal.memo, "SALE", journal.sourceId, nowIso, nowIso],
+    [journal.id, input.companyId, journal.entryNo, nowIso, journal.memo, "SALE", journal.sourceId, createdIso, createdIso],
   ));
   for (const line of journal.lines) {
     statements.push(prepareD1Statement(
@@ -117,6 +121,7 @@ export async function createPosCheckoutWithD1Batch(
 ) {
     const { companyId, contactId, channel, channelId, now, items, channelSettings } = input;
     const nowIso = now.toISOString();
+    const createdIso = (input.createdAt ?? now).toISOString();
     const wibDate = new Date(now.getTime() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
     const recapTag = `[REKAP:${channelId}:${wibDate}]`;
 
@@ -221,7 +226,7 @@ export async function createPosCheckoutWithD1Batch(
     const saleJournalId = crypto.randomUUID();
     const invoiceId = existingRecap?.id ?? crypto.randomUUID();
     const targetInvoiceNo = existingRecap?.invoiceNo ?? invoiceNo!;
-    const invoiceCreatedAt = existingRecap?.createdAt ?? now;
+    const invoiceCreatedAt = existingRecap?.createdAt ?? input.createdAt ?? now;
     const saleMemo = input.isOnlineChannel
       ? existingRecap
         ? `Kasir [${channel}] ${orderNo} → ${existingRecap.invoiceNo}`
@@ -255,7 +260,7 @@ export async function createPosCheckoutWithD1Batch(
 
     const statements: D1PreparedStatement[] = [];
     for (const journal of journals) {
-      buildJournalStatements(db, statements, journal, input, nowIso);
+      buildJournalStatements(db, statements, journal, input, nowIso, createdIso);
     }
 
     if (input.isOnlineChannel && existingRecap) {
@@ -288,7 +293,7 @@ export async function createPosCheckoutWithD1Batch(
       statements.push(prepareD1Statement(
         db,
         `INSERT INTO "SalesInvoice" ("id","companyId","invoiceNo","contactId","transDate","dueDate","status","subtotal","discountTotal","taxTotal","grandTotal","paidAmount","balanceDue","journalEntryId","createdById","notes","isDemoData","createdAt") VALUES (?,?,?,?,?,?,'OPEN',?,0,0,?,0,?,?,?,?,0,?)`,
-        [invoiceId, companyId, targetInvoiceNo, contactId, nowIso, nowIso, input.finalGrandTotal, input.finalGrandTotal, input.finalGrandTotal, saleJournalId, input.cashierId, notes, nowIso],
+        [invoiceId, companyId, targetInvoiceNo, contactId, nowIso, nowIso, input.finalGrandTotal, input.finalGrandTotal, input.finalGrandTotal, saleJournalId, input.cashierId, notes, createdIso],
       ));
       statements.push(prepareD1Statement(
         db,
@@ -300,7 +305,7 @@ export async function createPosCheckoutWithD1Batch(
       statements.push(prepareD1Statement(
         db,
         `INSERT INTO "SalesInvoice" ("id","companyId","invoiceNo","contactId","transDate","dueDate","status","subtotal","discountTotal","taxTotal","grandTotal","paidAmount","balanceDue","journalEntryId","createdById","notes","isDemoData","createdAt") VALUES (?,?,?,?,?,?,'PAID',?,?,0,?,?,0,?,?,?,0,?)`,
-        [invoiceId, companyId, targetInvoiceNo, contactId, nowIso, nowIso, input.grossSubtotal, input.totalMerchantDiscount, input.finalGrandTotal, input.finalGrandTotal, saleJournalId, input.cashierId, invoiceNotes, nowIso],
+        [invoiceId, companyId, targetInvoiceNo, contactId, nowIso, nowIso, input.grossSubtotal, input.totalMerchantDiscount, input.finalGrandTotal, input.finalGrandTotal, saleJournalId, input.cashierId, invoiceNotes, createdIso],
       ));
       for (const item of items) {
         statements.push(prepareD1Statement(
@@ -318,7 +323,7 @@ export async function createPosCheckoutWithD1Batch(
           statements.push(prepareD1Statement(
             db,
             `INSERT INTO "Payment" ("id","companyId","paymentNo","direction","contactId","cashAccountId","paymentDate","amount","method","journalEntryId","isDemoData","createdAt") VALUES (?,?,?,'IN',?,?,?,?,?,?,0,?)`,
-            [legPaymentId, companyId, legPaymentNo, contactId, leg.cashAccountId, nowIso, leg.amount, leg.method, saleJournalId, nowIso],
+            [legPaymentId, companyId, legPaymentNo, contactId, leg.cashAccountId, nowIso, leg.amount, leg.method, saleJournalId, createdIso],
           ));
           statements.push(prepareD1Statement(
             db,
@@ -331,7 +336,7 @@ export async function createPosCheckoutWithD1Batch(
         statements.push(prepareD1Statement(
           db,
           `INSERT INTO "Payment" ("id","companyId","paymentNo","direction","contactId","cashAccountId","paymentDate","amount","method","journalEntryId","isDemoData","createdAt") VALUES (?,?,?,'IN',?,?,?,?,?,?,0,?)`,
-          [paymentId, companyId, paymentNo, contactId, input.cashAccountId, nowIso, input.finalGrandTotal, input.paymentMethod, saleJournalId, nowIso],
+          [paymentId, companyId, paymentNo, contactId, input.cashAccountId, nowIso, input.finalGrandTotal, input.paymentMethod, saleJournalId, createdIso],
         ));
         statements.push(prepareD1Statement(
           db,
@@ -368,7 +373,7 @@ export async function createPosCheckoutWithD1Batch(
         JSON.stringify(items.map(({ productId, description, qty, unitPrice, lineTotal }) => ({ productId, description, qty, unitPrice, lineTotal }))),
         typeof input.notes === "string" && input.notes.trim() ? input.notes.trim() : null,
         input.clientMutationId ?? null,
-        nowIso,
+        createdIso,
       ],
     ));
 

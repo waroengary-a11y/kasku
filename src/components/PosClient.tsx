@@ -175,6 +175,22 @@ const CHANNEL_DISPLAY_NAME: Record<ChannelId, string> = {
   shopeefood: "ShopeeFood",
 };
 
+// Tanggal transaksi pilihan Owner (Asia/Jakarta): default hari ini,
+// boleh lampau untuk input susulan, masa depan ditolak server.
+function jakartaTodayOnly(now = new Date()): string {
+  return new Date(now.getTime() + 7 * 3_600_000).toISOString().slice(0, 10);
+}
+function shiftDateOnly(dateOnly: string, days: number): string {
+  const [y, m, d] = dateOnly.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+}
+function formatDateOnlyId(dateOnly: string): string {
+  const [y, m, d] = dateOnly.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("id-ID", {
+    day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
+  });
+}
+
 export function PosClient({
   company,
   products,
@@ -207,6 +223,10 @@ export function PosClient({
   const shiftCacheKey = `${company.id}:${cashierId}`;
 
   const [channel, setChannel] = useState<ChannelId>(visibleChannels[0] ?? "offline");
+  // Tanggal transaksi khusus Owner; kasir tidak melihat pemilihnya dan
+  // server menolak tanggal kiriman non-owner.
+  const [ownerTransDate, setOwnerTransDate] = useState(jakartaTodayOnly);
+  const ownerDateIsToday = ownerTransDate === jakartaTodayOnly();
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const mobileAccountMenuRef = useRef<HTMLDivElement | null>(null);
   const desktopAccountMenuRef = useRef<HTMLDivElement | null>(null);
@@ -985,6 +1005,7 @@ export function PosClient({
           paymentMethod: effectivePaymentMethod,
           ...(isSplit ? { payments: buildPaymentsPayload(splitLegs, tendered) } : {}),
           clientMutationId: (mutationIdRef.current ??= crypto.randomUUID()),
+          ...(isOwner && !ownerDateIsToday ? { transDate: ownerTransDate } : {}),
           tenderedAmount: channel === "offline" && !isSplit && paymentMethod === "Tunai" ? (tendered || netTotalToReceive) : netTotalToReceive,
           channelId: channel,
           channel: CHANNEL_META[channel].name,
@@ -1050,12 +1071,17 @@ export function PosClient({
             note: it.itemNote,
           };
         }),
-        date: new Date().toLocaleString("id-ID"),
-        dateRaw: new Date().toISOString(),
+        date: isOwner && !ownerDateIsToday
+          ? `${formatDateOnlyId(ownerTransDate)} (tanggal transaksi pilihan Owner)`
+          : new Date().toLocaleString("id-ID"),
+        dateRaw: data.invoice.transDate ?? new Date().toISOString(),
       });
       setSuccessDetailOpen(true);
       setSuccessShowAllItems(false);
       mutationIdRef.current = null;
+      // Sesudah checkout berhasil tanggal kembali ke hari ini supaya
+      // transaksi berikutnya tidak ikut mundur tanpa sadar.
+      setOwnerTransDate(jakartaTodayOnly());
 
       resetOrder();
     } catch {
@@ -1229,6 +1255,46 @@ export function PosClient({
           </div>
         </div>
       </header>
+
+
+      {/* Tanggal transaksi khusus Owner: input susulan tanggal lampau.
+          Kasir tidak melihat bar ini. */}
+      {isOwner && (
+        <section className="print:hidden border-b border-slate-200 bg-white px-3 py-2.5 sm:px-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-extrabold uppercase tracking-wide text-slate-500">
+              Tanggal Transaksi
+            </span>
+            <button
+              type="button"
+              onClick={() => setOwnerTransDate(jakartaTodayOnly())}
+              className={`min-h-9 rounded-xl px-3 text-xs font-bold ${ownerDateIsToday ? "bg-blue-600 text-white" : "border border-slate-200 bg-white text-slate-700"}`}
+            >
+              Hari Ini
+            </button>
+            <button
+              type="button"
+              onClick={() => setOwnerTransDate(shiftDateOnly(jakartaTodayOnly(), -1))}
+              className={`min-h-9 rounded-xl px-3 text-xs font-bold ${ownerTransDate === shiftDateOnly(jakartaTodayOnly(), -1) ? "bg-blue-600 text-white" : "border border-slate-200 bg-white text-slate-700"}`}
+            >
+              Kemarin
+            </button>
+            <input
+              type="date"
+              value={ownerTransDate}
+              max={jakartaTodayOnly()}
+              onChange={(e) => { if (e.target.value) setOwnerTransDate(e.target.value); }}
+              aria-label="Tanggal transaksi"
+              className="min-h-9 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800"
+            />
+            {!ownerDateIsToday && (
+              <span className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800">
+                Tanggal transaksi: {formatDateOnlyId(ownerTransDate)} (bukan hari ini)
+              </span>
+            )}
+          </div>
+        </section>
+      )}
 
       {/* Cash account and POS history have their own toolbar, separate from channel navigation. */}
       <section className="print:hidden hidden lg:block border-b border-slate-200 bg-white px-3 py-2.5 sm:px-4">

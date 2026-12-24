@@ -8,6 +8,7 @@ import { hasPagePermission, parseEmployeeSalesChannels } from "@/lib/permissions
 import { executeD1Statement, getD1Database, type D1BatchDatabase } from "@/lib/d1-batch";
 import { createPosCheckoutWithD1Batch } from "@/lib/pos-checkout-d1";
 import { getOwnActiveShift } from "@/lib/pos-shift";
+import { resolvePosTransactionDate } from "@/lib/pos-transaction-date";
 
 interface PosItemInput {
   productId: string;
@@ -92,6 +93,7 @@ export async function POST(req: Request) {
       tenderedAmount = 0,
       clientMutationId,
       payments: rawPayments,
+      transDate: requestedTransDate,
     } = body as {
       contactId?: string;
       items: PosItemInput[];
@@ -109,6 +111,9 @@ export async function POST(req: Request) {
       clientMutationId?: string;
       // Pembayaran gabungan (multi). Bila tidak ada, pakai cara lama.
       payments?: SplitPaymentInput[];
+      // Tanggal transaksi pilihan Owner (YYYY-MM-DD, input susulan).
+      // Non-owner mengirim ini ditolak server; masa depan ditolak.
+      transDate?: string;
     };
 
     if (!CHANNEL_IDS.includes(channelId as ChannelId)) {
@@ -190,6 +195,21 @@ export async function POST(req: Request) {
           },
         });
       }
+    }
+
+    // Tanggal transaksi: default hari ini WIB; Owner boleh memilih
+    // tanggal lampau (input susulan), kasir ditolak, masa depan
+    // ditolak. Dicek sesudah idempotency supaya replay antrean yang
+    // sudah tersimpan tetap kembali apa adanya.
+    const resolvedTransDate = resolvePosTransactionDate({
+      transDate: requestedTransDate,
+      isOwner,
+    });
+    if (!resolvedTransDate.ok) {
+      return NextResponse.json(
+        { error: resolvedTransDate.error },
+        { status: resolvedTransDate.status },
+      );
     }
 
     // Untuk channel online, akun penerimaan berasal dari pemetaan Piutang Platform.
@@ -476,7 +496,10 @@ export async function POST(req: Request) {
 
     // Untuk offline: langsung kas/bank, untuk online: Piutang Platform (dikelompokkan per platform per hari)
     const receivedAmount = isOnlineChannel ? netRevenue : Math.max(0, subtotalAfterItemDisc - (Number(extraDiscount) || 0));
-    const now = new Date();
+    // `now` = tanggal transaksi (pilihan Owner atau hari ini);
+    // createdAt tetap waktu asli input untuk jejak audit.
+    const now = resolvedTransDate.date;
+    const createdAtReal = new Date();
     const finalGrandTotal = receivedAmount;
 
     // Total kaki pembayaran gabungan HARUS sama persis dengan tagihan.
@@ -512,6 +535,7 @@ export async function POST(req: Request) {
           channelSettings,
           items: processedItems,
           now,
+          createdAt: createdAtReal,
           grossSubtotal,
           totalMerchantDiscount,
           channelDiscountTotal,
@@ -1000,6 +1024,7 @@ export async function POST(req: Request) {
           : {}),
         tenderedAmount: responseTendered,
         changeAmount,
+        transDate: now.toISOString(),
         createdAt: targetInvoiceCreatedAt,
       },
     });
