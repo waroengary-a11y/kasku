@@ -460,13 +460,14 @@ async function stage3Bootstrap(
     return NextResponse.json({
       ...base,
       expenses: expenses.map((e: {
-        id: string; expenseNo: string; transDate: Date; status: string;
+        id: string; expenseNo: string; transDate: Date; dueDate: Date | null; status: string;
         grandTotal: unknown; paidAmount: unknown;
         contact: { id: string; name: string } | null;
       }) => ({
         id: e.id,
         expenseNo: e.expenseNo,
         transDate: e.transDate.toISOString(),
+        dueDate: e.dueDate ? e.dueDate.toISOString() : null,
         status: e.status,
         grandTotal: Number(e.grandTotal),
         paidAmount: Number(e.paidAmount),

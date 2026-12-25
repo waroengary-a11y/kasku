@@ -4,16 +4,39 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
 import {
+  BarChart3,
   Calendar,
+  CalendarClock,
   Check,
   CheckSquare,
   ChevronRight,
   CircleDollarSign,
+  Eye,
   FileText,
+  Filter,
+  MoreVertical,
+  Pencil,
   Plus,
+  Printer,
+  Receipt,
+  Search,
+  SlidersHorizontal,
+  Wallet,
   X,
 } from "lucide-react";
 import { BulkPaymentModal } from "@/components/BulkPaymentModal";
+import {
+  EmptyList,
+  ListPagination,
+  OverflowMenu,
+  PanduanButton,
+  StatusPill,
+  exportCsv,
+  isOverdue,
+  jakartaToday,
+  kledoBtn,
+  kledoBtnPrimary,
+} from "@/components/list-chrome";
 import { ExpenseFormClient } from "@/components/ExpenseFormClient";
 
 type Option = { id: string; name: string };
@@ -23,6 +46,7 @@ type ExpenseRow = {
   id: string;
   expenseNo: string;
   transDate: string;
+  dueDate?: string | null;
   status: string;
   grandTotal: number;
   paidAmount: number;
@@ -31,6 +55,20 @@ type ExpenseRow = {
 
 const money = (v: number) =>
   new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(v);
+
+const STATUS_TABS = [
+  { key: "ALL", label: "Semua" },
+  { key: "OPEN", label: "Belum Dibayar" },
+  { key: "PARTIAL", label: "Dibayar Sebagian" },
+  { key: "PAID", label: "Lunas" },
+  { key: "OTHER", label: "Lainnya" },
+] as const;
+
+function expenseStatus(exp: ExpenseRow): string {
+  if (exp.status === "PAID") return "PAID";
+  if (exp.paidAmount > 0 && exp.paidAmount < exp.grandTotal) return "PARTIAL";
+  return exp.status;
+}
 
 function StatusBadge({ status }: { status: string }) {
   const colors: Record<string, string> = {
@@ -85,6 +123,18 @@ export function ExpensesClient({
     [expenses, selectedIds],
   );
 
+  const [statusTab, setStatusTab] = useState<string>("ALL");
+  const [search, setSearch] = useState("");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [contactFilter, setContactFilter] = useState("");
+  const [bulkMode, setBulkMode] = useState(false);
+  const [rowMenuId, setRowMenuId] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const [perPage, setPerPage] = useState(15);
+  const [showAllTotal, setShowAllTotal] = useState(false);
+
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressTriggered = useRef(false);
 
@@ -134,6 +184,78 @@ export function ExpensesClient({
     .filter((e) => e.status !== "PAID")
     .reduce((s, e) => s + Math.max(0, e.grandTotal - e.paidAmount), 0);
   const paidTotal = expenses.reduce((s, e) => s + e.paidAmount, 0);
+
+  const contactOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const e of expenses) if (e.contact?.id) map.set(e.contact.id, e.contact.name);
+    return [...map.entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
+  }, [expenses]);
+
+  const q = search.trim().toLowerCase();
+  const filtered = expenses.filter((exp) => {
+    const st = expenseStatus(exp);
+    if (statusTab === "OTHER") {
+      if (st === "OPEN" || st === "PARTIAL" || st === "PAID") return false;
+    } else if (statusTab !== "ALL" && st !== statusTab) return false;
+    if (contactFilter && exp.contact?.id !== contactFilter) return false;
+    if (q && !exp.expenseNo.toLowerCase().includes(q) && !(exp.contact?.name || "").toLowerCase().includes(q)) return false;
+    const d = exp.transDate.slice(0, 10);
+    if (startDate && d < startDate) return false;
+    if (endDate && d > endDate) return false;
+    return true;
+  });
+  const totalPages = Math.max(1, Math.ceil(filtered.length / perPage));
+  const safePage = Math.min(page, totalPages);
+  const paged = filtered.slice((safePage - 1) * perPage, safePage * perPage);
+  const balanceOf = (e: ExpenseRow) => Math.max(0, e.grandTotal - e.paidAmount);
+  const pageBalanceSum = paged.reduce((sum, e) => sum + balanceOf(e), 0);
+  const pageGrandSum = paged.reduce((sum, e) => sum + e.grandTotal, 0);
+  const allBalanceSum = filtered.reduce((sum, e) => sum + balanceOf(e), 0);
+  const allGrandSum = filtered.reduce((sum, e) => sum + e.grandTotal, 0);
+
+  const thisMonth = jakartaToday().slice(0, 7);
+  const monthExpenses = expenses.filter((e) => e.transDate.slice(0, 7) === thisMonth);
+  const unpaidExpenses = expenses.filter((e) => balanceOf(e) > 0 && e.status !== "PAID");
+  const overdueExpenses = expenses.filter((e) => isOverdue(e.dueDate, balanceOf(e), expenseStatus(e) === "PARTIAL" ? "PARTIAL" : "OPEN"));
+  const paidMonthExpenses = monthExpenses.filter((e) => e.status === "PAID");
+  const summaryCards = [
+    {
+      label: "Total Biaya Bulan Ini",
+      value: monthExpenses.reduce((sum, e) => sum + e.grandTotal, 0),
+      count: monthExpenses.length,
+      accent: "border-l-blue-500",
+      iconCls: "bg-blue-50 text-blue-600",
+      Icon: Receipt,
+      tab: "ALL",
+    },
+    {
+      label: "Belum Dibayar",
+      value: unpaidExpenses.reduce((sum, e) => sum + balanceOf(e), 0),
+      count: unpaidExpenses.length,
+      accent: "border-l-rose-500",
+      iconCls: "bg-rose-50 text-rose-600",
+      Icon: Wallet,
+      tab: "OPEN",
+    },
+    {
+      label: "Jatuh Tempo",
+      value: overdueExpenses.reduce((sum, e) => sum + balanceOf(e), 0),
+      count: overdueExpenses.length,
+      accent: "border-l-amber-500",
+      iconCls: "bg-amber-50 text-amber-600",
+      Icon: CalendarClock,
+      tab: "OPEN",
+    },
+    {
+      label: "Lunas Bulan Ini",
+      value: paidMonthExpenses.reduce((sum, e) => sum + e.grandTotal, 0),
+      count: paidMonthExpenses.length,
+      accent: "border-l-emerald-500",
+      iconCls: "bg-emerald-50 text-emerald-600",
+      Icon: Check,
+      tab: "PAID",
+    },
+  ];
   function openCreateForm() {
     router.push("/biaya/buat");
   }
@@ -280,131 +402,348 @@ export function ExpensesClient({
       </div>
 
       {/* Desktop View */}
-      <div className="hidden lg:block space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Biaya / Pengeluaran</h1>
-          <p className="text-sm text-slate-500">
-            Catat biaya operasional, kasbon, edit/hapus, dan pantau riwayat pembayarannya.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={openCreateForm}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700"
-        >
-          <Plus className="w-4 h-4" />
-          Catat Biaya
-        </button>
-      </div>
+      <div className="hidden lg:block space-y-4">
+        <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <h1 className="text-[25px] font-bold leading-tight text-slate-900">Biaya</h1>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link prefetch={false} href="/laporan" className={kledoBtn}>
+                <BarChart3 className="h-4 w-4 text-slate-500" />
+                Laporan
+              </Link>
+              <PanduanButton
+                title="Panduan Biaya"
+                steps={[
+                  "Klik + Tambah untuk mencatat biaya baru, pilih penerima dan akun biaya, lalu simpan.",
+                  "Klik nomor biaya untuk melihat detail dan membayar biaya yang belum lunas.",
+                  "Kartu ringkasan menampilkan total bulan ini, belum dibayar, jatuh tempo, dan lunas bulan ini.",
+                  "Centang beberapa baris lalu Ubah Massal untuk Set Lunas sekaligus.",
+                  "Filter menyaring per penerima dan rentang tanggal; Export CSV ada di menu titik tiga.",
+                ]}
+              />
+              <button type="button" onClick={openCreateForm} className={kledoBtnPrimary}>
+                <Plus className="h-4 w-4" />
+                Tambah
+              </button>
+              <button type="button" onClick={() => window.print()} className={kledoBtn}>
+                <Printer className="h-4 w-4 text-slate-500" />
+                Print
+              </button>
+              <OverflowMenu
+                onExportCsv={() =>
+                  exportCsv(
+                    "biaya.csv",
+                    ["Tanggal", "Nomor", "Penerima", "Status", "Sisa Tagihan", "Total"],
+                    filtered.map((exp) => [
+                      exp.transDate.slice(0, 10),
+                      exp.expenseNo,
+                      exp.contact?.name || "",
+                      expenseStatus(exp),
+                      Math.round(balanceOf(exp)),
+                      Math.round(exp.grandTotal),
+                    ]),
+                  )
+                }
+              />
+            </div>
+          </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white p-5 rounded-xl border border-slate-200">
-          <div className="text-xs font-medium text-slate-500 uppercase">Utang Biaya</div>
-          <div className="mt-1 text-xl font-bold text-red-600">{money(openTotal)}</div>
-        </div>
-        <div className="bg-white p-5 rounded-xl border border-slate-200">
-          <div className="text-xs font-medium text-slate-500 uppercase">Total Dibayar</div>
-          <div className="mt-1 text-xl font-bold text-emerald-600">{money(paidTotal)}</div>
-        </div>
-        <div className="bg-white p-5 rounded-xl border border-slate-200">
-          <div className="text-xs font-medium text-slate-500 uppercase">Jumlah Biaya</div>
-          <div className="mt-1 text-xl font-bold text-slate-900">{expenses.length}</div>
-        </div>
-      </div>
+          <div className="grid grid-cols-4 gap-4">
+            {summaryCards.map((card) => (
+              <div key={card.label} className={`rounded-xl border border-slate-200 border-l-4 ${card.accent} bg-white p-4`}>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="text-xs font-semibold text-slate-500">{card.label}</div>
+                  <span className={`flex h-9 w-9 items-center justify-center rounded-full ${card.iconCls}`}>
+                    <card.Icon className="h-4.5 w-4.5" />
+                  </span>
+                </div>
+                <div className="mt-1 text-xl font-bold text-slate-900">{money(card.value)}</div>
+                <div className="mt-1 flex items-center justify-between text-xs text-slate-500">
+                  <span>{card.count} biaya</span>
+                  <button
+                    type="button"
+                    className="font-semibold text-blue-600 hover:underline"
+                    onClick={() => {
+                      setStatusTab(card.tab);
+                      setPage(1);
+                    }}
+                  >
+                    Lihat Selengkapnya
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
 
-      {selectedIds.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setBulkPayOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-blue-50 hover:border-blue-300 hover:text-blue-700 transition"
-          >
-            <CircleDollarSign className="w-3.5 h-3.5 text-slate-600" />
-            Set Lunas
-          </button>
-          <span className="text-xs font-semibold text-blue-600 ml-1">
-            Tampilkan {selectedIds.length} baris dipilih
-          </span>
-          <button
-            type="button"
-            onClick={() => setSelectedIds([])}
-            className="p-1 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100"
-            title="Batalkan pilihan"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
-
-      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="bg-slate-50 border-b border-slate-200 text-left text-xs font-semibold text-slate-500 uppercase">
-            <tr>
-              <th className="px-3 py-3 w-10">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setFilterOpen((v) => !v)}
+                className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3.5 text-[13px] font-medium ${
+                  filterOpen || contactFilter
+                    ? "border-blue-500 bg-blue-50 text-blue-700"
+                    : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                }`}
+              >
+                <Filter className="h-4 w-4" />
+                Filter
+              </button>
+              <span className="text-xs font-medium text-slate-500">
+                {selectedIds.length > 0 ? `${selectedIds.length} biaya dipilih` : "Daftar Biaya"}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative w-60">
+                <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
                 <input
-                  type="checkbox"
-                  checked={expenses.length > 0 && selectedIds.length === expenses.length}
-                  onChange={toggleAll}
+                  type="text"
+                  value={search}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setPage(1);
+                  }}
+                  placeholder="Cari nomor / penerima..."
+                  className="w-full rounded-lg border border-slate-300 py-1.5 pl-8 pr-3 text-xs"
                 />
-              </th>
-              <th className="px-4 py-3">No.</th>
-              <th className="px-4 py-3">Kontak</th>
-              <th className="px-4 py-3">Tanggal</th>
-              <th className="px-4 py-3">Status</th>
-              <th className="px-4 py-3 text-right">Total</th>
-              <th className="px-4 py-3 text-right">Sisa</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {expenses.map((exp) => {
-              const balanceDue = Math.max(0, exp.grandTotal - exp.paidAmount);
-              return (
-                <tr
-                  key={exp.id}
-                  onClick={() => router.push(`/biaya/${exp.id}`)}
-                  className="hover:bg-blue-50/40 cursor-pointer"
+              </div>
+              <div className="flex items-center gap-1.5 rounded-lg border border-slate-300 px-2.5 py-1 text-xs">
+                <input type="date" value={startDate} onChange={(e) => { setStartDate(e.target.value); setPage(1); }} className="outline-none" />
+                <span className="text-slate-400">→</span>
+                <input type="date" value={endDate} onChange={(e) => { setEndDate(e.target.value); setPage(1); }} className="outline-none" />
+              </div>
+            </div>
+          </div>
+
+          {filterOpen && (
+            <div className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <label className="text-xs font-semibold text-slate-600">
+                Penerima
+                <select
+                  value={contactFilter}
+                  onChange={(e) => {
+                    setContactFilter(e.target.value);
+                    setPage(1);
+                  }}
+                  className="mt-1 block h-9 min-w-52 rounded-lg border border-slate-300 bg-white px-3 text-[13px] font-normal text-slate-800"
                 >
-                  <td className="px-3 py-3" onClick={(e) => e.stopPropagation()}>
+                  <option value="">Semua penerima</option>
+                  {contactOptions.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                type="button"
+                className={kledoBtn}
+                onClick={() => {
+                  setContactFilter("");
+                  setStartDate("");
+                  setEndDate("");
+                  setSearch("");
+                  setStatusTab("ALL");
+                  setPage(1);
+                }}
+              >
+                Reset Filter
+              </button>
+            </div>
+          )}
+
+          <div className="flex items-center justify-between gap-3 border-b border-slate-200">
+            <div className="inline-flex overflow-hidden rounded-t-lg border border-b-0 border-slate-300">
+              {STATUS_TABS.map((t) => (
+                <button
+                  key={t.key}
+                  type="button"
+                  onClick={() => {
+                    setStatusTab(t.key);
+                    setPage(1);
+                  }}
+                  className={`whitespace-nowrap border-r border-slate-200 px-3.5 py-2 text-xs font-medium transition last:border-r-0 ${
+                    statusTab === t.key
+                      ? "bg-blue-50 font-semibold text-blue-600"
+                      : "bg-white text-slate-700 hover:bg-slate-50"
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setBulkMode((v) => !v)}
+              className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-3.5 text-[13px] font-medium ${
+                bulkMode
+                  ? "border-blue-500 bg-blue-50 text-blue-700"
+                  : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+              }`}
+            >
+              <SlidersHorizontal className="h-4 w-4" />
+              Ubah Massal
+            </button>
+          </div>
+
+          {(bulkMode || selectedIds.length > 0) && (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setBulkPayOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
+              >
+                <CircleDollarSign className="h-3.5 w-3.5 text-slate-600" />
+                Set Lunas
+              </button>
+              <span className="ml-1 text-xs font-semibold text-blue-600">
+                {selectedIds.length > 0
+                  ? `Tampilkan ${selectedIds.length} baris dipilih`
+                  : "Centang baris yang akan diubah massal"}
+              </span>
+              <button
+                type="button"
+                onClick={() => setSelectedIds([])}
+                className="rounded-full p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                title="Batalkan pilihan"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="border-y border-slate-200 bg-slate-50 text-left text-xs font-semibold text-slate-600">
+                <tr>
+                  <th className="w-10 px-3 py-2.5">
                     <input
                       type="checkbox"
-                      checked={selectedIds.includes(exp.id)}
+                      checked={paged.length > 0 && paged.every((e) => selectedIds.includes(e.id))}
                       onChange={() =>
                         setSelectedIds((prev) =>
-                          prev.includes(exp.id) ? prev.filter((x) => x !== exp.id) : [...prev, exp.id]
+                          paged.every((e) => prev.includes(e.id))
+                            ? prev.filter((id) => !paged.some((e) => e.id === id))
+                            : [...new Set([...prev, ...paged.map((e) => e.id)])],
                         )
                       }
                     />
-                  </td>
-                  <td className="px-4 py-3 font-mono text-xs font-medium">
-                    <Link prefetch={false} href={`/biaya/${exp.id}`} className="text-blue-600 hover:underline">
-                      {exp.expenseNo}
-                    </Link>
-                  </td>
-                  <td className="px-4 py-3 text-slate-900">{exp.contact?.name || "—"}</td>
-                  <td className="px-4 py-3 text-slate-600">
-                    {new Date(exp.transDate).toLocaleDateString("id-ID")}
-                  </td>
-                  <td className="px-4 py-3">
-                    <StatusBadge status={exp.status} />
-                  </td>
-                  <td className="px-4 py-3 text-right font-medium">{money(exp.grandTotal)}</td>
-                  <td className="px-4 py-3 text-right font-semibold text-blue-700">
-                    {money(balanceDue)}
-                  </td>
+                  </th>
+                  <th className="px-3 py-2.5">Tanggal</th>
+                  <th className="px-3 py-2.5">Nomor</th>
+                  <th className="px-3 py-2.5">Penerima</th>
+                  <th className="px-3 py-2.5">Status</th>
+                  <th className="px-3 py-2.5 text-right">Sisa Tagihan</th>
+                  <th className="px-3 py-2.5 text-right">Total</th>
+                  <th className="w-10 px-3 py-2.5" aria-label="Aksi" />
                 </tr>
-              );
-            })}
-            {expenses.length === 0 && (
-              <tr>
-                <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
-                  Belum ada pencatatan biaya.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {paged.map((exp) => {
+                  const balanceDue = balanceOf(exp);
+                  const st = expenseStatus(exp);
+                  return (
+                    <tr key={exp.id} onClick={() => router.push(`/biaya/${exp.id}`)} className="cursor-pointer hover:bg-blue-50/40">
+                      <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.includes(exp.id)}
+                          onChange={() => toggleItem(exp.id)}
+                        />
+                      </td>
+                      <td className="px-3 py-2.5 text-slate-600">
+                        {new Date(exp.transDate).toLocaleDateString("id-ID")}
+                      </td>
+                      <td className="px-3 py-2.5 font-mono text-xs font-medium">
+                        <Link prefetch={false} href={`/biaya/${exp.id}`} className="text-blue-600 hover:underline">
+                          {exp.expenseNo}
+                        </Link>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <div className="font-medium text-slate-800">{exp.contact?.name || "Pengeluaran Umum"}</div>
+                        <div className="text-xs text-slate-400">
+                          {exp.dueDate ? `Jatuh tempo ${new Date(exp.dueDate).toLocaleDateString("id-ID")}` : "Tanpa jatuh tempo"}
+                        </div>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <StatusPill status={st} overdue={isOverdue(exp.dueDate, balanceDue, st === "PARTIAL" ? "PARTIAL" : "OPEN")} />
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-medium text-slate-900">{money(balanceDue)}</td>
+                      <td className="px-3 py-2.5 text-right font-medium text-slate-900">{money(exp.grandTotal)}</td>
+                      <td className="relative px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          aria-label="Aksi baris"
+                          className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
+                          onClick={() => setRowMenuId(rowMenuId === exp.id ? null : exp.id)}
+                        >
+                          <MoreVertical className="h-4 w-4" />
+                        </button>
+                        {rowMenuId === exp.id && (
+                          <div className="absolute right-2 z-30 mt-1 w-44 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl">
+                            <Link prefetch={false} href={`/biaya/${exp.id}`} className="flex items-center gap-2 px-4 py-2.5 text-[13px] text-slate-700 hover:bg-slate-50">
+                              <Eye className="h-4 w-4 text-slate-500" /> Lihat
+                            </Link>
+                            <Link prefetch={false} href={`/biaya/${exp.id}/edit`} className="flex items-center gap-2 px-4 py-2.5 text-[13px] text-slate-700 hover:bg-slate-50">
+                              <Pencil className="h-4 w-4 text-slate-500" /> Edit
+                            </Link>
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+                {paged.length === 0 && (
+                  <tr>
+                    <td colSpan={8}>
+                      <EmptyList label="Tidak ada data biaya" />
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+              {paged.length > 0 && (
+                <tfoot className="border-t border-slate-200 text-xs font-bold text-slate-900">
+                  <tr className="border-b border-slate-100">
+                    <td colSpan={5} className="px-3 py-2.5">Subtotal</td>
+                    <td className="px-3 py-2.5 text-right">{money(pageBalanceSum)}</td>
+                    <td className="px-3 py-2.5 text-right">{money(pageGrandSum)}</td>
+                    <td />
+                  </tr>
+                  <tr>
+                    <td colSpan={5} className="px-3 py-2.5">Total</td>
+                    <td className="px-3 py-2.5 text-right">
+                      {showAllTotal ? money(allBalanceSum) : (
+                        <button type="button" onClick={() => setShowAllTotal(true)} className="font-medium text-blue-600 hover:underline">
+                          Lihat Total
+                        </button>
+                      )}
+                    </td>
+                    <td className="px-3 py-2.5 text-right">
+                      {showAllTotal ? money(allGrandSum) : (
+                        <button type="button" onClick={() => setShowAllTotal(true)} className="font-medium text-blue-600 hover:underline">
+                          Lihat Total
+                        </button>
+                      )}
+                    </td>
+                    <td />
+                  </tr>
+                </tfoot>
+              )}
+            </table>
+          </div>
+
+          <ListPagination
+            page={safePage}
+            totalPages={totalPages}
+            total={filtered.length}
+            perPage={perPage}
+            onPage={setPage}
+            onPerPage={(n) => {
+              setPerPage(n);
+              setPage(1);
+            }}
+          />
+        </div>
 
       <BulkPaymentModal
         open={bulkPayOpen}

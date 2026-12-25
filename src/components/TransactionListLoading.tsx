@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { BarChart3, Plus, Printer, Search } from "lucide-react";
+import { BarChart3, BookOpen, ChevronDown, Filter, MoreVertical, Plus, Printer, Search, SlidersHorizontal } from "lucide-react";
 
 // Kerangka loading Penjualan/Pembelian berbentuk layar aslinya
 // (SalesClient/PurchasesClient, pola Kledo): kartu putih, judul
@@ -9,7 +9,8 @@ import { BarChart3, Plus, Printer, Search } from "lucide-react";
 
 type TransactionKind = "sales" | "purchases";
 
-const statuses = ["Semua", "Belum Dibayar", "Dibayar Sebagian", "Lunas", "Void"];
+const salesStatuses = ["Semua", "Belum Dibayar", "Dibayar Sebagian", "Lunas", "Jatuh Tempo", "Lainnya"];
+const purchaseStatuses = ["Semua", "Belum Dibayar", "Dibayar Sebagian", "Lunas", "Lainnya"];
 const salesGroups = ["Offline", "GoFood", "GrabFood", "ShopeeFood", "Tagihan Manual"];
 
 function Bar({ className }: { className: string }) {
@@ -51,27 +52,32 @@ export function TransactionListLoading({ kind }: { kind: TransactionKind }) {
   const description = isPurchase ? "Daftar Tagihan Pembelian" : "Daftar Tagihan Penjualan";
   const createHref = isPurchase ? "/pembelian/buat" : "/penjualan/buat";
   const searchPlaceholder = isPurchase ? "Cari nomor / supplier..." : "Cari nomor / pelanggan...";
+  const statuses = isPurchase ? purchaseStatuses : salesStatuses;
   const columns = isPurchase
-    ? ["Nomor", "Supplier", "Tanggal", "Tgl. Jatuh Tempo", "Status", "Sisa Tagihan", "Total"]
-    : ["Nomor", "Pelanggan", "Tanggal", "Tgl. Jatuh Tempo", "Status", "Sisa Tagihan", "Total"];
-  const rightColumns = new Set(["Sisa Tagihan", "Total"]);
+    ? ["No Urut", "Nomor", "Vendor", "Tanggal", "Tgl. Jatuh Tempo", "Kuantitas", "Status", "Sisa Tagihan", "Total", ""]
+    : ["No Urut", "Nomor", "Pelanggan", "Tanggal", "Tgl. Jatuh Tempo", "Kuantitas", "Status", "Sisa Tagihan", "Total", ""];
+  const rightColumns = new Set(["Kuantitas", "Sisa Tagihan", "Total"]);
 
   return (
     <div aria-label="Memuat" aria-busy="true">
       {!isPurchase && <SalesChannelLoading />}
 
       {/* Desktop: kartu putih seperti layar aslinya */}
-      <section className="hidden space-y-5 rounded-xl border border-slate-200 bg-white p-6 shadow-xs lg:block">
+      <section className="hidden space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-xs lg:block">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <h1 className="text-2xl font-bold text-slate-900">{title}</h1>
+          <h1 className="text-[25px] font-bold leading-tight text-slate-900">{title}</h1>
           <div className="flex flex-wrap items-center gap-2">
             <Link
               prefetch={false}
               href="/laporan"
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
             >
-              <BarChart3 className="h-3.5 w-3.5" /> Laporan
+              <BarChart3 className="h-4 w-4 text-slate-500" /> Laporan
             </Link>
+            <span className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-[13px] font-medium text-slate-700">
+              <BookOpen className="h-4 w-4 text-slate-500" /> Panduan
+              <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+            </span>
             <Link
               prefetch={false}
               href={createHref}
@@ -84,13 +90,21 @@ export function TransactionListLoading({ kind }: { kind: TransactionKind }) {
               disabled
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 opacity-80"
             >
-              <Printer className="h-3.5 w-3.5" /> Print
+              <Printer className="h-4 w-4 text-slate-500" /> Print
             </button>
+            <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-600">
+              <MoreVertical className="h-4 w-4" />
+            </span>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <span className="text-xs font-medium text-slate-500">{description}</span>
+          <span className="flex items-center gap-2">
+            <span className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-[13px] font-medium text-slate-700">
+              <Filter className="h-4 w-4" /> Filter
+            </span>
+            <span className="text-xs font-medium text-slate-500">{description}</span>
+          </span>
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative w-60">
               <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
@@ -109,7 +123,7 @@ export function TransactionListLoading({ kind }: { kind: TransactionKind }) {
           </div>
         </div>
 
-        <div className="flex items-center overflow-x-auto border-b border-slate-200">
+        <div className="flex items-center justify-between gap-3 border-b border-slate-200">
           <div className="inline-flex overflow-hidden rounded-t-lg border border-b-0 border-slate-300">
             {statuses.map((status, index) => (
               <span
@@ -122,6 +136,9 @@ export function TransactionListLoading({ kind }: { kind: TransactionKind }) {
               </span>
             ))}
           </div>
+          <span className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-[13px] font-medium text-slate-700">
+            <SlidersHorizontal className="h-4 w-4" /> Ubah Massal
+          </span>
         </div>
 
         <div className="overflow-x-auto">
@@ -134,7 +151,7 @@ export function TransactionListLoading({ kind }: { kind: TransactionKind }) {
                 {columns.map((column) => (
                   <th
                     key={column}
-                    className={`whitespace-nowrap px-3 py-3 ${rightColumns.has(column) ? "text-right" : ""}`}
+                    className={`whitespace-nowrap px-3 py-2.5 ${rightColumns.has(column) ? "text-right" : ""}`}
                   >
                     {column}
                   </th>

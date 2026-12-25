@@ -21,6 +21,7 @@ export default async function ExpensesPage() {
           id: e.id,
           expenseNo: e.expenseNo,
           transDate: e.transDate.toISOString(),
+          dueDate: e.dueDate ? e.dueDate.toISOString() : null,
           status: e.status,
           grandTotal: Number(e.grandTotal),
           paidAmount: Number(e.paidAmount),

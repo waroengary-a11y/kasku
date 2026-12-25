@@ -14,11 +14,26 @@ import {
   FileText,
   Plus,
   Printer,
+  Filter,
+  MoreVertical,
+  Pencil,
   Search,
+  SlidersHorizontal,
   Trash2,
   X,
 } from "lucide-react";
 import { BulkPaymentModal } from "@/components/BulkPaymentModal";
+import {
+  EmptyList,
+  ListPagination,
+  OverflowMenu,
+  PanduanButton,
+  StatusPill,
+  exportCsv,
+  isOverdue,
+  kledoBtn,
+  kledoBtnPrimary,
+} from "@/components/list-chrome";
 import type { SalesGroupsResult } from "@/lib/sales-groups-core";
 import { InvoiceFormClient } from "@/components/InvoiceFormClient";
 
@@ -45,7 +60,8 @@ const STATUS_TABS = [
   { key: "OPEN", label: "Belum Dibayar" },
   { key: "PARTIAL", label: "Dibayar Sebagian" },
   { key: "PAID", label: "Lunas" },
-  { key: "VOID", label: "Void" },
+  { key: "OVERDUE", label: "Jatuh Tempo" },
+  { key: "OTHER", label: "Lainnya" },
 ] as const;
 
 function StatusText({ status }: { status: string }) {
@@ -123,12 +139,21 @@ export function SalesClient({
   const [showAllTotal, setShowAllTotal] = useState(false);
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(15);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [contactFilter, setContactFilter] = useState("");
+  const [bulkMode, setBulkMode] = useState(false);
+  const [rowMenuId, setRowMenuId] = useState<string | null>(null);
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressTriggered = useRef(false);
 
   const q = search.trim().toLowerCase();
   const filtered = invoices.filter((inv) => {
-    if (statusTab !== "ALL" && inv.status !== statusTab) return false;
+    if (statusTab === "OVERDUE") {
+      if (!isOverdue(inv.dueDate, inv.balanceDue, inv.status)) return false;
+    } else if (statusTab === "OTHER") {
+      if (inv.status === "OPEN" || inv.status === "PARTIAL" || inv.status === "PAID") return false;
+    } else if (statusTab !== "ALL" && inv.status !== statusTab) return false;
+    if (contactFilter && inv.contact?.id !== contactFilter) return false;
     if (
       q &&
       !inv.invoiceNo.toLowerCase().includes(q) &&
@@ -141,6 +166,12 @@ export function SalesClient({
     if (endDate && d > endDate) return false;
     return true;
   });
+
+  const contactOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const inv of invoices) if (inv.contact?.id) map.set(inv.contact.id, inv.contact.name);
+    return [...map.entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
+  }, [invoices]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / perPage));
   const safePage = Math.min(page, totalPages);
@@ -649,40 +680,79 @@ export function SalesClient({
       </div>
 
       {/* Desktop View */}
-      <div className="hidden lg:block bg-white rounded-xl border border-slate-200 p-6 space-y-5 shadow-xs">
+      <div className="hidden lg:block bg-white rounded-xl border border-slate-200 p-5 space-y-4 shadow-xs">
       {/* Header Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-2xl font-bold text-slate-900">Tagihan</h1>
+        <h1 className="text-[25px] font-bold leading-tight text-slate-900">Tagihan</h1>
         <div className="flex flex-wrap items-center gap-2">
           <Link prefetch={false}
             href="/laporan"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50"
+            className={kledoBtn}
           >
-            <BarChart3 className="w-3.5 h-3.5" />
+            <BarChart3 className="w-4 h-4 text-slate-500" />
             Laporan
           </Link>
+          <PanduanButton
+            title="Panduan Tagihan"
+            steps={["Klik + Tambah untuk membuat tagihan penjualan baru, pilih pelanggan, isi item, lalu simpan.",
+              "Klik nomor tagihan untuk melihat detail dan menerima pembayaran (Total Dibayar, pemotongan, lampiran).",
+              "Tab Jatuh Tempo menampilkan tagihan belum lunas yang melewati tanggal jatuh tempo; Lainnya berisi Void/Draf.",
+              "Centang beberapa baris lalu Ubah Massal untuk Set Lunas atau Hapus terpilih.",
+              "Filter menyaring per pelanggan dan rentang tanggal; Export CSV ada di menu titik tiga.",]}
+          />
           <button
             type="button"
             onClick={openCreateForm}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700"
+            className={kledoBtnPrimary}
           >
-            <Plus className="w-3.5 h-3.5" />
+            <Plus className="w-4 h-4" />
             Tambah
           </button>
           <button
             onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50"
+            className={kledoBtn}
           >
-            <Printer className="w-3.5 h-3.5" />
+            <Printer className="w-4 h-4 text-slate-500" />
             Print
           </button>
+          <OverflowMenu
+            onExportCsv={() =>
+              exportCsv(
+                "penjualan.csv",
+                ["Nomor", "Pelanggan", "Tanggal", "Tgl. Jatuh Tempo", "Status", "Sisa Tagihan", "Total"],
+                filtered.map((inv) => [
+                  inv.invoiceNo,
+                  inv.contact?.name || "",
+                  inv.transDate.slice(0, 10),
+                  inv.dueDate.slice(0, 10),
+                  inv.status,
+                  Math.round(inv.balanceDue),
+                  Math.round(inv.grandTotal),
+                ]),
+              )
+            }
+          />
         </div>
       </div>
 
       {/* Filter & Date Range */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="text-xs font-medium text-slate-500">
-          {selectedIds.length > 0 ? `${selectedIds.length} tagihan dipilih` : "Daftar Tagihan Penjualan"}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setFilterOpen((v) => !v)}
+            className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3.5 text-[13px] font-medium ${
+              filterOpen || contactFilter
+                ? "border-blue-500 bg-blue-50 text-blue-700"
+                : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+            }`}
+          >
+            <Filter className="h-4 w-4" />
+            Filter
+          </button>
+          <span className="text-xs font-medium text-slate-500">
+            {selectedIds.length > 0 ? `${selectedIds.length} tagihan dipilih` : "Daftar Tagihan Penjualan"}
+          </span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative w-60">
@@ -722,8 +792,69 @@ export function SalesClient({
         </div>
       </div>
 
+      {filterOpen && (
+        <div className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
+          <label className="text-xs font-semibold text-slate-600">
+            Pelanggan
+            <select
+              value={contactFilter}
+              onChange={(e) => {
+                setContactFilter(e.target.value);
+                setPage(1);
+              }}
+              className="mt-1 block h-9 min-w-52 rounded-lg border border-slate-300 bg-white px-3 text-[13px] font-normal text-slate-800"
+            >
+              <option value="">Semua pelanggan</option>
+              {contactOptions.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-xs font-semibold text-slate-600">
+            Tanggal dari
+            <input
+              type="date"
+              value={startDate}
+              onChange={(e) => {
+                setStartDate(e.target.value);
+                setPage(1);
+              }}
+              className="mt-1 block h-9 rounded-lg border border-slate-300 bg-white px-3 text-[13px] font-normal"
+            />
+          </label>
+          <label className="text-xs font-semibold text-slate-600">
+            Tanggal sampai
+            <input
+              type="date"
+              value={endDate}
+              onChange={(e) => {
+                setEndDate(e.target.value);
+                setPage(1);
+              }}
+              className="mt-1 block h-9 rounded-lg border border-slate-300 bg-white px-3 text-[13px] font-normal"
+            />
+          </label>
+          <button
+            type="button"
+            className={kledoBtn}
+            onClick={() => {
+              setContactFilter("");
+              setStartDate("");
+              setEndDate("");
+              setSearch("");
+              setStatusTab("ALL");
+              setPage(1);
+            }}
+          >
+            Reset Filter
+          </button>
+        </div>
+      )}
+
       {/* Status Segmented Tabs */}
-      <div className="flex items-center border-b border-slate-200 overflow-x-auto">
+      <div className="flex items-center justify-between gap-3 border-b border-slate-200">
         <div className="inline-flex rounded-t-lg border border-b-0 border-slate-300 overflow-hidden">
           {STATUS_TABS.map((t) => (
             <button
@@ -743,10 +874,22 @@ export function SalesClient({
             </button>
           ))}
         </div>
+        <button
+          type="button"
+          onClick={() => setBulkMode((v) => !v)}
+          className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-3.5 text-[13px] font-medium ${
+            bulkMode
+              ? "border-blue-500 bg-blue-50 text-blue-700"
+              : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+          }`}
+        >
+          <SlidersHorizontal className="h-4 w-4" />
+          Ubah Massal
+        </button>
       </div>
 
       {/* Bulk Action Bar */}
-      {selectedIds.length > 0 && (
+      {(bulkMode || selectedIds.length > 0) && (
         <div className="flex flex-wrap items-center justify-between gap-3 py-1">
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -775,7 +918,9 @@ export function SalesClient({
               Print
             </button>
             <span className="text-xs font-semibold text-blue-600 ml-1">
-              Tampilkan {selectedIds.length} baris dipilih
+              {selectedIds.length > 0
+                ? `Tampilkan ${selectedIds.length} baris dipilih`
+                : "Centang baris yang akan diubah massal"}
             </span>
             <button
               type="button"
@@ -801,17 +946,20 @@ export function SalesClient({
                   onChange={toggleAll}
                 />
               </th>
-              <th className="px-3 py-3">Nomor</th>
-              <th className="px-3 py-3">Pelanggan</th>
-              <th className="px-3 py-3">Tanggal</th>
-              <th className="px-3 py-3">Tgl. Jatuh Tempo</th>
-              <th className="px-3 py-3">Status</th>
-              <th className="px-3 py-3 text-right">Sisa Tagihan</th>
-              <th className="px-3 py-3 text-right">Total</th>
+              <th className="px-3 py-2.5 w-14">No Urut</th>
+              <th className="px-3 py-2.5">Nomor</th>
+              <th className="px-3 py-2.5">Pelanggan</th>
+              <th className="px-3 py-2.5">Tanggal</th>
+              <th className="px-3 py-2.5">Tgl. Jatuh Tempo</th>
+              <th className="px-3 py-2.5 w-24 text-right">Kuantitas</th>
+              <th className="px-3 py-2.5">Status</th>
+              <th className="px-3 py-2.5 text-right">Sisa Tagihan</th>
+              <th className="px-3 py-2.5 text-right">Total</th>
+              <th className="px-3 py-2.5 w-10" aria-label="Aksi" />
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {paged.map((inv) => (
+            {paged.map((inv, idx) => (
               <tr
                 key={inv.id}
                 onClick={() => router.push(`/penjualan/${inv.id}`)}
@@ -828,33 +976,58 @@ export function SalesClient({
                     }
                   />
                 </td>
-                <td className="px-3 py-3 font-mono text-xs font-medium">
+                <td className="px-3 py-2.5 text-slate-500">{(safePage - 1) * perPage + idx + 1}</td>
+                <td className="px-3 py-2.5 font-mono text-xs font-medium">
                   <Link prefetch={false} href={`/penjualan/${inv.id}`} className="text-blue-600 hover:underline">
                     {inv.invoiceNo}
                   </Link>
                 </td>
-                <td className="px-3 py-3 text-slate-800">{inv.contact?.name}</td>
-                <td className="px-3 py-3 text-slate-600">
+                <td className="px-3 py-2.5">
+                  <div className="font-medium text-slate-800">{inv.contact?.name || "-"}</div>
+                  <div className="text-xs text-slate-400">{inv.itemCount} item</div>
+                </td>
+                <td className="px-3 py-2.5 text-slate-600">
                   {new Date(inv.transDate).toLocaleDateString("id-ID")}
                 </td>
-                <td className="px-3 py-3 text-slate-600">
+                <td className="px-3 py-2.5 text-slate-600">
                   {new Date(inv.dueDate).toLocaleDateString("id-ID")}
                 </td>
-                <td className="px-3 py-3">
-                  <StatusText status={inv.status} />
+                <td className="px-3 py-2.5 text-right text-slate-700">{inv.itemCount}</td>
+                <td className="px-3 py-2.5">
+                  <StatusPill status={inv.status} overdue={isOverdue(inv.dueDate, inv.balanceDue, inv.status)} />
                 </td>
-                <td className="px-3 py-3 text-right font-medium text-slate-900">
+                <td className="px-3 py-2.5 text-right font-medium text-slate-900">
                   {fmtNum(inv.balanceDue)}
                 </td>
-                <td className="px-3 py-3 text-right font-medium text-slate-900">
+                <td className="px-3 py-2.5 text-right font-medium text-slate-900">
                   {fmtNum(inv.grandTotal)}
+                </td>
+                <td className="relative px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
+                  <button
+                    type="button"
+                    aria-label="Aksi baris"
+                    className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
+                    onClick={() => setRowMenuId(rowMenuId === inv.id ? null : inv.id)}
+                  >
+                    <MoreVertical className="h-4 w-4" />
+                  </button>
+                  {rowMenuId === inv.id && (
+                    <div className="absolute right-2 z-30 mt-1 w-44 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl">
+                      <Link prefetch={false} href={`/penjualan/${inv.id}`} className="flex items-center gap-2 px-4 py-2.5 text-[13px] text-slate-700 hover:bg-slate-50">
+                        <Eye className="h-4 w-4 text-slate-500" /> Lihat
+                      </Link>
+                      <Link prefetch={false} href={`/penjualan/${inv.id}/edit`} className="flex items-center gap-2 px-4 py-2.5 text-[13px] text-slate-700 hover:bg-slate-50">
+                        <Pencil className="h-4 w-4 text-slate-500" /> Edit
+                      </Link>
+                    </div>
+                  )}
                 </td>
               </tr>
             ))}
             {paged.length === 0 && (
               <tr>
-                <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
-                  Belum ada tagihan penjualan.
+                <td colSpan={10}>
+                  <EmptyList label="Tidak ada data tagihan penjualan" />
                 </td>
               </tr>
             )}
@@ -862,14 +1035,14 @@ export function SalesClient({
           {paged.length > 0 && (
             <tfoot className="border-t border-slate-200 text-xs font-bold text-slate-900">
               <tr className="border-b border-slate-100">
-                <td colSpan={6} className="px-3 py-3">
+                <td colSpan={8} className="px-3 py-2.5">
                   Subtotal
                 </td>
                 <td className="px-3 py-3 text-right">{fmtNum(pageBalanceSum)}</td>
                 <td className="px-3 py-3 text-right">{fmtNum(pageGrandSum)}</td>
               </tr>
               <tr>
-                <td colSpan={6} className="px-3 py-3">
+                <td colSpan={8} className="px-3 py-2.5">
                   Total
                 </td>
                 <td className="px-3 py-3 text-right">
@@ -904,38 +1077,17 @@ export function SalesClient({
         </table>
       </div>
 
-      {/* Pagination */}
-      <div className="flex flex-wrap items-center justify-end gap-3 text-xs text-slate-600 pt-2">
-        <span>Total {filtered.length} data</span>
-        <div className="flex items-center gap-1">
-          {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => (
-            <button
-              key={p}
-              type="button"
-              onClick={() => setPage(p)}
-              className={`w-7 h-7 rounded border text-xs font-medium ${
-                p === safePage
-                  ? "border-blue-500 text-blue-600 bg-blue-50"
-                  : "border-slate-200 text-slate-600 hover:bg-slate-50"
-              }`}
-            >
-              {p}
-            </button>
-          ))}
-        </div>
-        <select
-          value={perPage}
-          onChange={(e) => {
-            setPerPage(Number(e.target.value));
-            setPage(1);
-          }}
-          className="px-2 py-1 border border-slate-300 rounded text-xs"
-        >
-          <option value={15}>15 / halaman</option>
-          <option value={30}>30 / halaman</option>
-          <option value={50}>50 / halaman</option>
-        </select>
-      </div>
+      <ListPagination
+        page={safePage}
+        totalPages={totalPages}
+        total={filtered.length}
+        perPage={perPage}
+        onPage={setPage}
+        onPerPage={(n) => {
+          setPerPage(n);
+          setPage(1);
+        }}
+      />
       <BulkPaymentModal
         open={bulkPayOpen}
         onClose={() => setBulkPayOpen(false)}

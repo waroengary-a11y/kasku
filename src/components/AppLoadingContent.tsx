@@ -27,14 +27,15 @@ import { DashboardLoading } from "@/components/DashboardLoading";
 
 const pageConfigs: Record<string, PageLoadingConfig> = {
   "/biaya": {
-    title: "Biaya / Pengeluaran",
-    subtitle: "Catat biaya operasional, kasbon, edit/hapus, dan pantau riwayat pembayarannya.",
-    action: "Catat Biaya",
+    title: "Biaya",
+    action: "Tambah",
     href: "/biaya/buat",
-    columns: ["No.", "Kontak", "Tanggal", "Status", "Total", "Sisa"],
-    rightColumns: ["Total", "Sisa"],
+    search: "Cari nomor / penerima...",
+    columns: ["Tanggal", "Nomor", "Penerima", "Status", "Sisa Tagihan", "Total", ""],
+    rightColumns: ["Sisa Tagihan", "Total"],
+    tabs: ["Semua", "Belum Dibayar", "Dibayar Sebagian", "Lunas", "Lainnya"],
     checkbox: true,
-    summaryLabels: ["Utang Biaya", "Total Dibayar", "Jumlah Biaya"],
+    summaryLabels: ["Total Biaya Bulan Ini", "Belum Dibayar", "Jatuh Tempo", "Lunas Bulan Ini"],
     mobileSummaryLabels: ["Utang Biaya", "Total Dibayar"],
     mobileSegmented: { labels: ["Pembelian", "Biaya"], active: "Biaya" },
     fabLabel: "Catat Biaya Baru",
