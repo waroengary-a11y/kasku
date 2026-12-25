@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { AlertTriangle, ArrowRightLeft, ClipboardCheck, Search, Warehouse as WarehouseIcon } from "lucide-react";
 import { CurrencyInput } from "@/components/CurrencyInput";
+import { StockOpnamePanel } from "@/components/StockOpnamePanel";
 import type { ProductUnitConversion } from "@/lib/channel-settings";
 
 interface WarehouseItem {
@@ -69,7 +70,7 @@ export function InventoryClient({
   unitConversions?: Record<string, ProductUnitConversion>;
   initialMinStocks?: Record<string, number>;
 }) {
-  const [tab, setTab] = useState<"stocks" | "movements" | "warehouses">("stocks");
+  const [tab, setTab] = useState<"stocks" | "opname" | "movements" | "warehouses">("stocks");
   const [stocks, setStocks] = useState(initialStocks);
   const [movements, setMovements] = useState(initialMovements);
   const [warehouses, setWarehouses] = useState(initialWarehouses);
@@ -312,6 +313,7 @@ export function InventoryClient({
         <div className="flex gap-2 border-b border-slate-200/80 pb-1 overflow-x-auto no-scrollbar">
           {[
             { key: "stocks", label: `Stok (${filteredStocks.length})` },
+            { key: "opname", label: "Input Stok Real" },
             { key: "movements", label: `Pergerakan (${filteredMovements.length})` },
             { key: "warehouses", label: `Gudang (${filteredWarehouses.length})` },
           ].map((t) => (
@@ -452,7 +454,8 @@ export function InventoryClient({
         )}
 
         {/* Tab Content: Movements */}
-        {tab === "movements" && (
+        {tab === "opname" && <StockOpnamePanel variant="mobile" />}
+      {tab === "movements" && (
           <div className="space-y-2.5">
             {filteredMovements.map((m) => (
               <div
@@ -632,6 +635,7 @@ export function InventoryClient({
       <div className="flex gap-2 border-b border-slate-200">
         {[
           { key: "stocks", label: "Stok Gudang" },
+          { key: "opname", label: "Input Stok Real" },
           { key: "movements", label: "Pergerakan Stok" },
           { key: "warehouses", label: "Daftar Gudang" },
         ].map((t) => (
@@ -752,6 +756,7 @@ export function InventoryClient({
         </div>
       )}
 
+      {tab === "opname" && <StockOpnamePanel variant="desktop" />}
       {tab === "movements" && (
         <div className="bg-white rounded-xl border border-slate-200 overflow-hidden overflow-x-auto">
           <table className="w-full text-sm">
