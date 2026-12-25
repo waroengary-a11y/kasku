@@ -1,3 +1,5 @@
+import { Printer, Search } from "lucide-react";
+
 const quickLinks = ["Penjualan", "Pembelian", "Biaya", "Produk", "Laporan", "Kas & Bank", "Kasir POS", "Kontak"];
 
 function Pulse({ className }: { className: string }) {
@@ -43,36 +45,44 @@ function SummaryCard({ title }: { title: string }) {
 
 export function DashboardLoading() {
   return (
-    <main className="min-h-full bg-slate-50 p-4 pb-10 lg:bg-transparent lg:p-6">
+    <main className="min-h-full bg-slate-50 pb-10 lg:bg-transparent" aria-label="Memuat beranda" aria-busy="true">
       {/* Mobile greeting and shortcut grid */}
       <div className="lg:hidden">
         <section className="relative overflow-hidden rounded-b-[32px] bg-gradient-to-b from-blue-700 to-blue-800 px-5 pb-16 pt-5 text-white">
           <Pulse className="h-7 w-44 bg-blue-500/60" />
           <Pulse className="mt-3 h-3 w-60 max-w-full bg-blue-500/50" />
         </section>
-        <nav aria-label="Menu cepat" className="-mt-10 relative z-10 mx-1 grid grid-cols-4 gap-y-5 rounded-3xl border border-slate-100 bg-white p-4 shadow-xl sm:p-5">
+        <nav aria-label="Menu cepat" className="-mt-10 relative z-10 mx-4 grid grid-cols-4 gap-y-5 rounded-3xl border border-slate-100 bg-white p-4 shadow-xl sm:p-5">
           {quickLinks.map((label) => <div key={label} className="flex flex-col items-center gap-2">
             <Pulse className="h-12 w-12 rounded-2xl" />
             <span className="text-center text-[11px] font-medium text-slate-700">{label}</span>
           </div>)}
         </nav>
 
-        <section className="mt-7">
+        <section className="mt-7 px-4">
           <h2 className="mb-3 text-base font-bold text-slate-900">Kas &amp; Bank</h2>
           <div className="no-scrollbar flex gap-3 overflow-x-auto pb-2"><BalanceCard /><BalanceCard /></div>
         </section>
-        <section className="mt-5">
+        <section className="mt-5 px-4">
           <h2 className="mb-3 text-base font-bold text-slate-900">Performa Bisnis</h2>
           <div className="no-scrollbar flex gap-3 overflow-x-auto pb-3"><div className="min-w-[280px] flex-1"><ChartCard title="Saldo Kas & Bank" /></div><div className="min-w-[280px] flex-1"><ChartCard title="Pergerakan Kas" /></div></div>
         </section>
-        <div className="mt-2 space-y-4"><SummaryCard title="Tagihan yang Perlu Kamu Bayar" /><SummaryCard title="Tagihan Pelanggan Terhutang" /><SummaryCard title="Biaya Bulan Berjalan" /><ChartCard title="Laba Rugi" /></div>
+        <div className="mt-2 space-y-4 px-4"><SummaryCard title="Tagihan yang Perlu Kamu Bayar" /><SummaryCard title="Tagihan Pelanggan Terhutang" /><SummaryCard title="Biaya Bulan Berjalan" /><ChartCard title="Laba Rugi" /></div>
       </div>
 
       {/* Desktop dashboard widgets */}
       <div className="hidden space-y-5 lg:block">
         <header className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-2xl font-bold text-slate-900">Beranda</h1>
-          <div className="flex gap-2"><Pulse className="h-9 w-52 rounded-lg" /><Pulse className="h-9 w-20 rounded-lg" /></div>
+          <div className="flex items-center gap-2">
+            <div className="relative">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input readOnly disabled placeholder="Cari widget..." className="w-52 rounded-lg border border-slate-300 bg-white py-1.5 pl-9 pr-3 text-sm" />
+            </div>
+            <button type="button" disabled className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 opacity-80">
+              <Printer className="h-4 w-4" /> Print
+            </button>
+          </div>
         </header>
         <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
           <ChartCard title="Kas & Bank" tall />
@@ -89,5 +99,56 @@ export function DashboardLoading() {
         </div>
       </div>
     </main>
+  );
+}
+
+// Beranda kasir (CashierDashboardClient): sapaan + status shift,
+// kartu Total Saldo/Saldo Tunai/Saldo QRIS, Ringkasan Transaksi.
+export function CashierDashboardLoading() {
+  const cards = ["Total Saldo", "Saldo Tunai", "Saldo QRIS"];
+  return (
+    <div className="mx-auto max-w-4xl space-y-4 p-4" aria-label="Memuat beranda kasir" aria-busy="true">
+      <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs sm:p-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0 space-y-2">
+            <h1 className="text-lg font-bold text-slate-900 sm:text-xl">Halo</h1>
+            <Pulse className="h-3 w-56 max-w-full" />
+          </div>
+          <Pulse className="h-11 w-48 rounded-xl" />
+        </div>
+      </section>
+      <section className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        {cards.map((label, index) => (
+          <div
+            key={label}
+            className={
+              index === 0
+                ? "rounded-2xl bg-gradient-to-br from-blue-700 to-blue-800 p-4 text-white shadow-sm sm:p-5"
+                : "rounded-2xl border border-slate-200 bg-white p-4 shadow-xs sm:p-5"
+            }
+          >
+            <span className={`text-xs font-semibold uppercase tracking-wide ${index === 0 ? "text-blue-100" : "text-slate-500"}`}>
+              {label}
+            </span>
+            <Pulse className={`mt-3 h-7 w-32 ${index === 0 ? "bg-blue-500/60" : ""}`} />
+            <Pulse className={`mt-2 h-3 w-24 ${index === 0 ? "bg-blue-500/50" : ""}`} />
+          </div>
+        ))}
+      </section>
+      <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs sm:p-5">
+        <h2 className="text-sm font-bold text-slate-900 sm:text-base">Ringkasan Transaksi</h2>
+        <div className="mt-4 divide-y divide-slate-100">
+          {Array.from({ length: 4 }, (_, i) => (
+            <div key={i} className="flex items-center justify-between gap-4 py-3">
+              <div className="space-y-2">
+                <Pulse className="h-3.5 w-40 max-w-full" />
+                <Pulse className="h-3 w-28" />
+              </div>
+              <Pulse className="h-3.5 w-24" />
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
   );
 }

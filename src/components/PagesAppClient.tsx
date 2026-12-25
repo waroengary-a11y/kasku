@@ -13,7 +13,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { PosClient } from "@/components/PosClient";
 import { PesananMasukClient } from "@/components/PesananMasukClient";
-import { AppShell } from "@/components/AppShell";
+import { AppShell, getBreadcrumbTrail } from "@/components/AppShell";
+import { AppLoadingContent } from "@/components/AppLoadingContent";
+import { CashierDashboardLoading } from "@/components/DashboardLoading";
+import Link from "next/link";
 import { CashierShell } from "@/components/CashierShell";
 import {
   CashierDashboardClient,
@@ -293,21 +296,45 @@ function LoadingScreen() {
     // Shell/sidebar dari base cache menu sebelumnya: pindah menu
     // tidak mengosongkan seluruh layar. Kasir/Pesanan/Beranda punya
     // shell sendiri, jadi tanpa AppShell di sana.
-    if (/^\/(kasir|pesanan-masuk|home)(\/|$)/.test(pathname)) return;
+    if (/^\/(kasir|pesanan-masuk)(\/|$)/.test(pathname)) return;
     setBase(getAnyBootstrapBase<BootstrapBase>());
   }, [pathname]);
-  const skeleton = (
-    <div className="mx-auto w-full max-w-3xl animate-pulse space-y-3 px-4 pt-6" aria-label="Memuat">
-      <div className="h-8 w-48 rounded-xl bg-slate-200" />
-      <div className="h-28 rounded-2xl bg-slate-200" />
-      <div className="grid grid-cols-3 gap-3">
-        <div className="h-24 rounded-2xl bg-slate-200" />
-        <div className="h-24 rounded-2xl bg-slate-200" />
-        <div className="h-24 rounded-2xl bg-slate-200" />
+  // Kerangka berbentuk layar tujuan (judul/tombol/kontrol/kolom
+  // asli), sama dengan loading Worker — bukan kotak generik.
+  // Cache-first tetap: kunjungan kedua render data, tanpa kerangka.
+  const isHome = /^\/home(\/|$)/.test(pathname);
+  const frame =
+    isHome && base && !base.isOwner ? <CashierDashboardLoading /> : <AppLoadingContent />;
+  if (/^\/(kasir|pesanan-masuk)(\/|$)/.test(pathname)) return frame;
+  if (isHome && base && !base.isOwner) return frame;
+  if (isHome && !base) {
+    return <div className="mx-auto w-full max-w-[1440px] lg:px-7 lg:py-6">{frame}</div>;
+  }
+  if (!base) {
+    // Kunjungan pertama langsung ke menu ini: belum ada base untuk
+    // sidebar, tapi breadcrumb + kerangka layar tetap benar.
+    const normalized = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+    return (
+      <div className="mx-auto w-full max-w-[1440px] px-4 py-5 lg:px-7 lg:py-6">
+        <div className="kledo-breadcrumb hidden lg:flex print:hidden">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <Link prefetch={false} href="/home">Beranda</Link>
+            {getBreadcrumbTrail(normalized).map((item) => (
+              <span key={`${item.label}-${item.href ?? ""}`} className="flex min-w-0 items-center gap-2.5">
+                <span>·</span>
+                {item.href ? (
+                  <Link prefetch={false} href={item.href}>{item.label}</Link>
+                ) : (
+                  <strong>{item.label}</strong>
+                )}
+              </span>
+            ))}
+          </div>
+        </div>
+        {frame}
       </div>
-    </div>
-  );
-  if (!base) return skeleton;
+    );
+  }
   return (
     <AppShell
       companyName={base.company.name}
@@ -315,7 +342,7 @@ function LoadingScreen() {
       isDemo={base.company.isDemo}
       isOwner={base.isOwner}
     >
-      {skeleton}
+      {frame}
     </AppShell>
   );
 }

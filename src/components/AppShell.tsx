@@ -134,28 +134,65 @@ const HIDDEN_SUBMENU_LABELS = new Set([
 const visibleSalesItems = salesItems.filter((item) => !HIDDEN_SUBMENU_LABELS.has(item.label));
 const visiblePurchaseItems = purchaseItems.filter((item) => !HIDDEN_SUBMENU_LABELS.has(item.label));
 
-function getBreadcrumbLabel(pathname: string) {
-  if (pathname === "/home") return "Ringkasan";
-  if (pathname.startsWith("/pembelian")) return "Pembelian";
-  if (pathname.startsWith("/biaya")) return "Biaya";
-  if (pathname.startsWith("/pesanan-masuk")) return "Pesanan Masuk";
-  if (pathname.startsWith("/kehadiran")) return "Kehadiran";
-  if (pathname.startsWith("/penggajian")) return "Penggajian";
-  if (pathname.startsWith("/riwayat-shift")) return "Riwayat Shift";
-  if (pathname.startsWith("/produk")) return "Produk";
-  if (pathname.startsWith("/inventori")) return "Inventori";
-  if (pathname.startsWith("/resep")) return "Resep Menu";
-  if (pathname.startsWith("/pusat-harga")) return "Pusat Harga";
-  if (pathname.startsWith("/konversi")) return "Konversi Satuan";
-  if (pathname.startsWith("/kas-bank")) return "Kas & Bank";
-  if (pathname.startsWith("/akun")) return "Akun / COA";
-  if (pathname.startsWith("/jurnal")) return "Jurnal Umum";
-  if (pathname.startsWith("/kontak")) return "Kontak";
-  if (pathname.startsWith("/laporan")) return "Laporan";
-  if (pathname.startsWith("/pengaturan/promo")) return "Pengaturan Promo";
-  if (pathname.startsWith("/pengaturan/pemetaan-pembayaran")) return "Pemetaan Pembayaran POS";
-  if (pathname.startsWith("/pengaturan")) return "Pengaturan";
-  return "KASKU";
+// Breadcrumb per rute. Pathname WAJIB sudah dinormalisasi tanpa
+// trailing slash (Pages menyajikan daftar sebagai /pembelian/):
+// tanpa itu daftar jatuh ke label "Detail" (bug 2026-12-25).
+// "Detail" hanya untuk detail asli; buat/edit labelnya sendiri.
+type BreadcrumbItem = { label: string; href?: string };
+
+export function getBreadcrumbTrail(pathname: string): BreadcrumbItem[] {
+  const segments = pathname.split("/").filter(Boolean);
+  const [section, id, action] = segments;
+
+  if (section === "penjualan" || section === "pembelian") {
+    const moduleLabel = section === "penjualan" ? "Penjualan" : "Pembelian";
+    const listLabel = section === "penjualan" ? "Tagihan" : "Tagihan Pembelian";
+    const trail: BreadcrumbItem[] = [{ label: moduleLabel, href: `/${section}` }];
+    if (!id) trail.push({ label: listLabel });
+    else if (id === "buat") trail.push({ label: `Tambah ${listLabel}` });
+    else if (action === "edit") trail.push({ label: "Detail", href: `/${section}/${id}` }, { label: "Edit" });
+    else trail.push({ label: "Detail" });
+    return trail;
+  }
+  if (section === "biaya") {
+    if (!id) return [{ label: "Biaya" }];
+    const trail: BreadcrumbItem[] = [{ label: "Biaya", href: "/biaya" }];
+    if (id === "buat") trail.push({ label: "Catat Biaya Baru" });
+    else if (action === "edit") trail.push({ label: "Detail", href: `/biaya/${id}` }, { label: "Edit" });
+    else trail.push({ label: "Detail" });
+    return trail;
+  }
+  if (section === "kas-bank") {
+    if (!id) return [{ label: "Kas & Bank" }];
+    return [{ label: "Kas & Bank", href: "/kas-bank" }, { label: "Detail" }];
+  }
+  if (section === "laporan" && id) {
+    const subLabels: Record<string, string> = {
+      "pembelian-per-item": "Pembelian per Produk",
+      "pembelian-per-vendor": "Pembelian per Vendor",
+      "penjualan-per-item": "Penjualan per Produk",
+      "penjualan-per-pelanggan": "Pendapatan per Pelanggan",
+    };
+    return [{ label: "Laporan", href: "/laporan" }, { label: subLabels[id] ?? "Detail" }];
+  }
+  if (pathname === "/home") return [{ label: "Ringkasan" }];
+  if (pathname.startsWith("/pesanan-masuk")) return [{ label: "Pesanan Masuk" }];
+  if (pathname.startsWith("/kehadiran")) return [{ label: "Kehadiran" }];
+  if (pathname.startsWith("/penggajian")) return [{ label: "Penggajian" }];
+  if (pathname.startsWith("/riwayat-shift")) return [{ label: "Riwayat Shift" }];
+  if (pathname.startsWith("/produk")) return [{ label: "Produk" }];
+  if (pathname.startsWith("/inventori")) return [{ label: "Inventori" }];
+  if (pathname.startsWith("/resep")) return [{ label: "Resep Menu" }];
+  if (pathname.startsWith("/pusat-harga")) return [{ label: "Pusat Harga" }];
+  if (pathname.startsWith("/konversi")) return [{ label: "Konversi Satuan" }];
+  if (pathname.startsWith("/akun")) return [{ label: "Akun / COA" }];
+  if (pathname.startsWith("/jurnal")) return [{ label: "Jurnal Umum" }];
+  if (pathname.startsWith("/kontak")) return [{ label: "Kontak" }];
+  if (pathname.startsWith("/laporan")) return [{ label: "Laporan" }];
+  if (pathname.startsWith("/pengaturan/promo")) return [{ label: "Pengaturan Promo" }];
+  if (pathname.startsWith("/pengaturan/pemetaan-pembayaran")) return [{ label: "Pemetaan Pembayaran POS" }];
+  if (pathname.startsWith("/pengaturan")) return [{ label: "Pengaturan" }];
+  return [{ label: "KASKU" }];
 }
 
 function getDesktopBackHref(pathname: string) {
@@ -174,7 +211,11 @@ function getDesktopBackHref(pathname: string) {
 }
 
 export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, children }: AppShellProps) {
-  const pathname = usePathname();
+  const rawPathname = usePathname() || "/";
+  // Pages menyajikan rute direktori dengan trailing slash
+  // (/pembelian/); Worker tanpa. Normalisasi di sini supaya
+  // breadcrumb + nav aktif sama di kedua host.
+  const pathname = rawPathname.length > 1 ? rawPathname.replace(/\/+$/, "") : rawPathname;
   const router = useRouter();
   const { navigationSession, registerLogoutHandler } = useEmployeeNavigation();
   const desktopBackHref = getDesktopBackHref(pathname);
@@ -1031,7 +1072,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
             </button>
           ) : <span className="w-6" aria-hidden="true" />}
           <div className="font-bold text-white text-base tracking-tight truncate max-w-[210px] text-center">
-            {pathname === "/home" ? companyName : getBreadcrumbLabel(pathname)}
+            {pathname === "/home" ? companyName : getBreadcrumbTrail(pathname).at(-1)?.label ?? "KASKU"}
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -1216,22 +1257,16 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
             <div className="kledo-breadcrumb hidden lg:flex print:hidden">
               <div className="flex min-w-0 items-center gap-2.5">
                 <Link prefetch={false} href="/home">Beranda</Link>
-                <span>·</span>
-                {pathname.startsWith("/penjualan") ? (
-                  <>
-                    <Link prefetch={false} href="/penjualan">Penjualan</Link>
+                {getBreadcrumbTrail(pathname).map((item) => (
+                  <span key={`${item.label}-${item.href ?? ""}`} className="flex min-w-0 items-center gap-2.5">
                     <span>·</span>
-                    <strong>{pathname === "/penjualan" ? "Tagihan" : "Detail"}</strong>
-                  </>
-                ) : pathname.startsWith("/pembelian") ? (
-                  <>
-                    <Link prefetch={false} href="/pembelian">Pembelian</Link>
-                    <span>·</span>
-                    <strong>{pathname === "/pembelian" ? "Tagihan Pembelian" : "Detail"}</strong>
-                  </>
-                ) : (
-                  <strong>{getBreadcrumbLabel(pathname)}</strong>
-                )}
+                    {item.href ? (
+                      <Link prefetch={false} href={item.href}>{item.label}</Link>
+                    ) : (
+                      <strong>{item.label}</strong>
+                    )}
+                  </span>
+                ))}
               </div>
               {desktopBackHref && (
                 <Link prefetch={false} href={desktopBackHref} className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-amber-600">
