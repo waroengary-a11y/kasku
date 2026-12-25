@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { createBalancedJournal, getNextDocNumber } from "@/lib/accounting";
 import { getChannelSettings } from "@/lib/channel-settings-server";
 import { getLatestPurchaseCosts, getLatestPurchaseCostsByStock, stockCostKey } from "@/lib/stock-cost";
-import { resolveStockUnitCost } from "@/lib/recipe-expansion";
+import { resolveStockUnitCost, sanitizeStockUnitCost } from "@/lib/recipe-expansion";
 import { weightedAvgAfterIncrease } from "@/lib/inventory-summary-core";
 
 export async function GET() {
@@ -247,17 +247,24 @@ export async function POST(req: Request) {
     // Bila user tidak mengisi biaya, pakai prioritas generik untuk
     // produk apa pun: avgCost lama > pembelian terakhir di gudang ini >
     // buyPrice master terkonversi (dulu: buyPrice mentah / 0).
-    let cost = Number(unitCost) || 0;
+    const [latestMap, chSettings] = await Promise.all([
+      getLatestPurchaseCosts(warehouseId, [productId]),
+      getChannelSettings(session.companyId),
+    ]);
+    const factor = chSettings.unitConversions?.[productId]?.conversionFactor ?? 0;
+    const buyPrice = product ? Number(product.buyPrice) : 0;
+    const latestCost = latestMap.get(productId) ?? 0;
+    // Penyesuaian tidak boleh merusak avgCost: avg lama dan HPP
+    // input yang salah satuan (per Kg dipakai per Pcs, termasuk
+    // yang sudah tercampur rata-rata) dikoreksi dulu.
+    const cleanPrevAvg = sanitizeStockUnitCost(prevAvgCost, buyPrice, factor, latestCost);
+    let cost = sanitizeStockUnitCost(Number(unitCost) || 0, buyPrice, factor, latestCost);
     if (!(cost > 0)) {
-      const [latestMap, chSettings] = await Promise.all([
-        getLatestPurchaseCosts(warehouseId, [productId]),
-        getChannelSettings(session.companyId),
-      ]);
       cost = resolveStockUnitCost({
-        avgCost: prevAvgCost,
-        latestPurchaseCost: latestMap.get(productId),
-        buyPrice: product ? Number(product.buyPrice) : undefined,
-        conversionFactor: chSettings.unitConversions?.[productId]?.conversionFactor,
+        avgCost: cleanPrevAvg,
+        latestPurchaseCost: latestCost,
+        buyPrice,
+        conversionFactor: factor,
       });
     }
     const valueChange = Math.abs(diff) * cost;
@@ -269,9 +276,9 @@ export async function POST(req: Request) {
     //   dipakai untuk valuasi jurnal selisih di bawah.
     const newAvgCost =
       diff > 0
-        ? weightedAvgAfterIncrease(currentQty, prevAvgCost, diff, cost)
+        ? weightedAvgAfterIncrease(currentQty, cleanPrevAvg, diff, cost)
         : existing
-          ? prevAvgCost
+          ? cleanPrevAvg
           : cost;
 
     await prisma.warehouseStock.upsert({

@@ -26,6 +26,13 @@ check("AYAM HPP per Kg tersimpan sebagai per Pcs dikoreksi /8", () => {
   assert.equal(Math.round(133 * r.cost), 1135870);
   assert.equal(correctStockUnitCost(8540, 68323, 8).corrected, false);
 });
+check("AYAM tercampur rata-rata 51.504/Pcs dikoreksi", () => {
+  const r = correctStockUnitCost(51504, 68323, 8);
+  assert.equal(r.corrected, true);
+  assert.equal(r.cost, 6438);
+  assert.equal(correctStockUnitCost(51504, 68323, 8, 8540).cost, 6438);
+  assert.equal(correctStockUnitCost(9000, 68323, 8).corrected, false);
+});
 check("opname dari stok negatif tidak meledakkan HPP", () => {
   assert.equal(weightedAvgAfterIncrease(-1000, 5000, 1133, 8540), 8540);
   assert.equal(weightedAvgAfterIncrease(0, 0, 133, 8540), 8540);

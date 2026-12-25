@@ -69,16 +69,36 @@ export function resolveStockUnitCost(sources: {
 }): number {
   const buyPrice = Number(sources.buyPrice) || 0;
   const factor = Number(sources.conversionFactor) || 0;
-  // Salah satuan tersimpan: biaya per satuan BELI (mis. per Kg)
-  // dipakai per satuan stok (Pcs). Tandanya biaya >= harga beli
-  // master per satuan beli padahal faktor > 1 — koreksi /faktor.
-  const fixUnit = (cost: number) =>
-    cost > 0 && buyPrice > 0 && factor > 1 && cost >= buyPrice ? cost / factor : cost;
-  const avg = Number(sources.avgCost) || 0;
-  if (avg > 0) return fixUnit(avg);
   const latest = Number(sources.latestPurchaseCost) || 0;
+  const fixUnit = (cost: number) => sanitizeStockUnitCost(cost, buyPrice, factor, latest);
+  const avg = Number(sources.avgCost) || 0;
+  if (avg > 0) {
+    const fixed = fixUnit(avg);
+    // avg tercemar salah satuan: harga pembelian terakhir per
+    // satuan stok lebih benar daripada avg tercemar /faktor.
+    if (fixed !== avg && latest > 0) return fixUnit(latest);
+    return fixed;
+  }
   if (latest > 0) return fixUnit(latest);
   return factor > 0 ? buyPrice / factor : buyPrice;
+}
+
+
+/**
+ * Koreksi biaya salah satuan (per satuan BELI dipakai per satuan
+ * stok), termasuk avgCost yang sudah tercampur rata-rata tertimbang
+ * dengan biaya salah satuan (AYAM: 68.323/Kg tercampur jadi
+ * 51.504/Pcs — di bawah buyPrice, heuristik lama lolos).
+ * Jangkar = harga pembelian terakhir per satuan stok, atau
+ * buyPrice/faktor. Biaya > 3x jangkar yang sesudah /faktor masuk
+ * akal (<= 3x jangkar) adalah salah satuan.
+ */
+export function sanitizeStockUnitCost(cost: number, buyPrice: number, factor: number, latestPurchaseCost = 0): number {
+  if (!(cost > 0) || !(factor > 1)) return cost;
+  if (buyPrice > 0 && cost >= buyPrice) return cost / factor;
+  const anchor = latestPurchaseCost > 0 ? latestPurchaseCost : buyPrice > 0 ? buyPrice / factor : 0;
+  if (anchor > 0 && cost > anchor * 3 && cost / factor <= anchor * 3) return cost / factor;
+  return cost;
 }
 
 /**

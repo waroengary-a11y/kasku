@@ -29,8 +29,13 @@ export function summarizeStocks(
 // Kg) padahal stok per satuan stok (Pcs). Tanda: faktor konversi > 1
 // dan avgCost >= harga beli master per satuan beli — HPP per Pcs
 // tidak mungkin menyamai/melebihi harga per Kg.
-export function correctStockUnitCost(avgCost: number, buyPrice: number, factor: number): { cost: number; corrected: boolean } {
-  if (avgCost > 0 && buyPrice > 0 && factor > 1 && avgCost >= buyPrice) {
+export function correctStockUnitCost(avgCost: number, buyPrice: number, factor: number, latestPurchaseCost = 0): { cost: number; corrected: boolean } {
+  if (!(avgCost > 0) || !(factor > 1)) return { cost: avgCost, corrected: false };
+  if (buyPrice > 0 && avgCost >= buyPrice) return { cost: avgCost / factor, corrected: true };
+  // Tercampur rata-rata tertimbang (AYAM 51.504/Pcs): di bawah
+  // buyPrice tapi jauh di atas jangkar per satuan stok.
+  const anchor = latestPurchaseCost > 0 ? latestPurchaseCost : buyPrice > 0 ? buyPrice / factor : 0;
+  if (anchor > 0 && avgCost > anchor * 3 && avgCost / factor <= anchor * 3) {
     return { cost: avgCost / factor, corrected: true };
   }
   return { cost: avgCost, corrected: false };
