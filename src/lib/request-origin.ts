@@ -1,19 +1,11 @@
-// Origin publik request untuk link yang dikirim ke pelanggan
-// (tracking WhatsApp). Di belakang proxy Pages Function
-// (functions/api/[[path]].ts), request.url di Worker menunjuk
-// kasku.waroengary.workers.dev, sedangkan pelanggan membuka
-// ayamary.pages.dev; proxy meneruskan host aslinya lewat
-// x-forwarded-host. Hanya host *.pages.dev yang dipercaya dari
-// header itu (header bisa dipalsukan pengirim langsung ke Worker);
-// host lain jatuh kembali ke origin request sendiri.
-export function publicRequestOrigin(request: Request): string {
-  const forwardedHost = request.headers
-    .get("x-forwarded-host")
-    ?.split(",")[0]
-    ?.trim()
-    .toLowerCase();
-  if (forwardedHost && /^[a-z0-9-]+\.pages\.dev$/.test(forwardedHost)) {
-    return `https://${forwardedHost}`;
-  }
-  return new URL(request.url).origin;
+// Origin publik self order pelanggan (menu, checkout, tracking
+// WhatsApp, halaman sukses). Perintah user 2026-12-26: self order
+// HANYA dilayani Worker; Pages (ayamary.pages.dev) tidak melayani
+// self order. Karena itu origin link pelanggan SELALU host Worker,
+// termasuk request merchant yang masuk lewat proxy Pages Function
+// (x-forwarded-host pages.dev sengaja TIDAK dipercaya lagi di sini).
+export const WORKER_ORIGIN = "https://kasku.waroengary.workers.dev";
+
+export function publicRequestOrigin(_request?: Request): string {
+  return WORKER_ORIGIN;
 }

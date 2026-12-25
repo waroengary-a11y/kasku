@@ -43,15 +43,50 @@ interface PagesContext {
   waitUntil: (promise: Promise<unknown>) => void;
 }
 
-// GET publik yang boleh di-cache di edge (caches.default) sesuai
-// Cache-Control dari Worker: menu self order, foto produk publik,
-// gambar QRIS. Hit cache menghemat panggilan ke Worker API/D1/R2.
-// Endpoint lain (termasuk semua yang ber-sesi) tidak pernah di-cache.
-const EDGE_CACHEABLE_PATHS = [
-  /^\/api\/self-order\/menu$/,
-  /^\/api\/self-order\/image\/[^/]+$/,
-  /^\/api\/self-order\/qris-image$/,
-];
+// Self order pelanggan HANYA di Worker (perintah user 2026-12-26):
+// endpoint publik self order lewat proxy Pages ditolak/dialihkan ke
+// Worker, jadi checkout tidak bisa dari Pages. Endpoint merchant
+// tetap lewat: GET /api/self-order/orders (Pesanan Masuk),
+// PATCH orders/[id], wa-resend, badge, fonnte, location, fcm, dan
+// qris-image ber-sesi (pengaturan QRIS owner).
+function blockedSelfOrderRedirect(
+  request: Request,
+  pathname: string,
+  apiOrigin: string
+): Response | null {
+  const method = request.method.toUpperCase();
+  const hasSession = /(?:^|;\s*)kasku_session=/.test(
+    request.headers.get("cookie") || ""
+  );
+  if (method === "GET" && pathname === "/api/self-order/menu") {
+    return Response.redirect(`${apiOrigin}/`, 302);
+  }
+  const tracking = pathname.match(/^\/api\/self-order\/tracking\/([^/]+)$/);
+  if (method === "GET" && tracking) {
+    return Response.redirect(`${apiOrigin}/tracking/${tracking[1]}`, 302);
+  }
+  if (method === "GET" && /^\/api\/self-order\/image\/[^/]+$/.test(pathname)) {
+    return Response.redirect(`${apiOrigin}${pathname}`, 302);
+  }
+  if (method === "GET" && pathname === "/api/self-order/qris-image" && !hasSession) {
+    return Response.redirect(`${apiOrigin}${pathname}`, 302);
+  }
+  if (method === "POST" && pathname === "/api/self-order/orders") {
+    return Response.json(
+      {
+        error: "Self order hanya tersedia di halaman pemesanan resto.",
+        url: `${apiOrigin}/`,
+      },
+      { status: 403 }
+    );
+  }
+  return null;
+}
+
+// GET yang boleh di-cache di edge (caches.default) sesuai
+// Cache-Control dari Worker: gambar QRIS pratinjau pengaturan.
+// Menu/foto publik self order tidak lagi lewat Pages (di atas).
+const EDGE_CACHEABLE_PATHS = [/^\/api\/self-order\/qris-image$/];
 
 function isEdgeCacheable(request: Request, pathname: string): boolean {
   if (request.method.toUpperCase() !== "GET") return false;
@@ -67,6 +102,10 @@ const DEFAULT_API_ORIGIN = "https://kasku.waroengary.workers.dev";
 export async function onRequest(context: PagesContext): Promise<Response> {
   const { request, env } = context;
   const incoming = new URL(request.url);
+  const apiOrigin = (env.API_ORIGIN || DEFAULT_API_ORIGIN).replace(/\/$/, "");
+
+  const blocked = blockedSelfOrderRedirect(request, incoming.pathname, apiOrigin);
+  if (blocked) return blocked;
 
   const edgeCacheable = isEdgeCacheable(request, incoming.pathname);
   // Kunci cache = URL publik apa adanya (query ikut: ?v=imageKey foto
@@ -77,14 +116,13 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     const cached = await (caches as unknown as { default: Cache }).default.match(cacheKey);
     if (cached) return cached;
   }
-  const apiOrigin = (env.API_ORIGIN || DEFAULT_API_ORIGIN).replace(/\/$/, "");
   const target = new URL(incoming.pathname + incoming.search, apiOrigin);
 
   const headers = new Headers(request.headers);
   headers.delete("host");
-  // Origin publik pemanggil (ayamary.pages.dev) diteruskan supaya
-  // Worker bisa membuat link tracking same-origin dan cookie Secure
-  // (auth.ts membaca x-forwarded-proto). IP asli untuk rate limit
+  // Origin publik pemanggil (ayamary.pages.dev) diteruskan untuk
+  // cookie Secure (auth.ts membaca x-forwarded-proto); link tracking
+  // pelanggan selalu host Worker (request-origin.ts). IP asli untuk rate limit
   // login/self-order: cf-connecting-ip di request masuk adalah IP
   // pengunjung; tanpa ini Worker hanya melihat IP Function.
   headers.set("x-forwarded-host", incoming.host);

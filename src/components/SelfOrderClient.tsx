@@ -19,7 +19,11 @@ import {
   X,
 } from "lucide-react";
 
-// UI Self Order publik (pickup). Kontrak API:
+import { WORKER_ORIGIN } from "@/lib/request-origin";
+
+// UI Self Order publik (pickup), HANYA dilayani Worker
+// (Pages tidak melayani self order, perintah user 2026-12-26).
+// Kontrak API:
 // GET  /api/self-order/menu        -> MenuPayload
 // POST /api/self-order/orders      -> OrderResult | { error }
 // Foto menu: /api/self-order/image/{productId}
@@ -509,7 +513,7 @@ export function SelfOrderClient() {
 
               {orderResult.trackingToken && (
                 <a
-                  href={`/tracking/${orderResult.trackingToken}`}
+                  href={`${WORKER_ORIGIN}/tracking/${orderResult.trackingToken}`}
                   className="mt-6 flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#1d4ed8] py-3.5 text-[15px] font-extrabold text-white active:bg-[#1e40af]"
                 >
                   <Navigation size={17} />

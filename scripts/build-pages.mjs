@@ -3,7 +3,9 @@ import path from "node:path";
 import { execSync } from "node:child_process";
 
 // Build statis Cloudflare Pages (migrasi tahap 1 + 2 + 3 + 4):
-// halaman publik (/, /login, /daftar, /tracking) + kasir,
+// root / = pintu masuk aplikasi (login/home), BUKAN self order
+// (self order hanya di Worker, perintah user 2026-12-26);
+// halaman publik (/login, /daftar) + kasir,
 // pesanan-masuk, home + pembelian/biaya/penjualan (daftar, buat,
 // detail, edit), kehadiran, riwayat-shift di pages-app/ memakai
 // ulang komponen client
@@ -47,12 +49,12 @@ execSync("npx next build pages-app", {
 fs.writeFileSync(
   path.join(outDir, "_redirects"),
   [
-    "# Tracking pelanggan: /tracking/[token] -> shell statis.",
-    "# Tujuan bentuk direktori (/tracking/), BUKAN index.html:",
-    "# wrangler/Pages menolak tujuan .../index.html sebagai infinite",
-    "# loop (strip /index memicu aturan lagi) dan mengabaikannya.",
-    "# token dibaca TrackingClient dari URL (URL tidak berubah).",
-    "/tracking/* /tracking/ 200",
+    "# Tracking pelanggan TIDAK dilayani Pages (self order hanya",
+    "# Worker, 2026-12-26): /tracking/[token] dialihkan ke Worker",
+    "# dengan token yang sama. Aturan persis sebelum wildcard.",
+    "/tracking/ https://kasku.waroengary.workers.dev/ 302",
+    "/tracking https://kasku.waroengary.workers.dev/ 302",
+    "/tracking/* https://kasku.waroengary.workers.dev/tracking/:splat 302",
     "# Detail/edit tahap 3: /pembelian/[id](/edit) dst -> shell statis,",
     "# id dibaca client dari URL (URL tidak berubah). Aturan edit",
     "# sebelum detail. Placeholder :id (SATU segmen non-kosong),",

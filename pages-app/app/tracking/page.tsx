@@ -1,9 +1,28 @@
-import { TrackingClient } from "@/components/TrackingClient";
+"use client";
 
-// Shell statis tracking: _redirects me-rewrite /tracking/[token]
-// ke halaman ini (URL browser tidak berubah), TrackingClient
-// membaca token dari URL lalu fetch
-// GET /api/self-order/tracking/[token] ke Worker (same-origin).
+import { useEffect } from "react";
+import { WORKER_ORIGIN } from "@/lib/request-origin";
+
+// Tracking pelanggan tidak dilayani Pages (perintah user
+// 2026-12-26: self order hanya di Worker). _redirects sudah
+// mengalihkan /tracking/* ke Worker; halaman ini jaring pengaman
+// bila shell statis tetap tersaji: token yang sama diteruskan.
 export default function TrackingShellPage() {
-  return <TrackingClient />;
+  useEffect(() => {
+    const parts = window.location.pathname.split("/").filter(Boolean);
+    const token = parts[0] === "tracking" ? parts[1] : undefined;
+    window.location.replace(
+      token
+        ? `${WORKER_ORIGIN}/tracking/${encodeURIComponent(token)}`
+        : `${WORKER_ORIGIN}/`
+    );
+  }, []);
+
+  return (
+    <main className="flex min-h-screen items-center justify-center bg-slate-50">
+      <p className="text-sm font-semibold text-slate-500">
+        Mengalihkan ke halaman pelacakan…
+      </p>
+    </main>
+  );
 }
