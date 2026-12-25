@@ -34,6 +34,8 @@ import {
   kledoBtn,
   kledoBtnPrimary,
 } from "@/components/list-chrome";
+import { ImportCsvButton } from "@/components/ImportCsvModal";
+import { DocTypePicker } from "@/components/DocumentFlowClient";
 import type { SalesGroupsResult } from "@/lib/sales-groups-core";
 import { InvoiceFormClient } from "@/components/InvoiceFormClient";
 
@@ -712,6 +714,7 @@ export function SalesClient({
             <Plus className="w-4 h-4" />
             Tambah
           </button>
+          <ImportCsvButton kind="tagihan-penjualan" />
           <button
             onClick={() => window.print()}
             className={kledoBtn}
@@ -757,6 +760,7 @@ export function SalesClient({
           <span className="text-xs font-medium text-slate-500">
             {selectedIds.length > 0 ? `${selectedIds.length} tagihan dipilih` : "Daftar Tagihan Penjualan"}
           </span>
+          <DocTypePicker value="/penjualan" />
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative w-60">

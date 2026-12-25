@@ -37,6 +37,8 @@ import {
   kledoBtn,
   kledoBtnPrimary,
 } from "@/components/list-chrome";
+import { ImportCsvButton } from "@/components/ImportCsvModal";
+import { DocTypePicker } from "@/components/DocumentFlowClient";
 import { ExpenseFormClient } from "@/components/ExpenseFormClient";
 
 type Option = { id: string; name: string };
@@ -427,6 +429,7 @@ export function ExpensesClient({
                 <Plus className="h-4 w-4" />
                 Tambah
               </button>
+              <ImportCsvButton kind="biaya" />
               <button type="button" onClick={() => window.print()} className={kledoBtn}>
                 <Printer className="h-4 w-4 text-slate-500" />
                 Print
@@ -494,6 +497,7 @@ export function ExpensesClient({
               <span className="text-xs font-medium text-slate-500">
                 {selectedIds.length > 0 ? `${selectedIds.length} biaya dipilih` : "Daftar Biaya"}
               </span>
+          <DocTypePicker value="/biaya" />
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative w-60">

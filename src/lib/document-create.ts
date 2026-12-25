@@ -644,3 +644,117 @@ export async function createPurchaseBillDoc(
   await storeDocumentExtras("PurchaseInvoice", invoice.id, { reference: body.reference, tag: body.tag });
   return invoice;
 }
+
+export async function createExpenseDoc(
+  companyId: string,
+  userId: string,
+  body: Record<string, any>,
+) {
+
+  const { contactId, transDate, dueDate, items, payFromAccountId } = body;
+
+  if (!transDate) {
+    throw new DocumentCreateError("Tanggal transaksi wajib diisi.", 400);
+  }
+  if (!items || !Array.isArray(items) || items.length === 0) {
+    throw new DocumentCreateError("Minimal satu item biaya diperlukan.", 400);
+  }
+  for (const item of items) {
+    if (!item.accountId || !item.description || Number(item.amount) <= 0) {
+      throw new DocumentCreateError("Setiap item harus memiliki akun, deskripsi, dan jumlah > 0.", 400);
+    }
+  }
+
+  const grandTotal = items.reduce((sum: number, item: { amount: number }) => sum + Number(item.amount), 0);
+  const expenseNo = await getNextDocNumber(companyId, "EXP");
+  const parsedDate = new Date(transDate);
+
+  // Determine credit account
+  let creditAccountId: string;
+
+  if (payFromAccountId) {
+    // Paying immediately — credit the cash/bank account
+    creditAccountId = payFromAccountId;
+  } else {
+    // Pay later — credit Utang Biaya (kewajiban_lancar) or fallback to default_ap
+    const utangBiaya = await prisma.account.findFirst({
+      where: {
+        companyId: companyId,
+        subCategory: "kewajiban_lancar",
+      },
+      orderBy: { code: "asc" },
+    });
+
+    if (utangBiaya) {
+      creditAccountId = utangBiaya.id;
+    } else {
+      // Fallback: default_ap mapping
+      const mapping = await prisma.accountMapping.findUnique({
+        where: { companyId_mappingKey: { companyId: companyId, mappingKey: "default_ap" } },
+        include: { account: true },
+      });
+      if (!mapping) {
+        throw new DocumentCreateError("Akun Utang Biaya tidak ditemukan. Silakan atur pemetaan akun default_ap.", 400);
+      }
+      creditAccountId = mapping.accountId;
+    }
+  }
+
+  // Build journal lines: Debit each expense account, Credit the offset account
+  const journalLines = [
+    ...items.map((item: { accountId: string; description: string; amount: number }) => ({
+      accountId: item.accountId,
+      contactId: contactId || null,
+      debit: Number(item.amount),
+      credit: 0,
+      description: item.description,
+    })),
+    {
+      accountId: creditAccountId,
+      contactId: contactId || null,
+      debit: 0,
+      credit: grandTotal,
+      description: `Biaya ${expenseNo}`,
+    },
+  ];
+
+  const journalEntry = await createBalancedJournal({
+    companyId: companyId,
+    transDate: parsedDate,
+    memo: `Biaya ${expenseNo}${contactId ? "" : ""}`,
+    sourceType: "EXPENSE",
+    lines: journalLines,
+  });
+
+  const status = payFromAccountId ? "PAID" : "OPEN";
+  const paidAmount = payFromAccountId ? grandTotal : 0;
+
+  const expense = await prisma.expense.create({
+    data: {
+      companyId: companyId,
+      createdById: userId,
+      expenseNo,
+      contactId: contactId || null,
+      transDate: parsedDate,
+      dueDate: dueDate ? new Date(dueDate) : null,
+      status,
+      grandTotal,
+      paidAmount,
+      journalEntryId: journalEntry.id,
+      items: {
+        create: items.map((item: { accountId: string; description: string; amount: number }) => ({
+          accountId: item.accountId,
+          description: item.description,
+          amount: Number(item.amount),
+        })),
+      },
+    },
+    include: {
+      contact: { select: { id: true, name: true } },
+      items: true,
+    },
+  });
+
+  await storeDocumentExtras("Expense", expense.id, { reference: body.reference, tag: body.tag });
+  return expense;
+}
