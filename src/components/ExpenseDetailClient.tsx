@@ -3,12 +3,20 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ArrowLeft, Pencil, Printer, Trash2 } from "lucide-react";
+import { Pencil, Printer, Trash2 } from "lucide-react";
 import { CurrencyInput } from "@/components/CurrencyInput";
 import {
   LockedShiftCashAccount,
   NoShiftCashNotice,
 } from "@/components/ShiftCashAccountField";
+import {
+  DetailShareOverflow,
+  DocumentMetaDisplay,
+  KembaliButton,
+  PantauLog,
+} from "@/components/DetailHeaderActions";
+import type { DocumentMeta } from "@/lib/document-meta-core";
+
 
 interface PaymentHistory {
   id: string;
@@ -53,6 +61,7 @@ export function ExpenseDetailClient({
   initialDate,
   isOwner,
   shiftCashAccount,
+  meta,
 }: {
   expense: ExpenseDetail;
   payments: PaymentHistory[];
@@ -62,6 +71,7 @@ export function ExpenseDetailClient({
   // Akun kas shift OPEN milik kasir ini; null = belum buka shift (pembayaran
   // tunai diblokir). Owner tidak memakainya: tetap memilih akun kas manual.
   shiftCashAccount: { id: string; name: string } | null;
+  meta?: DocumentMeta | null;
 }) {
   const router = useRouter();
   const balanceDue = Math.max(0, expense.grandTotal - expense.paidAmount);
@@ -119,13 +129,7 @@ export function ExpenseDetailClient({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <Link prefetch={false}
-            href="/biaya"
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-300 text-sm text-slate-700 hover:bg-slate-50 lg:hidden"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Biaya
-          </Link>
+          <KembaliButton href="/biaya" label="Kembali" />
           <div>
             <div className="flex items-center gap-2.5">
               <h1 className="text-2xl font-bold text-slate-900 font-mono">{expense.expenseNo}</h1>
@@ -136,7 +140,7 @@ export function ExpenseDetailClient({
                     : "bg-blue-100 text-blue-800"
                 }`}
               >
-                {expense.status === "PAID" ? "Lunas" : "Belum Lunas"}
+                {expense.status === "VOID" ? "Dibatalkan" : expense.status === "PAID" ? "Lunas" : "Belum Lunas"}
               </span>
             </div>
             <p className="text-xs text-slate-500">
@@ -146,6 +150,15 @@ export function ExpenseDetailClient({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <DetailShareOverflow
+            slug="biaya"
+            id={expense.id}
+            docNo={expense.expenseNo}
+            contactName={expense.contact?.name}
+            contactEmail={meta?.email}
+            grandTotal={expense.grandTotal}
+            status={expense.status}
+          />
           <button
             onClick={() => window.print()}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white border border-slate-300 text-sm text-slate-700 hover:bg-slate-50"
@@ -153,7 +166,7 @@ export function ExpenseDetailClient({
             <Printer className="w-4 h-4" />
             Print
           </button>
-          {expense.paidAmount === 0 && (
+          {expense.paidAmount === 0 && expense.status !== "VOID" && (
             <Link prefetch={false}
               href={`/biaya/${expense.id}/edit`}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white border border-slate-300 text-sm text-slate-700 hover:bg-slate-50"
@@ -200,6 +213,8 @@ export function ExpenseDetailClient({
             <div className="font-medium text-slate-900">{expense.tag || "—"}</div>
           </div>
         </div>
+
+        <DocumentMetaDisplay slug="biaya" id={expense.id} meta={meta} contactLabel="Penerima" />
 
         <table className="w-full text-sm">
           <thead className="bg-slate-50 border-b border-slate-200 text-left text-xs text-slate-500">
@@ -355,6 +370,8 @@ export function ExpenseDetailClient({
           </table>
         )}
       </div>
+
+      <PantauLog slug="biaya" id={expense.id} docNo={expense.expenseNo} transDate={expense.transDate} />
     </div>
   );
 }

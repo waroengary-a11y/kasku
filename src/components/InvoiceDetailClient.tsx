@@ -2,13 +2,21 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Pencil, Printer, Trash2 } from "lucide-react";
+import { Pencil, Printer, Trash2 } from "lucide-react";
 import {
   PaymentFormCard,
   type PaymentAccountOption,
   type PaymentFormValues,
 } from "@/components/PaymentFormCard";
 import { PrintableDocument } from "@/components/PrintableDocument";
+import {
+  DetailShareOverflow,
+  DocumentMetaDisplay,
+  KembaliButton,
+  PantauLog,
+} from "@/components/DetailHeaderActions";
+import type { DocumentMeta } from "@/lib/document-meta-core";
+
 
 interface PaymentHistory {
   id: string;
@@ -65,6 +73,7 @@ export function InvoiceDetailClient({
   nextPaymentNo,
   deductionAccounts = [],
   paymentTags = [],
+  meta,
 }: {
   company: { name: string; address: string | null; phone: string | null; email: string | null };
   invoice: InvoiceDetail;
@@ -74,6 +83,7 @@ export function InvoiceDetailClient({
   nextPaymentNo?: string;
   deductionAccounts?: PaymentAccountOption[];
   paymentTags?: string[];
+  meta?: DocumentMeta | null;
 }) {
   const router = useRouter();
 
@@ -158,13 +168,7 @@ export function InvoiceDetailClient({
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <Link prefetch={false}
-            href="/penjualan"
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-300 text-sm text-slate-700 hover:bg-slate-50 lg:hidden"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Penjualan
-          </Link>
+          <KembaliButton href="/penjualan" label="Kembali" />
           <div>
             <div className="flex items-center gap-2.5">
               <h1 className="text-2xl font-bold text-slate-900 font-mono">{invoice.invoiceNo}</h1>
@@ -177,6 +181,16 @@ export function InvoiceDetailClient({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <DetailShareOverflow
+            slug="penjualan"
+            id={invoice.id}
+            docNo={invoice.invoiceNo}
+            contactName={invoice.contact.name}
+            contactEmail={meta?.email || invoice.contact.email}
+            contactPhone={invoice.contact.phone}
+            grandTotal={invoice.grandTotal}
+            status={invoice.status}
+          />
           <button
             onClick={() => window.print()}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white border border-slate-300 text-sm text-slate-700 hover:bg-slate-50"
@@ -234,6 +248,8 @@ export function InvoiceDetailClient({
             <div className="font-medium text-slate-900">{invoice.tag || "—"}</div>
           </div>
         </div>
+
+        <DocumentMetaDisplay slug="penjualan" id={invoice.id} meta={meta} contactLabel="Pelanggan" />
 
         <table className="w-full text-sm hidden sm:table">
           <thead className="bg-slate-50 border-b border-slate-200 text-left text-xs text-slate-500">
@@ -429,13 +445,7 @@ export function InvoiceDetailClient({
         )}
       </div>
 
-      {/* Pantau log perubahan data */}
-      <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-2">
-        <h3 className="text-sm font-bold text-slate-900">Pantau log perubahan data</h3>
-        <p className="text-xs text-blue-600">
-          Tagihan {invoice.invoiceNo} dicatat pada {new Date(invoice.transDate).toLocaleDateString("id-ID")}
-        </p>
-      </div>
+      <PantauLog slug="penjualan" id={invoice.id} docNo={invoice.invoiceNo} transDate={invoice.transDate} />
     </div>
     </>
   );

@@ -5,6 +5,7 @@ import { requirePageSession } from "@/lib/require-page-session";
 import { getCashBankAccountsWithBalance } from "@/lib/accounting";
 import { prisma } from "@/lib/prisma";
 import { getDocumentExtras } from "@/lib/document-extras";
+import { getDocumentMeta } from "@/lib/document-meta";
 import {
   getDeductionAccounts,
   getPaymentExtrasMap,
@@ -43,6 +44,7 @@ export default async function SalesInvoiceDetailPage({ params }: { params: Promi
   return (
     <AppShell companyName={company.name} userName={session.name} isDemo={company.isDemo} isOwner={isOwner}>
       <InvoiceDetailClient
+        meta={await getDocumentMeta(company.id, "SALES_INVOICE", invoice.id)}
         company={{
           name: company.name,
           address: company.address,

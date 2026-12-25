@@ -2,13 +2,21 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Pencil, Printer, Trash2 } from "lucide-react";
+import { Pencil, Printer, Trash2 } from "lucide-react";
 import {
   PaymentFormCard,
   type PaymentAccountOption,
   type PaymentFormValues,
 } from "@/components/PaymentFormCard";
 import { PrintableDocument } from "@/components/PrintableDocument";
+import {
+  DetailShareOverflow,
+  DocumentMetaDisplay,
+  KembaliButton,
+  PantauLog,
+} from "@/components/DetailHeaderActions";
+import type { DocumentMeta } from "@/lib/document-meta-core";
+
 
 interface PaymentHistory {
   id: string;
@@ -66,6 +74,7 @@ export function BillDetailClient({
   nextPaymentNo,
   deductionAccounts = [],
   paymentTags = [],
+  meta,
 }: {
   company: { name: string; address: string | null; phone: string | null; email: string | null };
   bill: BillDetail;
@@ -76,6 +85,7 @@ export function BillDetailClient({
   nextPaymentNo?: string;
   deductionAccounts?: PaymentAccountOption[];
   paymentTags?: string[];
+  meta?: DocumentMeta | null;
   // Akun kas shift OPEN milik kasir ini; null = belum buka shift (pembayaran
   // tunai diblokir). Owner tidak memakainya: tetap memilih akun kas manual.
   shiftCashAccount: { id: string; name: string } | null;
@@ -166,13 +176,7 @@ export function BillDetailClient({
       <div className="space-y-5 print:hidden">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <Link prefetch={false}
-            href="/pembelian"
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-300 text-sm text-slate-700 hover:bg-slate-50 lg:hidden"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Pembelian
-          </Link>
+          <KembaliButton href="/pembelian" label="Kembali" />
           <div>
             <div className="flex items-center gap-2.5">
               <h1 className="text-2xl font-bold text-slate-900 font-mono">{bill.billNo}</h1>
@@ -185,6 +189,16 @@ export function BillDetailClient({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <DetailShareOverflow
+            slug="pembelian"
+            id={bill.id}
+            docNo={bill.billNo}
+            contactName={bill.contact.name}
+            contactEmail={meta?.email || bill.contact.email}
+            contactPhone={bill.contact.phone}
+            grandTotal={bill.grandTotal}
+            status={bill.status}
+          />
           <button
             onClick={() => window.print()}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white border border-slate-300 text-sm text-slate-700 hover:bg-slate-50"
@@ -241,6 +255,8 @@ export function BillDetailClient({
             <div className="font-medium text-slate-900">{bill.tag || "—"}</div>
           </div>
         </div>
+
+        <DocumentMetaDisplay slug="pembelian" id={bill.id} meta={meta} contactLabel="Vendor" />
 
         <table className="w-full text-sm hidden sm:table">
           <thead className="bg-slate-50 border-b border-slate-200 text-left text-xs text-slate-500">
@@ -444,13 +460,7 @@ export function BillDetailClient({
         )}
       </div>
 
-      {/* Pantau log perubahan data */}
-      <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-2">
-        <h3 className="text-sm font-bold text-slate-900">Pantau log perubahan data</h3>
-        <p className="text-xs text-blue-600">
-          Tagihan {bill.billNo} dicatat pada {new Date(bill.transDate).toLocaleDateString("id-ID")}
-        </p>
-      </div>
+      <PantauLog slug="pembelian" id={bill.id} docNo={bill.billNo} transDate={bill.transDate} />
     </div>
     </>
   );

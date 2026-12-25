@@ -5,6 +5,7 @@ import { requirePageSession } from "@/lib/require-page-session";
 import { getCashBankAccountsWithBalance } from "@/lib/accounting";
 import { prisma } from "@/lib/prisma";
 import { getDocumentExtras } from "@/lib/document-extras";
+import { getDocumentMeta } from "@/lib/document-meta";
 import { getOwnOpenShiftCashAccount } from "@/lib/pos-shift";
 
 
@@ -37,6 +38,7 @@ export default async function ExpenseDetailPage({ params }: { params: Promise<{ 
   return (
     <AppShell companyName={company.name} userName={session.name} isDemo={company.isDemo} isOwner={isOwner}>
       <ExpenseDetailClient
+        meta={await getDocumentMeta(company.id, "EXPENSE", expense.id)}
         expense={{
           id: expense.id,
           expenseNo: expense.expenseNo,
