@@ -3,6 +3,7 @@ import { InvoiceFormClient } from "@/components/InvoiceFormClient";
 import { requirePageSession } from "@/lib/require-page-session";
 import { getDocumentTags } from "@/lib/document-extras";
 import { prisma } from "@/lib/prisma";
+import { getDocumentMeta, getMetaFormOptions } from "@/lib/document-meta";
 
 
 export default async function NewSalesInvoicePage() {
@@ -40,6 +41,7 @@ export default async function NewSalesInvoicePage() {
         mode="create"
         initialNo={previewNo}
         documentTags={await getDocumentTags("SalesInvoice", company.id)}
+        metaOptions={await getMetaFormOptions(company.id)}
         initialContactId=""
         initialTransDate={today.toISOString().slice(0, 10)}
         initialDueDate={due.toISOString().slice(0, 10)}

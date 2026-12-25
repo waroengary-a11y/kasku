@@ -1,17 +1,7 @@
-import { notFound } from "next/navigation";
-import { AppShell } from "@/components/AppShell";
-import { DocumentFlowDetailClient } from "@/components/DocumentFlowDetailClient";
-import { requirePageSession } from "@/lib/require-page-session";
-import { getFlowDoc } from "@/lib/document-flow";
+import { redirect } from "next/navigation";
 
-export default async function PenawaranDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  const { session, company, isOwner } = await requirePageSession("sales");
-  const { id } = await params;
-  const doc = await getFlowDoc(company.id, "penawaran", id);
-  if (!doc) notFound();
-  return (
-    <AppShell companyName={company.name} userName={session.name} isDemo={company.isDemo} isOwner={isOwner}>
-      <DocumentFlowDetailClient kind="penawaran" doc={doc} companyName={company.name} />
-    </AppShell>
-  );
+// Dokumen sampingan dibatalkan user 2026-12-25: Penjualan hanya
+// Overview + Tagihan. URL lama diarahkan ke daftar Tagihan.
+export default function Page() {
+  redirect("/penjualan");
 }

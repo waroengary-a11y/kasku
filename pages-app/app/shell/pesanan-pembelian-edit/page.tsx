@@ -1,7 +1,5 @@
-import { PesananPembelianEditPagesClient } from "@/components/PagesAppClient";
+import { PembelianPagesClient } from "@/components/PagesAppClient";
 
-// Shell edit PesananPembelian: disajikan _redirects untuk
-// /pembelian/pesanan/[id]/edit, id dibaca dari URL.
-export default function ShellPesananPembelianEditPage() {
-  return <PesananPembelianEditPagesClient />;
+export default function Page() {
+  return <PembelianPagesClient />;
 }

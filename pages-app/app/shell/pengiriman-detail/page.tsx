@@ -1,7 +1,5 @@
-import { PengirimanDetailPagesClient } from "@/components/PagesAppClient";
+import { PenjualanPagesClient } from "@/components/PagesAppClient";
 
-// Shell detail Pengiriman: disajikan _redirects untuk
-// /penjualan/pengiriman/[id], id dibaca dari URL.
-export default function ShellPengirimanDetailPage() {
-  return <PengirimanDetailPagesClient />;
+export default function Page() {
+  return <PenjualanPagesClient />;
 }

@@ -5,6 +5,7 @@ import { requirePageSession } from "@/lib/require-page-session";
 import { getDocumentExtras, getDocumentTags } from "@/lib/document-extras";
 import { getCashBankAccountsWithBalance } from "@/lib/accounting";
 import { prisma } from "@/lib/prisma";
+import { getDocumentMeta, getMetaFormOptions } from "@/lib/document-meta";
 import { getOwnOpenShiftCashAccount } from "@/lib/pos-shift";
 
 
@@ -45,6 +46,8 @@ export default async function EditExpensePage({ params }: { params: Promise<{ id
         initialReference={(await getDocumentExtras("Expense", expense.id)).reference || ""}
         initialTag={(await getDocumentExtras("Expense", expense.id)).tag || ""}
         documentTags={await getDocumentTags("Expense", company.id)}
+        metaOptions={await getMetaFormOptions(company.id)}
+        initialMeta={await getDocumentMeta(company.id, "EXPENSE", expense.id)}
         initialContactId={expense.contactId || ""}
         initialTransDate={expense.transDate.toISOString().slice(0, 10)}
         initialDueDate={

@@ -4,6 +4,7 @@ import { BillFormClient } from "@/components/BillFormClient";
 import { requirePageSession } from "@/lib/require-page-session";
 import { getDocumentExtras, getDocumentTags } from "@/lib/document-extras";
 import { prisma } from "@/lib/prisma";
+import { getDocumentMeta, getMetaFormOptions } from "@/lib/document-meta";
 import { getOwnOpenShiftCashAccount } from "@/lib/pos-shift";
 import { getChannelSettings } from "@/lib/channel-settings-server";
 
@@ -51,6 +52,8 @@ export default async function EditPurchaseBillPage({ params }: { params: Promise
         initialReference={(await getDocumentExtras("PurchaseInvoice", bill.id)).reference || ""}
         initialTag={(await getDocumentExtras("PurchaseInvoice", bill.id)).tag || ""}
         documentTags={await getDocumentTags("PurchaseInvoice", company.id)}
+        metaOptions={await getMetaFormOptions(company.id)}
+        initialMeta={await getDocumentMeta(company.id, "PURCHASE_INVOICE", bill.id)}
         initialContactId={bill.contactId}
         initialTransDate={bill.transDate.toISOString().slice(0, 10)}
         initialDueDate={bill.dueDate.toISOString().slice(0, 10)}

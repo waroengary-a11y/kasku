@@ -54,9 +54,6 @@ import {
   IconPengaturan,
   IconSubOverview,
   IconSubTagihan,
-  IconSubPengiriman,
-  IconSubPemesanan,
-  IconSubPenawaran,
   IconPromo,
   IconKasir,
 } from "@/components/KledoIcons";
@@ -91,16 +88,11 @@ const navItems = [
 const salesItems = [
   { label: "Overview", Icon: IconSubOverview, href: "/penjualan/overview" },
   { label: "Tagihan", Icon: IconSubTagihan, href: "/penjualan" },
-  { label: "Pengiriman", Icon: IconSubPengiriman, href: "/penjualan/pengiriman" },
-  { label: "Pemesanan", Icon: IconSubPemesanan, href: "/penjualan/pemesanan" },
-  { label: "Penawaran", Icon: IconSubPenawaran, href: "/penjualan/penawaran" },
 ];
 
 const purchaseItems = [
   { label: "Overview", Icon: IconSubOverview, href: "/pembelian/overview" },
   { label: "Tagihan Pembelian", Icon: IconSubTagihan, href: "/pembelian" },
-  { label: "Pengiriman Pembelian", Icon: IconSubPengiriman, href: "/pembelian/pengiriman" },
-  { label: "Pesanan Pembelian", Icon: IconSubPemesanan, href: "/pembelian/pesanan" },
 ];
 
 // Menu disembunyikan dari navigasi (keputusan hemat D1 / fokus resto
@@ -113,9 +105,8 @@ const purchaseItems = [
 //   POS/pembelian/biaya, dibuka hanya saat audit.
 // - /konversi & /pengaturan/pemetaan-pembayaran: pengaturan sekali
 //   jalan; data yang sudah diatur tetap dipakai resep/POS.
-// - Submenu dokumen alur (Penawaran/Pemesanan/Pengiriman/Pesanan
-//   Pembelian/Pengiriman Pembelian) tampil sejak 2026-12-25: halaman
-//   daftar/form/detail-nya berfungsi (document_flow runtime).
+// - Penjualan/Pembelian hanya Overview + Tagihan (keputusan user
+//   2026-12-25): tidak ada submenu dokumen sampingan.
 const HIDDEN_NAV_HREFS = new Set([
   "/penggajian",
   "/akun",
@@ -141,22 +132,6 @@ export function getBreadcrumbTrail(pathname: string): BreadcrumbItem[] {
     const moduleLabel = section === "penjualan" ? "Penjualan" : "Pembelian";
     const listLabel = section === "penjualan" ? "Tagihan" : "Tagihan Pembelian";
     const trail: BreadcrumbItem[] = [{ label: moduleLabel, href: `/${section}` }];
-    const flowLabels: Record<string, string> = {
-      penawaran: "Penawaran",
-      pemesanan: "Pemesanan",
-      pengiriman: section === "penjualan" ? "Pengiriman" : "Pengiriman Pembelian",
-      pesanan: "Pesanan Pembelian",
-    };
-    if (id && flowLabels[id]) {
-      const flowLabel = flowLabels[id];
-      const subAction = segments[3];
-      trail.push({ label: flowLabel, href: `/${section}/${id}` });
-      if (action === "buat") trail.push({ label: `Tambah ${flowLabel}` });
-      else if (subAction === "edit") {
-        trail.push({ label: "Detail", href: `/${section}/${id}/${action}` }, { label: "Edit" });
-      } else if (action) trail.push({ label: "Detail" });
-      return trail;
-    }
     if (!id) trail.push({ label: listLabel });
     else if (id === "overview") trail.push({ label: "Overview" });
     else if (id === "buat") trail.push({ label: `Tambah ${listLabel}` });
@@ -209,13 +184,6 @@ function getDesktopBackHref(pathname: string) {
   const segments = pathname.split("/").filter(Boolean);
   const [section, id, action] = segments;
   if (section && ["penjualan", "pembelian", "biaya"].includes(section)) {
-    const flowSegments = ["penawaran", "pemesanan", "pengiriman", "pesanan"];
-    if (id && flowSegments.includes(id)) {
-      if (!action) return `/${section}`;
-      if (action === "buat") return `/${section}/${id}`;
-      if (segments[3] === "edit") return `/${section}/${id}/${action}`;
-      return `/${section}/${id}`;
-    }
     if (id === "buat") return `/${section}`;
     if (id && action === "edit") return `/${section}/${id}`;
     if (id) return `/${section}`;

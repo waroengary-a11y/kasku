@@ -6,6 +6,14 @@ import { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { CurrencyInput } from "@/components/CurrencyInput";
 import { NoShiftCashNotice } from "@/components/ShiftCashAccountField";
+import {
+  DocumentMetaFields,
+  NumberingGear,
+  initialMetaState,
+  saveDocumentMeta,
+  type MetaOptions,
+} from "@/components/DocumentMetaFields";
+import type { DocumentMeta } from "@/lib/document-meta-core";
 
 interface ContactOpt {
   id: string;
@@ -28,6 +36,7 @@ interface ItemLine {
   accountId: string;
   description: string;
   amount: string;
+  tag?: string;
 }
 
 const money = (v: number) =>
@@ -44,6 +53,8 @@ export function ExpenseFormClient({
   initialReference = "",
   initialTag = "",
   documentTags = [],
+  initialMeta,
+  metaOptions = { warehouses: [], salespersons: [] },
   contacts,
   expenseAccounts,
   cashAccounts,
@@ -61,6 +72,8 @@ export function ExpenseFormClient({
   initialReference?: string;
   initialTag?: string;
   documentTags?: string[];
+  initialMeta?: Partial<DocumentMeta> | null;
+  metaOptions?: MetaOptions;
   contacts: ContactOpt[];
   expenseAccounts: AccountOpt[];
   cashAccounts: CashOpt[];
@@ -83,6 +96,7 @@ export function ExpenseFormClient({
     : cashierPayNow && shiftCashAccount
       ? shiftCashAccount.id
       : "";
+  const [meta, setMeta] = useState(() => initialMetaState(initialMeta));
   const [reference, setReference] = useState(initialReference);
   const [tag, setTag] = useState(initialTag);
   const [submitIntent, setSubmitIntent] = useState<"view" | "new">("view");
@@ -92,7 +106,7 @@ export function ExpenseFormClient({
 
   const [items, setItems] = useState<ItemLine[]>(
     initialItems && initialItems.length > 0
-      ? initialItems
+      ? initialItems.map((it, idx) => ({ ...it, tag: it.tag ?? initialMeta?.itemTags?.[idx] ?? "" }))
       : [{ accountId: expenseAccounts[0]?.id || "", description: "", amount: "0" }]
   );
 
@@ -131,6 +145,20 @@ export function ExpenseFormClient({
       if (!res.ok) {
         setError(data.error || "Gagal menyimpan biaya.");
         return;
+      }
+      const savedId = mode === "edit" ? expenseId : data.expense?.id;
+      if (savedId) {
+        const metaError = await saveDocumentMeta(
+          "biaya",
+          savedId,
+          meta,
+          metaOptions,
+          items.filter((it) => Number(it.amount) > 0).map((it) => it.tag || ""),
+        );
+        if (metaError) {
+          setError(`Biaya tersimpan, tetapi meta dokumen gagal: ${metaError}`);
+          return;
+        }
       }
       if (mode === "create" && submitIntent === "new") {
         setSavedNotice(`Biaya ${data.expense?.expenseNo || ""} tersimpan. Silakan catat biaya berikutnya.`);
@@ -193,11 +221,14 @@ export function ExpenseFormClient({
           </div>
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1">Nomor</label>
-            <input
-              disabled
-              value={initialNo}
-              className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-slate-50 text-slate-600 font-mono"
-            />
+            <div className="flex gap-2">
+              <input
+                disabled
+                value={initialNo}
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-slate-50 text-slate-600 font-mono"
+              />
+              <NumberingGear docType="EXP" label="Biaya" defaultPrefix="EXP-" />
+            </div>
           </div>
         </div>
 
@@ -293,7 +324,16 @@ export function ExpenseFormClient({
           </div>
         </div>
 
-        {/* Mobile Stacked Expense Cards */}
+                <DocumentMetaFields
+          meta={meta}
+          onChange={setMeta}
+          options={metaOptions}
+          contactLabel="Penerima"
+          showWarehouse={false}
+          showSalesperson={false}
+        />
+
+{/* Mobile Stacked Expense Cards */}
         <div className="block lg:hidden space-y-3">
           {items.map((it, idx) => (
             <div
@@ -350,6 +390,20 @@ export function ExpenseFormClient({
               </div>
 
               <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Tag Peritem</label>
+                <input
+                  value={it.tag || ""}
+                  onChange={(e) => {
+                    const next = [...items];
+                    next[idx].tag = e.target.value;
+                    setItems(next);
+                  }}
+                  placeholder="Tag item"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm bg-white"
+                />
+              </div>
+
+              <div>
                 <label className="block text-[11px] font-semibold text-blue-700 mb-1">Jumlah</label>
                 <CurrencyInput
                   value={it.amount}
@@ -372,6 +426,7 @@ export function ExpenseFormClient({
               <tr>
                 <th className="px-3 py-3 w-72">Akun Biaya</th>
                 <th className="px-3 py-3">Deskripsi</th>
+                <th className="px-3 py-3 w-40">Tag Peritem</th>
                 <th className="px-3 py-3 w-48 text-right">Jumlah</th>
                 <th className="px-2 py-3 w-10"></th>
               </tr>
@@ -405,6 +460,18 @@ export function ExpenseFormClient({
                         setItems(next);
                       }}
                       placeholder="Keterangan biaya"
+                      className="w-full px-2.5 py-2 border border-slate-300 rounded-lg text-xs"
+                    />
+                  </td>
+                  <td className="p-2">
+                    <input
+                      value={it.tag || ""}
+                      onChange={(e) => {
+                        const next = [...items];
+                        next[idx].tag = e.target.value;
+                        setItems(next);
+                      }}
+                      placeholder="Tag item"
                       className="w-full px-2.5 py-2 border border-slate-300 rounded-lg text-xs"
                     />
                   </td>

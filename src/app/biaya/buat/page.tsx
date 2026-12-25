@@ -4,6 +4,7 @@ import { requirePageSession } from "@/lib/require-page-session";
 import { getDocumentTags } from "@/lib/document-extras";
 import { getCashBankAccountsWithBalance } from "@/lib/accounting";
 import { prisma } from "@/lib/prisma";
+import { getDocumentMeta, getMetaFormOptions } from "@/lib/document-meta";
 import { getOwnOpenShiftCashAccount } from "@/lib/pos-shift";
 
 
@@ -44,6 +45,7 @@ export default async function NewExpensePage() {
         mode="create"
         initialNo={previewNo}
         documentTags={await getDocumentTags("Expense", company.id)}
+        metaOptions={await getMetaFormOptions(company.id)}
         initialContactId=""
         initialTransDate={today.toISOString().slice(0, 10)}
         initialDueDate={due.toISOString().slice(0, 10)}

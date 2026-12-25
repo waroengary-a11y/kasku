@@ -27,11 +27,6 @@ import { PurchasesClient } from "@/components/PurchasesClient";
 import { ExpensesClient } from "@/components/ExpensesClient";
 import { SalesClient } from "@/components/SalesClient";
 import { OverviewClient } from "@/components/OverviewClient";
-import { DocumentFlowClient } from "@/components/DocumentFlowClient";
-import { DocumentFlowFormClient, type FlowFormOptions } from "@/components/DocumentFlowFormClient";
-import { DocumentFlowDetailClient } from "@/components/DocumentFlowDetailClient";
-import type { FlowKind } from "@/lib/document-flow-core";
-import type { FlowDoc, FlowDocDetail } from "@/lib/document-flow-core";
 import type { OverviewData } from "@/lib/overview-core";
 import { WorkforceModuleClient } from "@/components/WorkforceModuleClient";
 import { BillFormClient } from "@/components/BillFormClient";
@@ -114,27 +109,7 @@ type Screen =
   | "konversi"
   | "perusahaan"
   | "akun"
-  | "penggajian"
-  | "dokumen-penawaran"
-  | "dokumen-penawaran-buat"
-  | "dokumen-penawaran-detail"
-  | "dokumen-penawaran-edit"
-  | "dokumen-pemesanan"
-  | "dokumen-pemesanan-buat"
-  | "dokumen-pemesanan-detail"
-  | "dokumen-pemesanan-edit"
-  | "dokumen-pengiriman"
-  | "dokumen-pengiriman-buat"
-  | "dokumen-pengiriman-detail"
-  | "dokumen-pengiriman-edit"
-  | "dokumen-pesanan-pembelian"
-  | "dokumen-pesanan-pembelian-buat"
-  | "dokumen-pesanan-pembelian-detail"
-  | "dokumen-pesanan-pembelian-edit"
-  | "dokumen-pengiriman-pembelian"
-  | "dokumen-pengiriman-pembelian-buat"
-  | "dokumen-pengiriman-pembelian-detail"
-  | "dokumen-pengiriman-pembelian-edit";
+  | "penggajian";
 
 // Rute yang sudah statis di Pages. redirectTo izin dari server yang
 // belum migrasi tidak diikuti (akan 404); tampilkan pesan jujur.
@@ -172,11 +147,6 @@ const MIGRATED_PATHS = new Set([
   "/perusahaan",
   "/akun",
   "/penggajian",
-  "/penjualan/penawaran",
-  "/penjualan/pemesanan",
-  "/penjualan/pengiriman",
-  "/pembelian/pesanan",
-  "/pembelian/pengiriman",
 ]);
 
 interface BootstrapBase {
@@ -1306,8 +1276,7 @@ export function PembelianDetailPagesClient() {
   if (!id) return <PembelianPagesClient />;
   if (id === "buat") return <PembelianBuatPagesClient />;
   if (id === "overview") return <PembelianOverviewPagesClient />;
-  if (id === "pesanan") return <PesananPembelianPagesClient />;
-  if (id === "pengiriman") return <PengirimanPembelianPagesClient />;
+  if (id === "pesanan" || id === "pengiriman") return <PembelianPagesClient />;
   return <PembelianDetailInner />;
 }
 
@@ -1323,9 +1292,7 @@ export function PenjualanDetailPagesClient() {
   if (!id) return <PenjualanPagesClient />;
   if (id === "buat") return <PenjualanBuatPagesClient />;
   if (id === "overview") return <PenjualanOverviewPagesClient />;
-  if (id === "penawaran") return <PenawaranPagesClient />;
-  if (id === "pemesanan") return <PemesananPagesClient />;
-  if (id === "pengiriman") return <PengirimanPagesClient />;
+  if (id === "penawaran" || id === "pemesanan" || id === "pengiriman") return <PenjualanPagesClient />;
   return <PenjualanDetailInner />;
 }
 
@@ -1334,111 +1301,3 @@ export function KasBankDetailPagesClient() {
   if (!id) return <KasBankPagesClient />;
   return <KasBankDetailInner />;
 }
-
-// ---------------------------------------------------------------------
-// Dokumen alur: Penawaran/Pemesanan/Pengiriman (Penjualan) +
-// Pesanan/Pengiriman Pembelian. Screen bootstrap dokumen-<kind>
-// [-buat|-detail|-edit]; id detail/edit segmen ketiga URL
-// (/penjualan/penawaran/[id]). Penjaga shell sama pola Tagihan:
-// id kosong -> daftar, id 'buat' -> form buat.
-// ---------------------------------------------------------------------
-
-type FlowListBootstrap = BootstrapBase & { docs: FlowDoc[] };
-type FlowFormBootstrap = BootstrapBase & {
-  options: FlowFormOptions;
-  initialTransDate: string;
-  doc?: FlowDocDetail;
-};
-type FlowDetailBootstrap = BootstrapBase & { doc: FlowDocDetail };
-
-function useFlowPathId() {
-  const pathname = usePathname() || "";
-  const segments = pathname.split("/").filter(Boolean);
-  return segments[2] ? decodeURIComponent(segments[2]) : "";
-}
-
-function FlowListPagesClient({ kind }: { kind: FlowKind }) {
-  const { state, retry } = useBootstrap<FlowListBootstrap>(`dokumen-${kind}` as Screen);
-  if (state.status === "loading") return <LoadingScreen />;
-  if (state.status === "error") return <ErrorScreen message={state.message} onRetry={retry} />;
-  return (
-    <Shell data={state.data}>
-      <DocumentFlowClient kind={kind} docs={state.data.docs} />
-    </Shell>
-  );
-}
-
-function FlowBuatPagesClient({ kind }: { kind: FlowKind }) {
-  const { state, retry } = useBootstrap<FlowFormBootstrap>(`dokumen-${kind}-buat` as Screen);
-  if (state.status === "loading") return <LoadingScreen />;
-  if (state.status === "error") return <ErrorScreen message={state.message} onRetry={retry} />;
-  return (
-    <Shell data={state.data}>
-      <DocumentFlowFormClient
-        key={`create-${state.data.options.initialNo}`}
-        kind={kind}
-        mode="create"
-        options={state.data.options}
-        initialTransDate={state.data.initialTransDate}
-      />
-    </Shell>
-  );
-}
-
-function FlowEditPagesClient({ kind }: { kind: FlowKind }) {
-  const id = useFlowPathId();
-  const { state, retry } = useBootstrap<FlowFormBootstrap>(`dokumen-${kind}-edit` as Screen, id);
-  if (state.status === "loading") return <LoadingScreen />;
-  if (state.status === "error") return <ErrorScreen message={state.message} onRetry={retry} />;
-  return (
-    <Shell data={state.data}>
-      <DocumentFlowFormClient
-        kind={kind}
-        mode="edit"
-        doc={state.data.doc}
-        options={state.data.options}
-        initialTransDate={state.data.initialTransDate}
-      />
-    </Shell>
-  );
-}
-
-function FlowDetailInner({ kind }: { kind: FlowKind }) {
-  const id = useFlowPathId();
-  const { state, retry } = useBootstrap<FlowDetailBootstrap>(`dokumen-${kind}-detail` as Screen, id);
-  if (state.status === "loading") return <LoadingScreen />;
-  if (state.status === "error") return <ErrorScreen message={state.message} onRetry={retry} />;
-  return (
-    <Shell data={state.data}>
-      <DocumentFlowDetailClient kind={kind} doc={state.data.doc} companyName={state.data.company.name} />
-    </Shell>
-  );
-}
-
-function FlowDetailPagesClient({ kind }: { kind: FlowKind }) {
-  const id = useFlowPathId();
-  if (!id) return <FlowListPagesClient kind={kind} />;
-  if (id === "buat") return <FlowBuatPagesClient kind={kind} />;
-  return <FlowDetailInner kind={kind} />;
-}
-
-export function PenawaranPagesClient() { return <FlowListPagesClient kind="penawaran" />; }
-export function PenawaranBuatPagesClient() { return <FlowBuatPagesClient kind="penawaran" />; }
-export function PenawaranDetailPagesClient() { return <FlowDetailPagesClient kind="penawaran" />; }
-export function PenawaranEditPagesClient() { return <FlowEditPagesClient kind="penawaran" />; }
-export function PemesananPagesClient() { return <FlowListPagesClient kind="pemesanan" />; }
-export function PemesananBuatPagesClient() { return <FlowBuatPagesClient kind="pemesanan" />; }
-export function PemesananDetailPagesClient() { return <FlowDetailPagesClient kind="pemesanan" />; }
-export function PemesananEditPagesClient() { return <FlowEditPagesClient kind="pemesanan" />; }
-export function PengirimanPagesClient() { return <FlowListPagesClient kind="pengiriman" />; }
-export function PengirimanBuatPagesClient() { return <FlowBuatPagesClient kind="pengiriman" />; }
-export function PengirimanDetailPagesClient() { return <FlowDetailPagesClient kind="pengiriman" />; }
-export function PengirimanEditPagesClient() { return <FlowEditPagesClient kind="pengiriman" />; }
-export function PesananPembelianPagesClient() { return <FlowListPagesClient kind="pesanan-pembelian" />; }
-export function PesananPembelianBuatPagesClient() { return <FlowBuatPagesClient kind="pesanan-pembelian" />; }
-export function PesananPembelianDetailPagesClient() { return <FlowDetailPagesClient kind="pesanan-pembelian" />; }
-export function PesananPembelianEditPagesClient() { return <FlowEditPagesClient kind="pesanan-pembelian" />; }
-export function PengirimanPembelianPagesClient() { return <FlowListPagesClient kind="pengiriman-pembelian" />; }
-export function PengirimanPembelianBuatPagesClient() { return <FlowBuatPagesClient kind="pengiriman-pembelian" />; }
-export function PengirimanPembelianDetailPagesClient() { return <FlowDetailPagesClient kind="pengiriman-pembelian" />; }
-export function PengirimanPembelianEditPagesClient() { return <FlowEditPagesClient kind="pengiriman-pembelian" />; }

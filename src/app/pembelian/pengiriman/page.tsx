@@ -1,14 +1,7 @@
-import { AppShell } from "@/components/AppShell";
-import { DocumentFlowClient } from "@/components/DocumentFlowClient";
-import { requirePageSession } from "@/lib/require-page-session";
-import { listFlowDocs } from "@/lib/document-flow";
+import { redirect } from "next/navigation";
 
-export default async function PengirimanPembelianPage() {
-  const { session, company, isOwner } = await requirePageSession("purchases");
-  const docs = await listFlowDocs(company.id, "pengiriman-pembelian");
-  return (
-    <AppShell companyName={company.name} userName={session.name} isDemo={company.isDemo} isOwner={isOwner}>
-      <DocumentFlowClient kind="pengiriman-pembelian" docs={docs} />
-    </AppShell>
-  );
+// Dokumen sampingan dibatalkan user 2026-12-25: Pembelian hanya
+// Overview + Tagihan Pembelian. URL lama diarahkan ke daftar.
+export default function Page() {
+  redirect("/pembelian");
 }

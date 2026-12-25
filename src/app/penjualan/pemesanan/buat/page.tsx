@@ -1,21 +1,7 @@
-import { AppShell } from "@/components/AppShell";
-import { DocumentFlowFormClient } from "@/components/DocumentFlowFormClient";
-import { requirePageSession } from "@/lib/require-page-session";
-import { getFlowFormOptions } from "@/lib/document-flow";
+import { redirect } from "next/navigation";
 
-export default async function PemesananBuatPage() {
-  const { session, company, isOwner } = await requirePageSession("sales");
-  const options = await getFlowFormOptions(company.id, "pemesanan");
-  const today = new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10);
-  return (
-    <AppShell companyName={company.name} userName={session.name} isDemo={company.isDemo} isOwner={isOwner}>
-      <DocumentFlowFormClient
-        key={`create-${options.initialNo}`}
-        kind="pemesanan"
-        mode="create"
-        options={options}
-        initialTransDate={today}
-      />
-    </AppShell>
-  );
+// Dokumen sampingan dibatalkan user 2026-12-25: Penjualan hanya
+// Overview + Tagihan. URL lama diarahkan ke daftar Tagihan.
+export default function Page() {
+  redirect("/penjualan");
 }

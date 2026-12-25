@@ -12,6 +12,14 @@ import {
   type SummaryExtrasState,
 } from "@/components/InvoiceSummaryExtras";
 import { NoShiftCashNotice } from "@/components/ShiftCashAccountField";
+import {
+  DocumentMetaFields,
+  NumberingGear,
+  initialMetaState,
+  saveDocumentMeta,
+  type MetaOptions,
+} from "@/components/DocumentMetaFields";
+import type { DocumentMeta } from "@/lib/document-meta-core";
 
 interface ContactOpt {
   id: string;
@@ -45,6 +53,7 @@ interface LineItem {
   unit: string;
   unitCost: string;
   taxRate: string;
+  tag?: string;
   lineTotalOverride?: string;
 }
 
@@ -68,6 +77,8 @@ export function BillFormClient({
   initialReference = "",
   initialTag = "",
   documentTags = [],
+  initialMeta,
+  metaOptions = { warehouses: [], salespersons: [] },
   initialExtras,
   contacts,
   products,
@@ -88,6 +99,8 @@ export function BillFormClient({
   initialReference?: string;
   initialTag?: string;
   documentTags?: string[];
+  initialMeta?: Partial<DocumentMeta> | null;
+  metaOptions?: MetaOptions;
   initialExtras?: Partial<SummaryExtrasState>;
   contacts: ContactOpt[];
   products: ProductOpt[];
@@ -106,6 +119,7 @@ export function BillFormClient({
   const [transDate, setTransDate] = useState(initialTransDate);
   const [dueDate, setDueDate] = useState(initialDueDate);
   const [selectedTermId, setSelectedTermId] = useState(terms[0]?.id || "");
+  const [meta, setMeta] = useState(() => initialMetaState(initialMeta));
   const [reference, setReference] = useState(initialReference);
   const [tag, setTag] = useState(initialTag);
   const [submitIntent, setSubmitIntent] = useState<"view" | "new">("view");
@@ -123,7 +137,11 @@ export function BillFormClient({
 
   const [items, setItems] = useState<LineItem[]>(
     initialItems && initialItems.length > 0
-      ? initialItems.map((it) => ({ ...it, lineTotalOverride: undefined }))
+      ? initialItems.map((it, idx) => ({
+          ...it,
+          tag: it.tag ?? initialMeta?.itemTags?.[idx] ?? "",
+          lineTotalOverride: undefined,
+        }))
       : [{ productId: "", description: "", qty: "1", unit: "pcs", unitCost: "0", taxRate: "0" }]
   );
 
@@ -229,6 +247,20 @@ export function BillFormClient({
         setError(data.error || "Gagal menyimpan tagihan pembelian.");
         return;
       }
+      const savedId = mode === "edit" ? billId : data.invoice?.id;
+      if (savedId) {
+        const metaError = await saveDocumentMeta(
+          "pembelian",
+          savedId,
+          meta,
+          metaOptions,
+          items.map((it) => it.tag || ""),
+        );
+        if (metaError) {
+          setError(`Tagihan tersimpan, tetapi meta dokumen gagal: ${metaError}`);
+          return;
+        }
+      }
       if (mode === "create" && submitIntent === "new") {
         setSavedNotice(`Tagihan pembelian ${data.invoice?.billNo || ""} tersimpan. Silakan buat tagihan berikutnya.`);
         setContactId("");
@@ -291,11 +323,14 @@ export function BillFormClient({
           </div>
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1">Nomor</label>
-            <input
-              disabled
-              value={initialNo}
-              className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-slate-50 text-slate-600 font-mono"
-            />
+            <div className="flex gap-2">
+              <input
+                disabled
+                value={initialNo}
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-slate-50 text-slate-600 font-mono"
+              />
+              <NumberingGear docType="BILL" label="Tagihan Pembelian" defaultPrefix="BILL-" />
+            </div>
           </div>
         </div>
 
@@ -366,6 +401,14 @@ export function BillFormClient({
           </div>
         </div>
 
+        <DocumentMetaFields
+          meta={meta}
+          onChange={setMeta}
+          options={metaOptions}
+          contactLabel="Vendor"
+          showSalesperson={false}
+        />
+
         {/* Mobile Stacked Item Cards */}
         <div className="block lg:hidden space-y-3">
           {items.map((it, idx) => (
@@ -411,6 +454,16 @@ export function BillFormClient({
                   value={it.description}
                   onChange={(e) => updateItem(idx, "description", e.target.value)}
                   placeholder="Deskripsi item"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm bg-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Tag Peritem</label>
+                <input
+                  value={it.tag || ""}
+                  onChange={(e) => updateItem(idx, "tag", e.target.value)}
+                  placeholder="Tag item"
                   className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm bg-white"
                 />
               </div>
@@ -491,6 +544,7 @@ export function BillFormClient({
                 <th className="px-3 py-3 w-28 text-right">Masuk Stok</th>
                 <th className="px-3 py-3 w-36 text-right">Harga Beli</th>
                 <th className="px-3 py-3 w-28">Pajak</th>
+                <th className="px-3 py-3 w-28">Tag Peritem</th>
                 <th className="px-3 py-3 w-36 text-right">Jumlah</th>
                 <th className="px-2 py-3 w-10"></th>
               </tr>
@@ -569,6 +623,14 @@ export function BillFormClient({
                         </option>
                       ))}
                     </select>
+                  </td>
+                  <td className="p-2">
+                    <input
+                      value={it.tag || ""}
+                      onChange={(e) => updateItem(idx, "tag", e.target.value)}
+                      placeholder="Tag item"
+                      className="w-full px-2 py-1.5 border border-slate-300 rounded-lg text-xs"
+                    />
                   </td>
                   <td className="p-2 text-right font-medium text-slate-900 text-xs">
                     <CurrencyInput
