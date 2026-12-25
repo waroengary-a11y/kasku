@@ -1,24 +1,27 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
-import { getNextDocNumber } from "@/lib/accounting";
-import { ensureD1Indexes } from "@/lib/d1-indexes";
+import { createFlowDoc, listFlowDocs } from "@/lib/document-flow";
+
+// API lama pesanan pembelian: kini membaca/menulis dokumen alur
+// yang sama dengan UI Pesanan Pembelian (item tersimpan di
+// document_flow_items, dulu item tidak disimpan sama sekali).
 
 export async function GET() {
   try {
     const session = await getSession();
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
-    await ensureD1Indexes();
-    const orders = await prisma.purchaseOrder.findMany({
-      where: { companyId: session.companyId },
-      include: {
-        contact: { select: { id: true, name: true } },
-      },
-      orderBy: [{ transDate: "desc" }, { createdAt: "desc" }],
+    const docs = await listFlowDocs(session.companyId, "pesanan-pembelian");
+    return NextResponse.json({
+      orders: docs.map((d) => ({
+        id: d.id,
+        poNo: d.docNo,
+        contactId: d.contactId,
+        transDate: d.transDate,
+        status: d.displayStatus,
+        grandTotal: d.grandTotal,
+        contact: { id: d.contactId, name: d.contactName },
+      })),
     });
-
-    return NextResponse.json({ orders });
   } catch (err) {
     console.error("[GET /api/purchases/orders]", err);
     return NextResponse.json({ error: "Gagal mengambil data purchase order." }, { status: 500 });
@@ -28,71 +31,29 @@ export async function GET() {
 export async function POST(req: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
   try {
     const body = await req.json();
-    const { contactId, transDate, items } = body;
-
-    if (!contactId || !transDate) {
-      return NextResponse.json(
-        { error: "contactId dan transDate wajib diisi." },
-        { status: 400 }
-      );
-    }
-
-    if (!Array.isArray(items) || items.length === 0) {
-      return NextResponse.json(
-        { error: "Minimal satu item harus diisi." },
-        { status: 400 }
-      );
-    }
-
-    // Verify contact belongs to company
-    const contact = await prisma.contact.findFirst({
-      where: { id: contactId, companyId: session.companyId },
-    });
-    if (!contact) {
-      return NextResponse.json({ error: "Kontak tidak ditemukan." }, { status: 404 });
-    }
-
-    // Compute grandTotal server-side from items
-    let grandTotal = 0;
-    for (const item of items as Array<{
-      productId?: string;
-      description: string;
-      qty: number;
-      unitCost: number;
-      taxRate?: number;
-    }>) {
-      const qty = Number(item.qty) || 0;
-      const unitCost = Number(item.unitCost) || 0;
-      const taxRate = Number(item.taxRate) || 0;
-      const lineSubtotal = qty * unitCost;
-      const lineTax = lineSubtotal * (taxRate / 100);
-      grandTotal += lineSubtotal + lineTax;
-    }
-
-    const poNo = await getNextDocNumber(session.companyId, "PO");
-
-    const order = await prisma.purchaseOrder.create({
-      data: {
-        companyId: session.companyId,
-        poNo,
-        contactId,
-        transDate: new Date(transDate),
-        status: "DRAFT",
-        grandTotal,
+    const doc = await createFlowDoc(
+      session.companyId,
+      { userId: session.userId, name: session.name },
+      "pesanan-pembelian",
+      {
+        contactId: body.contactId,
+        transDate: body.transDate,
+        items: (body.items ?? []).map((i: Record<string, unknown>) => ({
+          productId: (i.productId as string) || null,
+          description: String(i.description ?? ""),
+          qty: Number(i.qty) || 0,
+          unitPrice: Number(i.unitCost) || 0,
+          taxRate: Number(i.taxRate) || 0,
+        })),
       },
-      include: {
-        contact: { select: { id: true, name: true } },
-      },
-    });
-
-    return NextResponse.json({ order }, { status: 201 });
+    );
+    return NextResponse.json({ order: doc }, { status: 201 });
   } catch (err: unknown) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Gagal membuat Purchase Order." },
-      { status: 400 }
+      { status: 400 },
     );
   }
 }

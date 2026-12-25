@@ -14,6 +14,8 @@ import {
 import { getOwnOpenShiftCashAccount } from "@/lib/pos-shift";
 import { getSalesGroups, normalizeSalesGroupDate } from "@/lib/sales-groups";
 import { getOverview } from "@/lib/overview";
+import { getFlowDoc, getFlowFormOptions, listFlowDocs } from "@/lib/document-flow";
+import { FLOW_KINDS, type FlowKind } from "@/lib/document-flow-core";
 import { getDocumentExtras, getDocumentExtrasMap, getDocumentTags } from "@/lib/document-extras";
 import {
   getDeductionAccounts,
@@ -86,6 +88,26 @@ const SCREENS = [
   "perusahaan",
   "akun",
   "penggajian",
+  "dokumen-penawaran",
+  "dokumen-penawaran-buat",
+  "dokumen-penawaran-detail",
+  "dokumen-penawaran-edit",
+  "dokumen-pemesanan",
+  "dokumen-pemesanan-buat",
+  "dokumen-pemesanan-detail",
+  "dokumen-pemesanan-edit",
+  "dokumen-pengiriman",
+  "dokumen-pengiriman-buat",
+  "dokumen-pengiriman-detail",
+  "dokumen-pengiriman-edit",
+  "dokumen-pesanan-pembelian",
+  "dokumen-pesanan-pembelian-buat",
+  "dokumen-pesanan-pembelian-detail",
+  "dokumen-pesanan-pembelian-edit",
+  "dokumen-pengiriman-pembelian",
+  "dokumen-pengiriman-pembelian-buat",
+  "dokumen-pengiriman-pembelian-detail",
+  "dokumen-pengiriman-pembelian-edit",
 ] as const;
 type Screen = (typeof SCREENS)[number];
 
@@ -128,6 +150,26 @@ const SCREEN_PERMISSION: Partial<Record<Screen, PagePermission>> = {
   perusahaan: "companies",
   akun: "accounts",
   penggajian: "payroll",
+  "dokumen-penawaran": "sales",
+  "dokumen-penawaran-buat": "sales",
+  "dokumen-penawaran-detail": "sales",
+  "dokumen-penawaran-edit": "sales",
+  "dokumen-pemesanan": "sales",
+  "dokumen-pemesanan-buat": "sales",
+  "dokumen-pemesanan-detail": "sales",
+  "dokumen-pemesanan-edit": "sales",
+  "dokumen-pengiriman": "sales",
+  "dokumen-pengiriman-buat": "sales",
+  "dokumen-pengiriman-detail": "sales",
+  "dokumen-pengiriman-edit": "sales",
+  "dokumen-pesanan-pembelian": "purchases",
+  "dokumen-pesanan-pembelian-buat": "purchases",
+  "dokumen-pesanan-pembelian-detail": "purchases",
+  "dokumen-pesanan-pembelian-edit": "purchases",
+  "dokumen-pengiriman-pembelian": "purchases",
+  "dokumen-pengiriman-pembelian-buat": "purchases",
+  "dokumen-pengiriman-pembelian-detail": "purchases",
+  "dokumen-pengiriman-pembelian-edit": "purchases",
 };
 
 // Screen tahap 4 yang datanya di stage4Bootstrap; sub-laporan +
@@ -410,6 +452,39 @@ async function stage3Bootstrap(
   const companyId = base.company.id;
   const shiftCashAccount = () =>
     isOwner ? Promise.resolve(null) : getOwnOpenShiftCashAccount(companyId, userId);
+
+  // Dokumen alur (Penawaran/Pemesanan/Pengiriman/Pesanan Pembelian/
+  // Pengiriman Pembelian): screen dokumen-<kind>[-buat|-detail|-edit],
+  // props sama persis halaman Worker-nya.
+  if (screen.startsWith("dokumen-")) {
+    const rest = screen.slice("dokumen-".length);
+    const kind = FLOW_KINDS.find(
+      (k) => rest === k || rest.startsWith(`${k}-`),
+    ) as FlowKind | undefined;
+    if (!kind) return notFound();
+    const mode = rest === kind ? "list" : rest.slice(kind.length + 1);
+    if (mode === "list") {
+      return NextResponse.json({ ...base, docs: await listFlowDocs(companyId, kind) });
+    }
+    if (mode === "buat") {
+      return NextResponse.json({
+        ...base,
+        options: await getFlowFormOptions(companyId, kind),
+        initialTransDate: new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10),
+      });
+    }
+    const doc = await getFlowDoc(companyId, kind, id);
+    if (!doc) return notFound();
+    if (mode === "detail") {
+      return NextResponse.json({ ...base, doc });
+    }
+    return NextResponse.json({
+      ...base,
+      doc,
+      options: await getFlowFormOptions(companyId, kind),
+      initialTransDate: doc.transDate.slice(0, 10),
+    });
+  }
 
   if (screen === "kehadiran" || screen === "riwayat-shift") {
     const shifts = await getRecentCashierShifts(companyId);
