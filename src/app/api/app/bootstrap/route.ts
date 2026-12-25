@@ -13,6 +13,12 @@ import {
 } from "@/lib/permissions";
 import { getOwnOpenShiftCashAccount } from "@/lib/pos-shift";
 import { getSalesGroups, normalizeSalesGroupDate } from "@/lib/sales-groups";
+import {
+  getDeductionAccounts,
+  getPaymentExtrasMap,
+  getPaymentTags,
+  previewNextPaymentNo,
+} from "@/lib/payment-extras";
 import { getRecentCashierShifts } from "@/lib/cashier-shifts";
 import { getTrialBalance } from "@/lib/accounting";
 import { getLatestPurchaseCostsByProduct, getLatestPurchaseCostsByStock, stockCostKey } from "@/lib/stock-cost";
@@ -366,18 +372,26 @@ type Allocation = {
   };
 };
 
-function mapPayments(allocations: Allocation[]) {
-  return allocations.map((a) => ({
-    id: a.id,
-    allocatedAmount: Number(a.allocatedAmount),
-    payment: {
-      id: a.payment.id,
-      paymentNo: a.payment.paymentNo,
-      paymentDate: a.payment.paymentDate.toISOString(),
-      amount: Number(a.payment.amount),
-      method: a.payment.method,
-    },
-  }));
+async function mapPayments(allocations: Allocation[]) {
+  const extras = await getPaymentExtrasMap(allocations.map((a) => a.payment.id));
+  return allocations.map((a) => {
+    const extra = extras.get(a.payment.id);
+    return {
+      id: a.id,
+      allocatedAmount: Number(a.allocatedAmount),
+      payment: {
+        id: a.payment.id,
+        paymentNo: a.payment.paymentNo,
+        paymentDate: a.payment.paymentDate.toISOString(),
+        amount: Number(a.payment.amount),
+        method: a.payment.method,
+        reference: extra?.reference ?? null,
+        tag: extra?.tag ?? null,
+        deductionAmount: extra?.deductionAmount ?? 0,
+        attachmentName: extra?.attachmentName ?? null,
+      },
+    };
+  });
 }
 
 async function stage3Bootstrap(
@@ -647,9 +661,12 @@ async function stage3Bootstrap(
           lineTotal: Number(it.lineTotal),
         })),
       },
-      payments: mapPayments(allocations),
+      payments: await mapPayments(allocations),
       cashAccounts,
       initialDate: todayAndDue().initialDate,
+      nextPaymentNo: await previewNextPaymentNo(companyId),
+      deductionAccounts: await getDeductionAccounts(companyId, "OUT"),
+      paymentTags: await getPaymentTags(companyId),
       shiftCashAccount: await shiftCashAccount(),
     });
   }
@@ -767,9 +784,12 @@ async function stage3Bootstrap(
           amount: Number(it.amount),
         })),
       },
-      payments: mapPayments(allocations),
+      payments: await mapPayments(allocations),
       cashAccounts,
       initialDate: todayAndDue().initialDate,
+      nextPaymentNo: await previewNextPaymentNo(companyId),
+      deductionAccounts: await getDeductionAccounts(companyId, "OUT"),
+      paymentTags: await getPaymentTags(companyId),
       shiftCashAccount: await shiftCashAccount(),
     });
   }
@@ -913,9 +933,12 @@ async function stage3Bootstrap(
         lineTotal: Number(it.lineTotal),
       })),
     },
-    payments: mapPayments(allocations),
+    payments: await mapPayments(allocations),
     cashAccounts,
     initialDate: todayAndDue().initialDate,
+    nextPaymentNo: await previewNextPaymentNo(companyId),
+    deductionAccounts: await getDeductionAccounts(companyId, "IN"),
+    paymentTags: await getPaymentTags(companyId),
   });
 }
 

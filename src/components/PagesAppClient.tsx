@@ -788,6 +788,9 @@ function PembelianDetailInner() {
         initialDate={data.initialDate}
         isOwner={data.isOwner}
         shiftCashAccount={data.shiftCashAccount}
+        nextPaymentNo={data.nextPaymentNo}
+        deductionAccounts={data.deductionAccounts}
+        paymentTags={data.paymentTags}
       />
     </Shell>
   );
@@ -902,6 +905,9 @@ function PenjualanDetailInner() {
         payments={data.payments}
         cashAccounts={data.cashAccounts}
         initialDate={data.initialDate}
+        nextPaymentNo={data.nextPaymentNo}
+        deductionAccounts={data.deductionAccounts}
+        paymentTags={data.paymentTags}
       />
     </Shell>
   );

@@ -4,6 +4,12 @@ import { InvoiceDetailClient } from "@/components/InvoiceDetailClient";
 import { requirePageSession } from "@/lib/require-page-session";
 import { getCashBankAccountsWithBalance } from "@/lib/accounting";
 import { prisma } from "@/lib/prisma";
+import {
+  getDeductionAccounts,
+  getPaymentExtrasMap,
+  getPaymentTags,
+  previewNextPaymentNo,
+} from "@/lib/payment-extras";
 
 
 export default async function SalesInvoiceDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -24,6 +30,14 @@ export default async function SalesInvoiceDetailPage({ params }: { params: Promi
   ]);
 
   if (!invoice) notFound();
+
+  const [paymentExtras, nextPaymentNo, deductionAccounts, paymentTags] =
+    await Promise.all([
+      getPaymentExtrasMap(allocations.map((a: { payment: { id: string } }) => a.payment.id)),
+      previewNextPaymentNo(company.id),
+      getDeductionAccounts(company.id, "IN"),
+      getPaymentTags(company.id),
+    ]);
 
   return (
     <AppShell companyName={company.name} userName={session.name} isDemo={company.isDemo} isOwner={isOwner}>
@@ -65,10 +79,17 @@ export default async function SalesInvoiceDetailPage({ params }: { params: Promi
             paymentDate: a.payment.paymentDate.toISOString(),
             amount: Number(a.payment.amount),
             method: a.payment.method,
+            reference: paymentExtras.get(a.payment.id)?.reference ?? null,
+            tag: paymentExtras.get(a.payment.id)?.tag ?? null,
+            deductionAmount: paymentExtras.get(a.payment.id)?.deductionAmount ?? 0,
+            attachmentName: paymentExtras.get(a.payment.id)?.attachmentName ?? null,
           },
         }))}
         cashAccounts={cashAccounts}
         initialDate={new Date().toISOString().slice(0, 10)}
+        nextPaymentNo={nextPaymentNo}
+        deductionAccounts={deductionAccounts}
+        paymentTags={paymentTags}
       />
     </AppShell>
   );

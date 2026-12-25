@@ -1,6 +1,12 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import {
+  getDeductionAccounts,
+  getPaymentExtrasMap,
+  getPaymentTags,
+  previewNextPaymentNo,
+} from "@/lib/payment-extras";
 import { getChannelSettings } from "@/lib/channel-settings-server";
 import { deleteInvoicesSafely } from "@/lib/invoice-delete";
 import { rebuildWarehouseStockAvgCosts } from "@/lib/stock-cost";
@@ -50,7 +56,26 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
           lineTotal: Number(it.lineTotal),
         })),
       },
-      payments,
+      payments: await (async () => {
+        const extras = await getPaymentExtrasMap(payments.map((a: { payment: { id: string } }) => a.payment.id));
+        return payments.map((a: (typeof payments)[number]) => ({
+          ...a,
+          allocatedAmount: Number(a.allocatedAmount),
+          payment: {
+            ...a.payment,
+            amount: Number(a.payment.amount),
+            reference: extras.get(a.payment.id)?.reference ?? null,
+            tag: extras.get(a.payment.id)?.tag ?? null,
+            deductionAmount: extras.get(a.payment.id)?.deductionAmount ?? 0,
+            attachmentName: extras.get(a.payment.id)?.attachmentName ?? null,
+          },
+        }));
+      })(),
+      paymentForm: {
+        nextPaymentNo: await previewNextPaymentNo(session.companyId),
+        deductionAccounts: await getDeductionAccounts(session.companyId, "OUT"),
+        paymentTags: await getPaymentTags(session.companyId),
+      },
     });
   } catch (err) {
     console.error("[GET /api/purchases/invoices/[id]]", err);

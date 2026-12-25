@@ -2,14 +2,13 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
 import { ArrowLeft, Pencil, Printer, Trash2 } from "lucide-react";
-import { CurrencyInput } from "@/components/CurrencyInput";
-import { PrintableDocument } from "@/components/PrintableDocument";
 import {
-  LockedShiftCashAccount,
-  NoShiftCashNotice,
-} from "@/components/ShiftCashAccountField";
+  PaymentFormCard,
+  type PaymentAccountOption,
+  type PaymentFormValues,
+} from "@/components/PaymentFormCard";
+import { PrintableDocument } from "@/components/PrintableDocument";
 
 interface PaymentHistory {
   id: string;
@@ -20,6 +19,10 @@ interface PaymentHistory {
     paymentDate: string;
     amount: number;
     method: string;
+    reference?: string | null;
+    tag?: string | null;
+    deductionAmount?: number;
+    attachmentName?: string | null;
   };
 }
 
@@ -58,66 +61,48 @@ export function BillDetailClient({
   initialDate,
   isOwner,
   shiftCashAccount,
+  nextPaymentNo,
+  deductionAccounts = [],
+  paymentTags = [],
 }: {
   company: { name: string; address: string | null; phone: string | null; email: string | null };
   bill: BillDetail;
   payments: PaymentHistory[];
-  cashAccounts: Array<{ id: string; name: string; balance: number }>;
+  cashAccounts: Array<{ id: string; code?: string; name: string; balance: number }>;
   initialDate: string;
   isOwner: boolean;
+  nextPaymentNo?: string;
+  deductionAccounts?: PaymentAccountOption[];
+  paymentTags?: string[];
   // Akun kas shift OPEN milik kasir ini; null = belum buka shift (pembayaran
   // tunai diblokir). Owner tidak memakainya: tetap memilih akun kas manual.
   shiftCashAccount: { id: string; name: string } | null;
 }) {
   const router = useRouter();
-  const [ownerCashAccountId, setOwnerCashAccountId] = useState(cashAccounts[0]?.id || "");
-  // Kasir tidak memilih akun kas: otomatis akun kas shift aktif.
-  const cashAccountId = isOwner ? ownerCashAccountId : shiftCashAccount?.id || "";
   const cashierBlocked = !isOwner && !shiftCashAccount;
-  const [paymentDate, setPaymentDate] = useState(initialDate);
-  const [amount, setAmount] = useState(String(Math.round(bill.balanceDue)));
-  const [reference, setReference] = useState("");
-  const [method, setMethod] = useState(isOwner ? "Transfer Bank" : "Tunai");
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
 
-  useEffect(() => {
-    setAmount(String(Math.round(bill.balanceDue)));
-  }, [bill.balanceDue]);
-
-  async function handlePay(e: React.FormEvent) {
-    e.preventDefault();
-    setError("");
+  async function handlePay(values: PaymentFormValues): Promise<string | null> {
     if (cashierBlocked) {
-      setError("Shift belum dibuka. Buka shift dulu di Kasir POS untuk membayar tunai dari akun kas shift aktif.");
-      return;
+      return "Shift belum dibuka. Buka shift dulu di Kasir POS untuk membayar tunai dari akun kas shift aktif.";
     }
-    if (!cashAccountId) {
-      setError("Akun kas pembayaran belum tersedia.");
-      return;
-    }
-    setLoading(true);
-    try {
-      const res = await fetch(`/api/purchases/invoices/${bill.id}/payment`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          cashAccountId,
-          paymentDate,
-          amount: Number(amount),
-          method: reference ? `${method} (${reference})` : method,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.error || "Gagal mencatat pembayaran.");
-        return;
-      }
-      setReference("");
-      router.refresh();
-    } finally {
-      setLoading(false);
-    }
+    const form = new FormData();
+    form.set("cashAccountId", values.cashAccountId);
+    form.set("paymentDate", values.paymentDate);
+    form.set("amount", String(values.amount));
+    form.set("method", values.method);
+    form.set("reference", values.reference);
+    form.set("tag", values.tag);
+    form.set("deductionAmount", String(values.deductionAmount));
+    form.set("deductionAccountId", values.deductionAccountId);
+    if (values.attachment) form.set("attachment", values.attachment);
+    const res = await fetch(`/api/purchases/invoices/${bill.id}/payment`, {
+      method: "POST",
+      body: form,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return data.error || "Gagal mencatat pembayaran.";
+    router.refresh();
+    return null;
   }
 
   async function handleDelete() {
@@ -333,118 +318,32 @@ export function BillDetailClient({
         </div>
       </div>
 
-      {/* Inline Kirim Pembayaran Card (Gaya Kledo) */}
       {(bill.status === "OPEN" || bill.status === "PARTIAL") && (
-        <form onSubmit={handlePay} className="bg-white rounded-xl border border-slate-200 p-6 space-y-5">
-          <h2 className="text-base font-bold text-slate-900 pb-3 border-b border-slate-100">
-            Kirim pembayaran
-          </h2>
-          {error && <div className="p-3 rounded-lg bg-red-50 text-red-700 text-xs">{error}</div>}
-          {cashierBlocked && <NoShiftCashNotice action="membayar tagihan pembelian ini" />}
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                <span className="text-red-500">*</span> Total Dibayar
-              </label>
-              <CurrencyInput
-                value={amount}
-                onValueChange={setAmount}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-right"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Nomor</label>
-              <input
-                disabled
-                value="Otomatis (PAY-...)"
-                className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-slate-50 text-slate-500"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                <span className="text-red-500">*</span> Tgl. Pembayaran
-              </label>
-              <input
-                type="date"
-                required
-                value={paymentDate}
-                onChange={(e) => setPaymentDate(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                <span className="text-red-500">*</span> Dibayar Dari
-              </label>
-              {isOwner ? (
-                <select
-                  value={ownerCashAccountId}
-                  onChange={(e) => setOwnerCashAccountId(e.target.value)}
-                  className="w-full px-3 py-2 border border-blue-400 rounded-lg text-sm bg-white"
-                >
-                  {cashAccounts.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name} ({money(a.balance)})
-                    </option>
-                  ))}
-                </select>
-              ) : shiftCashAccount ? (
-                <LockedShiftCashAccount
-                  name={shiftCashAccount.name}
-                  balance={cashAccounts.find((a) => a.id === shiftCashAccount.id)?.balance}
-                />
-              ) : (
-                <div className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-slate-50 text-slate-500">
-                  Belum ada shift aktif
-                </div>
-              )}
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Referensi</label>
-              <input
-                value={reference}
-                onChange={(e) => setReference(e.target.value)}
-                placeholder="Referensi"
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Metode</label>
-              {isOwner ? (
-                <select
-                  value={method}
-                  onChange={(e) => setMethod(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
-                >
-                  <option value="Transfer Bank">Transfer Bank</option>
-                  <option value="Tunai">Tunai</option>
-                </select>
-              ) : (
-                // Kasir membayar dari kas shift: metodenya selalu Tunai.
-                <div className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-slate-50 text-slate-700">
-                  Tunai
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="flex flex-col items-end gap-3 pt-3 border-t border-slate-100">
-            <div className="flex items-center gap-12 text-sm font-bold text-slate-900">
-              <span>Total</span>
-              <span>{numFmt(Number(amount) || 0)}</span>
-            </div>
-            <button
-              type="submit"
-              disabled={loading || cashierBlocked || !(Number(amount) > 0)}
-              className="px-5 py-2.5 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-50"
-            >
-              {loading ? "Menyimpan..." : "+ Tambah Pembayaran"}
-            </button>
-          </div>
-        </form>
+        <PaymentFormCard
+          title="Kirim pembayaran"
+          accountLabel="Dibayar Dari"
+          cashAccounts={cashAccounts}
+          lockedAccount={
+            !isOwner && shiftCashAccount
+              ? {
+                  id: shiftCashAccount.id,
+                  name: shiftCashAccount.name,
+                  code: cashAccounts.find((a) => a.id === shiftCashAccount.id)?.code,
+                }
+              : null
+          }
+          initialAmount={bill.balanceDue}
+          initialDate={initialDate}
+          nextPaymentNo={nextPaymentNo}
+          deductionAccounts={deductionAccounts}
+          paymentTags={paymentTags}
+          disabledReason={
+            cashierBlocked
+              ? "Shift belum dibuka. Buka shift dulu di Kasir POS untuk membayar tunai dari akun kas shift aktif."
+              : null
+          }
+          onSubmit={handlePay}
+        />
       )}
 
       {/* Riwayat Pembayaran */}
@@ -460,6 +359,10 @@ export function BillDetailClient({
                 <th className="px-4 py-2">No. Pembayaran</th>
                 <th className="px-4 py-2">Tanggal</th>
                 <th className="px-4 py-2">Metode</th>
+                <th className="px-4 py-2">Referensi</th>
+                <th className="px-4 py-2">Tag</th>
+                <th className="px-4 py-2 text-right">Pemotongan</th>
+                <th className="px-4 py-2">Attachment</th>
                 <th className="px-4 py-2 text-right">Jumlah</th>
               </tr>
             </thead>
@@ -471,6 +374,23 @@ export function BillDetailClient({
                     {new Date(p.payment.paymentDate).toLocaleDateString("id-ID")}
                   </td>
                   <td className="px-4 py-2.5 text-slate-700">{p.payment.method}</td>
+                  <td className="px-4 py-2.5 text-slate-600">{p.payment.reference || "-"}</td>
+                  <td className="px-4 py-2.5 text-slate-600">{p.payment.tag || "-"}</td>
+                  <td className="px-4 py-2.5 text-right text-slate-600">
+                    {p.payment.deductionAmount ? money(p.payment.deductionAmount) : "-"}
+                  </td>
+                  <td className="px-4 py-2.5">
+                    {p.payment.attachmentName ? (
+                      <a
+                        href={`/api/payments/${p.payment.id}/attachment`}
+                        className="font-medium text-blue-600 hover:underline"
+                      >
+                        {p.payment.attachmentName}
+                      </a>
+                    ) : (
+                      <span className="text-slate-400">-</span>
+                    )}
+                  </td>
                   <td className="px-4 py-2.5 text-right font-semibold text-emerald-600">
                     {money(p.allocatedAmount)}
                   </td>
@@ -488,7 +408,20 @@ export function BillDetailClient({
                     <div className="font-mono text-xs text-blue-700">{p.payment.paymentNo}</div>
                     <div className="text-xs text-slate-500 mt-0.5">
                       {new Date(p.payment.paymentDate).toLocaleDateString("id-ID")} · {p.payment.method}
+                      {p.payment.reference ? ` · Ref: ${p.payment.reference}` : ""}
+                      {p.payment.tag ? ` · Tag: ${p.payment.tag}` : ""}
+                      {p.payment.deductionAmount
+                        ? ` · Pemotongan: ${money(p.payment.deductionAmount)}`
+                        : ""}
                     </div>
+                    {p.payment.attachmentName && (
+                      <a
+                        href={`/api/payments/${p.payment.id}/attachment`}
+                        className="mt-0.5 block text-xs font-medium text-blue-600"
+                      >
+                        {p.payment.attachmentName}
+                      </a>
+                    )}
                   </div>
                   <div className="font-semibold text-sm text-emerald-600 whitespace-nowrap">
                     {money(p.allocatedAmount)}

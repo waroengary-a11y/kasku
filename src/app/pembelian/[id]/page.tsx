@@ -4,6 +4,12 @@ import { BillDetailClient } from "@/components/BillDetailClient";
 import { requirePageSession } from "@/lib/require-page-session";
 import { getCashBankAccountsWithBalance } from "@/lib/accounting";
 import { prisma } from "@/lib/prisma";
+import {
+  getDeductionAccounts,
+  getPaymentExtrasMap,
+  getPaymentTags,
+  previewNextPaymentNo,
+} from "@/lib/payment-extras";
 import { getOwnOpenShiftCashAccount } from "@/lib/pos-shift";
 
 
@@ -29,6 +35,14 @@ export default async function PurchaseBillDetailPage({ params }: { params: Promi
   const shiftCashAccount = isOwner
     ? null
     : await getOwnOpenShiftCashAccount(company.id, session.userId);
+
+  const [paymentExtras, nextPaymentNo, deductionAccounts, paymentTags] =
+    await Promise.all([
+      getPaymentExtrasMap(allocations.map((a: { payment: { id: string } }) => a.payment.id)),
+      previewNextPaymentNo(company.id),
+      getDeductionAccounts(company.id, "OUT"),
+      getPaymentTags(company.id),
+    ]);
 
   return (
     <AppShell companyName={company.name} userName={session.name} isDemo={company.isDemo} isOwner={isOwner}>
@@ -69,10 +83,17 @@ export default async function PurchaseBillDetailPage({ params }: { params: Promi
             paymentDate: a.payment.paymentDate.toISOString(),
             amount: Number(a.payment.amount),
             method: a.payment.method,
+            reference: paymentExtras.get(a.payment.id)?.reference ?? null,
+            tag: paymentExtras.get(a.payment.id)?.tag ?? null,
+            deductionAmount: paymentExtras.get(a.payment.id)?.deductionAmount ?? 0,
+            attachmentName: paymentExtras.get(a.payment.id)?.attachmentName ?? null,
           },
         }))}
         cashAccounts={cashAccounts}
         initialDate={new Date().toISOString().slice(0, 10)}
+        nextPaymentNo={nextPaymentNo}
+        deductionAccounts={deductionAccounts}
+        paymentTags={paymentTags}
         isOwner={isOwner}
         shiftCashAccount={shiftCashAccount}
       />
