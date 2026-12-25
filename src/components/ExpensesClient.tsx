@@ -409,7 +409,7 @@ export function ExpensesClient({
       <div className="hidden lg:block space-y-4">
         <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4 shadow-xs">
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <h1 className="text-[25px] font-bold leading-tight text-slate-900">Biaya</h1>
+            <h1 className="text-[32px] font-bold leading-tight text-slate-900">Biaya</h1>
             <div className="flex flex-wrap items-center gap-2">
               <Link prefetch={false} href="/laporan" className={kledoBtn}>
                 <BarChart3 className="h-4 w-4 text-slate-500" />

@@ -1250,7 +1250,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
                 ))}
               </div>
               {desktopBackHref && (
-                <Link prefetch={false} href={desktopBackHref} className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-amber-600">
+                <Link prefetch={false} href={desktopBackHref} className="inline-flex h-[38px] w-[104px] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-orange-500 text-sm font-semibold text-white transition hover:bg-orange-600">
                   <ArrowLeft size={16} /> Kembali
                 </Link>
               )}

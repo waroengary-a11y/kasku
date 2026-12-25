@@ -321,7 +321,7 @@ export function InvoiceFormClient({
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
       <div className="flex items-center justify-between">
-        <h1 className="text-[25px] font-bold leading-tight text-slate-900">
+        <h1 className="text-[32px] font-bold leading-tight text-slate-900">
           {mode === "edit" ? `Edit Tagihan ${initialNo}` : "Tambah Tagihan"}
         </h1>
         {onCancel ? (

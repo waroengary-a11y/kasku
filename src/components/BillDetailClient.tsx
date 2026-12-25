@@ -130,10 +130,10 @@ export function BillDetailClient({
   }
 
   const statusColors: Record<string, string> = {
-    OPEN: "bg-blue-100 text-blue-800",
-    PARTIAL: "bg-orange-100 text-orange-800",
-    PAID: "bg-green-100 text-green-800",
-    VOID: "bg-red-100 text-red-800",
+    OPEN: "text-blue-700",
+    PARTIAL: "text-orange-600",
+    PAID: "text-green-700",
+    VOID: "text-red-700",
   };
   const statusLabels: Record<string, string> = {
     OPEN: "Belum Lunas",
@@ -179,8 +179,8 @@ export function BillDetailClient({
           <KembaliButton href="/pembelian" label="Kembali" />
           <div>
             <div className="flex items-center gap-2.5">
-              <h1 className="text-2xl font-bold text-slate-900 font-mono">{bill.billNo}</h1>
-              <span className={`text-xs px-2.5 py-0.5 rounded-full font-semibold ${statusColors[bill.status] || "bg-slate-100"}`}>
+              <h1 className="text-[32px] font-bold leading-tight text-slate-900">{bill.billNo}</h1>
+              <span className={`text-[15px] font-semibold ${statusColors[bill.status] || "text-slate-600"}`}>
                 {statusLabels[bill.status] || bill.status}
               </span>
             </div>
@@ -201,7 +201,7 @@ export function BillDetailClient({
           />
           <button
             onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white border border-slate-300 text-sm text-slate-700 hover:bg-slate-50"
+            className="inline-flex h-[38px] items-center gap-1.5 px-3.5 rounded-lg bg-white border border-slate-300 text-sm text-slate-700 hover:bg-slate-50"
           >
             <Printer className="w-4 h-4" />
             Print
@@ -209,7 +209,7 @@ export function BillDetailClient({
           {bill.status !== "VOID" && (
             <Link prefetch={false}
               href={`/pembelian/${bill.id}/edit`}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white border border-slate-300 text-sm text-slate-700 hover:bg-slate-50"
+              className="inline-flex h-[38px] items-center gap-1.5 px-3.5 rounded-lg bg-white border border-slate-300 text-sm text-slate-700 hover:bg-slate-50"
             >
               <Pencil className="w-4 h-4" />
               Edit
@@ -218,7 +218,7 @@ export function BillDetailClient({
           {bill.status !== "VOID" && (
             <button
               onClick={handleDelete}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700 hover:bg-red-100"
+              className="inline-flex h-[38px] items-center gap-1.5 px-3.5 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700 hover:bg-red-100"
             >
               <Trash2 className="w-4 h-4" />
               Hapus
@@ -307,7 +307,7 @@ export function BillDetailClient({
         </div>
 
         <div className="flex justify-end">
-          <div className="w-full max-w-sm space-y-2 text-sm">
+          <div className="w-full max-w-[420px] space-y-2 text-sm">
             <div className="flex justify-between py-1.5 border-b border-slate-100">
               <span className="font-medium text-slate-600">Sub Total</span>
               <span className="font-semibold">{numFmt(bill.subtotal)}</span>

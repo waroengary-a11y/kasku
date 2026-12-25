@@ -73,7 +73,7 @@ export function OverviewClient({ data }: { data: OverviewData }) {
     <div className="space-y-4">
       <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <h1 className="text-[25px] font-bold leading-tight text-slate-900">
+          <h1 className="text-[32px] font-bold leading-tight text-slate-900">
             Overview {sales ? "Penjualan" : "Pembelian"}
           </h1>
           <div className="flex flex-wrap items-center gap-2">

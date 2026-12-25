@@ -689,7 +689,7 @@ export function SalesClient({
       <div className="hidden lg:block bg-white rounded-xl border border-slate-200 p-5 space-y-4 shadow-xs">
       {/* Header Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-[25px] font-bold leading-tight text-slate-900">Tagihan</h1>
+        <h1 className="text-[32px] font-bold leading-tight text-slate-900">Tagihan</h1>
         <div className="flex flex-wrap items-center gap-2">
           <Link prefetch={false}
             href="/laporan"

@@ -65,7 +65,7 @@ export function KembaliButton({ href, label }: { href: string; label: string }) 
     <Link
       prefetch={false}
       href={href}
-      className="inline-flex h-[38px] w-[104px] items-center justify-center gap-1.5 rounded-lg bg-orange-500 text-sm font-semibold text-white hover:bg-orange-600"
+      className="inline-flex h-[38px] w-[104px] items-center justify-center gap-1.5 rounded-lg bg-orange-500 text-sm font-semibold text-white hover:bg-orange-600 lg:hidden"
     >
       <ArrowLeft className="h-4 w-4" />
       {label}

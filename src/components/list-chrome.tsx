@@ -19,9 +19,9 @@ import {
 } from "lucide-react";
 
 export const kledoBtn =
-  "inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-[13px] font-medium text-slate-700 hover:bg-slate-50";
+  "inline-flex h-[38px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-[13px] font-medium text-slate-700 hover:bg-slate-50";
 export const kledoBtnPrimary =
-  "inline-flex h-9 items-center gap-1.5 rounded-lg bg-blue-600 px-4 text-[13px] font-semibold text-white hover:bg-blue-700";
+  "inline-flex h-[38px] items-center gap-1.5 rounded-lg bg-blue-600 px-4 text-[13px] font-semibold text-white hover:bg-blue-700";
 
 export function PanduanButton({ title, steps }: { title: string; steps: string[] }) {
   const [open, setOpen] = useState(false);
@@ -59,7 +59,7 @@ export function OverflowMenu({
       <button
         type="button"
         aria-label="Menu lainnya"
-        className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-600 hover:bg-slate-50"
+        className="inline-flex h-[38px] w-[38px] items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-600 hover:bg-slate-50"
         onClick={() => setOpen((v) => !v)}
       >
         <MoreVertical className="h-4 w-4" />
