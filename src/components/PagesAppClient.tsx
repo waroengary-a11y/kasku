@@ -822,6 +822,7 @@ function PembelianDetailInner() {
         deductionAccounts={data.deductionAccounts}
         paymentTags={data.paymentTags}
         meta={data.meta}
+        pantau={data.pantau}
       />
     </Shell>
   );
@@ -874,6 +875,7 @@ function BiayaDetailInner() {
         isOwner={data.isOwner}
         shiftCashAccount={data.shiftCashAccount}
         meta={data.meta}
+        pantau={data.pantau}
       />
     </Shell>
   );
@@ -941,6 +943,7 @@ function PenjualanDetailInner() {
         deductionAccounts={data.deductionAccounts}
         paymentTags={data.paymentTags}
         meta={data.meta}
+        pantau={data.pantau}
       />
     </Shell>
   );

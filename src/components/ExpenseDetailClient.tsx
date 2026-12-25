@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Pencil, Printer, Trash2 } from "lucide-react";
 import { CurrencyInput } from "@/components/CurrencyInput";
 import {
   LockedShiftCashAccount,
@@ -11,24 +10,27 @@ import {
 } from "@/components/ShiftCashAccountField";
 import {
   DetailShareOverflow,
-  DocumentMetaDisplay,
   KembaliButton,
   PantauLog,
+  metaEntries,
 } from "@/components/DetailHeaderActions";
+import {
+  BuatBiayaButton,
+  DetailCard,
+  DetailTitle,
+  KirimTagihanButton,
+  MetaGrid,
+  PrintDropdown,
+  SortTh,
+  SummaryBlock,
+  TransaksiCard,
+  numFmt,
+  type TransaksiPayment,
+} from "@/components/DocumentDetailKledo";
+import { formatDDMMYYYY, type PantauData } from "@/lib/document-detail-core";
 import type { DocumentMeta } from "@/lib/document-meta-core";
 
-
-interface PaymentHistory {
-  id: string;
-  allocatedAmount: number;
-  payment: {
-    id: string;
-    paymentNo: string;
-    paymentDate: string;
-    amount: number;
-    method: string;
-  };
-}
+type PaymentHistory = TransaksiPayment;
 
 interface ExpenseDetail {
   id: string;
@@ -40,7 +42,7 @@ interface ExpenseDetail {
   status: string;
   grandTotal: number;
   paidAmount: number;
-  contact: { id: string; name: string } | null;
+  contact: { id: string; name: string; email?: string | null; phone?: string | null } | null;
   items: Array<{
     id: string;
     accountName: string;
@@ -52,8 +54,6 @@ interface ExpenseDetail {
 const money = (v: number) =>
   new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(v || 0);
 
-const numFmt = (v: number) => Math.round(Number(v) || 0).toLocaleString("id-ID");
-
 export function ExpenseDetailClient({
   expense,
   payments,
@@ -62,6 +62,7 @@ export function ExpenseDetailClient({
   isOwner,
   shiftCashAccount,
   meta,
+  pantau,
 }: {
   expense: ExpenseDetail;
   payments: PaymentHistory[];
@@ -72,6 +73,7 @@ export function ExpenseDetailClient({
   // tunai diblokir). Owner tidak memakainya: tetap memilih akun kas manual.
   shiftCashAccount: { id: string; name: string } | null;
   meta?: DocumentMeta | null;
+  pantau?: PantauData | null;
 }) {
   const router = useRouter();
   const balanceDue = Math.max(0, expense.grandTotal - expense.paidAmount);
@@ -125,161 +127,137 @@ export function ExpenseDetailClient({
     router.refresh();
   }
 
+  const accountNameById = new Map(cashAccounts.map((a) => [a.id, a.name]));
+  const metaRows: Array<[string, React.ReactNode]> = [
+    [
+      "Kontak",
+      expense.contact ? (
+        <Link key="kontak" prefetch={false} href="/kontak" className="text-blue-600 hover:underline">
+          {expense.contact.name}
+        </Link>
+      ) : (
+        "—"
+      ),
+    ],
+    ["Nomor", expense.expenseNo],
+    ["Tgl. Transaksi", formatDDMMYYYY(expense.transDate)],
+    ["Tgl. Jatuh Tempo", formatDDMMYYYY(expense.dueDate)],
+    ...(expense.reference ? [["Referensi", expense.reference] as [string, React.ReactNode]] : []),
+    ...(expense.tag ? [["Tag", expense.tag] as [string, React.ReactNode]] : []),
+    ...metaEntries("biaya", expense.id, meta, "Penerima"),
+  ];
+
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <KembaliButton href="/biaya" label="Kembali" />
-          <div>
-            <div className="flex items-center gap-2.5">
-              <h1 className="text-[32px] font-bold leading-tight text-slate-900">{expense.expenseNo}</h1>
-              <span
-                className={`text-[15px] font-semibold ${expense.status === "VOID" ? "text-red-700" : expense.status === "PAID" ? "text-green-700" : "text-blue-700"}`}
-              >
-                {expense.status === "VOID" ? "Dibatalkan" : expense.status === "PAID" ? "Lunas" : "Belum Lunas"}
-              </span>
-            </div>
-            <p className="text-xs text-slate-500">
-              Kontak: {expense.contact?.name || "Tanpa Kontak"}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <DetailShareOverflow
-            slug="biaya"
-            id={expense.id}
-            docNo={expense.expenseNo}
-            contactName={expense.contact?.name}
-            contactEmail={meta?.email}
-            grandTotal={expense.grandTotal}
-            status={expense.status}
-          />
-          <button
-            onClick={() => window.print()}
-            className="inline-flex h-[38px] items-center gap-1.5 px-3.5 rounded-lg bg-white border border-slate-300 text-sm text-slate-700 hover:bg-slate-50"
-          >
-            <Printer className="w-4 h-4" />
-            Print
-          </button>
-          {expense.paidAmount === 0 && expense.status !== "VOID" && (
-            <Link prefetch={false}
-              href={`/biaya/${expense.id}/edit`}
-              className="inline-flex h-[38px] items-center gap-1.5 px-3.5 rounded-lg bg-white border border-slate-300 text-sm text-slate-700 hover:bg-slate-50"
-            >
-              <Pencil className="w-4 h-4" />
-              Edit
-            </Link>
-          )}
-          <button
-            onClick={handleDelete}
-            className="inline-flex h-[38px] items-center gap-1.5 px-3.5 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700 hover:bg-red-100"
-          >
-            <Trash2 className="w-4 h-4" />
-            Hapus
-          </button>
-        </div>
+    <div className="space-y-4 print:hidden">
+      <div className="space-y-3">
+        <KembaliButton href="/biaya" label="Kembali" />
+        <DetailTitle title={`Detil Biaya ${expense.expenseNo}`} />
       </div>
 
-      {/* Detail Card */}
-      <div className="bg-white rounded-[28px] border border-slate-200 p-6 space-y-6">
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 text-sm pb-4 border-b border-slate-100">
-          <div>
-            <div className="text-xs text-slate-400">Kontak</div>
-            <div className="font-semibold text-blue-600">{expense.contact?.name || "—"}</div>
-          </div>
-          <div>
-            <div className="text-xs text-slate-400">Tanggal Transaksi</div>
-            <div className="font-medium text-slate-900">
-              {new Date(expense.transDate).toLocaleDateString("id-ID")}
-            </div>
-          </div>
-          <div>
-            <div className="text-xs text-slate-400">Jatuh Tempo</div>
-            <div className="font-medium text-slate-900">
-              {expense.dueDate ? new Date(expense.dueDate).toLocaleDateString("id-ID") : "—"}
-            </div>
-          </div>
-          <div>
-            <div className="text-xs text-slate-400">Referensi</div>
-            <div className="font-medium text-slate-900">{expense.reference || "—"}</div>
-          </div>
-          <div>
-            <div className="text-xs text-slate-400">Tag</div>
-            <div className="font-medium text-slate-900">{expense.tag || "—"}</div>
-          </div>
-        </div>
-
-        <DocumentMetaDisplay slug="biaya" id={expense.id} meta={meta} contactLabel="Penerima" />
-
-        <table className="w-full text-sm">
-          <thead className="bg-slate-50 border-b border-slate-200 text-left text-xs text-slate-500">
-            <tr>
-              <th className="px-4 py-2.5">Akun Biaya</th>
-              <th className="px-4 py-2.5">Deskripsi</th>
-              <th className="px-4 py-2.5 text-right">Jumlah</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {expense.items.map((it) => (
-              <tr key={it.id}>
-                <td className="px-4 py-3 text-blue-600 font-medium">{it.accountName}</td>
-                <td className="px-4 py-3 text-slate-800">{it.description}</td>
-                <td className="px-4 py-3 text-right font-medium">{numFmt(it.amount)}</td>
+      <DetailCard
+        status={expense.status}
+        actions={
+          <>
+            <BuatBiayaButton
+              prefill={{
+                contactId: expense.contact?.id || null,
+                reference: expense.expenseNo,
+                tag: expense.tag || "",
+                items: expense.items.map((it) => ({
+                  description: it.description,
+                  amount: Math.round(it.amount),
+                })),
+              }}
+            />
+            <DetailShareOverflow
+              slug="biaya"
+              id={expense.id}
+              docNo={expense.expenseNo}
+              contactName={expense.contact?.name}
+              contactEmail={meta?.email || expense.contact?.email}
+              contactPhone={expense.contact?.phone}
+              grandTotal={expense.grandTotal}
+              status={expense.status}
+              editHref={
+                expense.paidAmount === 0 && expense.status !== "VOID"
+                  ? `/biaya/${expense.id}/edit`
+                  : null
+              }
+              onDelete={handleDelete}
+              middleActions={
+                <>
+                  <PrintDropdown docNo={expense.expenseNo} />
+                  <KirimTagihanButton
+                    phone={expense.contact?.phone}
+                    docNo={expense.expenseNo}
+                    contactName={expense.contact?.name}
+                    grandTotal={expense.grandTotal}
+                    balanceDue={balanceDue}
+                    dueDate={expense.dueDate}
+                  />
+                </>
+              }
+            />
+          </>
+        }
+      >
+        <MetaGrid entries={metaRows} />
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="bg-[#fafafa]">
+              <tr className="border-b border-slate-100">
+                <SortTh className="w-[35%]">Akun Biaya</SortTh>
+                <SortTh className="w-[45%]">Deskripsi</SortTh>
+                <SortTh right className="w-[20%]">Jumlah</SortTh>
               </tr>
-            ))}
-          </tbody>
-        </table>
-
-        <div className="flex justify-end">
-          <div className="w-full max-w-[420px] space-y-2 text-sm">
-            <div className="flex justify-between py-1.5 border-b border-slate-100 font-bold text-slate-900">
-              <span>Total</span>
-              <span>{numFmt(expense.grandTotal)}</span>
-            </div>
-            {expense.paidAmount > 0 && (
-              <div className="flex justify-between py-1.5 border-b border-slate-100 text-emerald-600 font-medium">
-                <span>Sudah Dibayar</span>
-                <span>{numFmt(expense.paidAmount)}</span>
-              </div>
-            )}
-            <div className="flex justify-between py-2 text-lg font-bold text-slate-900">
-              <span>Sisa Tagihan Biaya</span>
-              <span>{numFmt(balanceDue)}</span>
-            </div>
-          </div>
+            </thead>
+            <tbody>
+              {expense.items.map((it) => (
+                <tr key={it.id} className="border-b border-slate-100">
+                  <td className="px-4 py-3.5 font-medium text-blue-600">{it.accountName}</td>
+                  <td className="px-4 py-3.5 text-slate-800">{it.description}</td>
+                  <td className="px-4 py-3.5 text-right text-slate-900">{numFmt(it.amount)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
-      </div>
+        <SummaryBlock
+          grandTotal={expense.grandTotal}
+          payments={payments}
+          accountNameById={accountNameById}
+          balanceDue={balanceDue}
+        />
+      </DetailCard>
 
-      {/* Inline Kirim Pembayaran */}
       {expense.status !== "PAID" && balanceDue > 0 && (
-        <form onSubmit={handlePay} className="bg-white rounded-xl border border-slate-200 p-6 space-y-5">
-          <h2 className="text-base font-bold text-slate-900 pb-3 border-b border-slate-100">
+        <form onSubmit={handlePay} className="space-y-5 rounded-[10px] border border-slate-200 bg-white p-6">
+          <h2 className="border-b border-slate-100 pb-3 text-base font-bold text-slate-900">
             Bayar biaya
           </h2>
-          {error && <div className="p-3 rounded-lg bg-red-50 text-red-700 text-xs">{error}</div>}
+          {error && <div className="rounded-lg bg-red-50 p-3 text-xs text-red-700">{error}</div>}
           {cashierBlocked && <NoShiftCashNotice action="membayar biaya ini" />}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
+              <label className="mb-1 block text-xs font-medium text-slate-700">
                 <span className="text-red-500">*</span> Total Dibayar
               </label>
               <CurrencyInput
                 value={amount}
                 onValueChange={setAmount}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-right"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-right text-sm"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Nomor</label>
+              <label className="mb-1 block text-xs font-medium text-slate-700">Nomor</label>
               <input
                 disabled
                 value="Otomatis (PAY-...)"
-                className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-slate-50 text-slate-500"
+                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-500"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
+              <label className="mb-1 block text-xs font-medium text-slate-700">
                 <span className="text-red-500">*</span> Tgl. Pembayaran
               </label>
               <input
@@ -287,18 +265,18 @@ export function ExpenseDetailClient({
                 required
                 value={paymentDate}
                 onChange={(e) => setPaymentDate(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
+              <label className="mb-1 block text-xs font-medium text-slate-700">
                 <span className="text-red-500">*</span> Dibayar Dari
               </label>
               {isOwner ? (
                 <select
                   value={ownerCashAccountId}
                   onChange={(e) => setOwnerCashAccountId(e.target.value)}
-                  className="w-full px-3 py-2 border border-blue-400 rounded-lg text-sm bg-white"
+                  className="w-full rounded-lg border border-blue-400 bg-white px-3 py-2 text-sm"
                 >
                   {cashAccounts.map((a) => (
                     <option key={a.id} value={a.id}>
@@ -312,13 +290,13 @@ export function ExpenseDetailClient({
                   balance={cashAccounts.find((a) => a.id === shiftCashAccount.id)?.balance}
                 />
               ) : (
-                <div className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-slate-50 text-slate-500">
+                <div className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-500">
                   Belum ada shift aktif
                 </div>
               )}
             </div>
           </div>
-          <div className="flex flex-col items-end gap-3 pt-3 border-t border-slate-100">
+          <div className="flex flex-col items-end gap-3 border-t border-slate-100 pt-3">
             <div className="flex items-center gap-12 text-sm font-bold text-slate-900">
               <span>Total</span>
               <span>{numFmt(Number(amount) || 0)}</span>
@@ -326,7 +304,7 @@ export function ExpenseDetailClient({
             <button
               type="submit"
               disabled={loading || cashierBlocked || !(Number(amount) > 0)}
-              className="px-5 py-2.5 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-50"
+              className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
             >
               {loading ? "Menyimpan..." : "+ Tambah Pembayaran"}
             </button>
@@ -334,40 +312,13 @@ export function ExpenseDetailClient({
         </form>
       )}
 
-      {/* Riwayat Pembayaran */}
-      <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-3">
-        <h2 className="font-bold text-slate-900">Riwayat Pembayaran</h2>
-        {payments.length === 0 ? (
-          <p className="text-sm text-slate-500">Belum ada pembayaran terpisah untuk biaya ini.</p>
-        ) : (
-          <table className="w-full text-sm">
-            <thead className="bg-slate-50 border-b border-slate-200 text-left text-xs text-slate-500 uppercase">
-              <tr>
-                <th className="px-4 py-2">No. Pembayaran</th>
-                <th className="px-4 py-2">Tanggal</th>
-                <th className="px-4 py-2">Metode</th>
-                <th className="px-4 py-2 text-right">Jumlah</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {payments.map((p) => (
-                <tr key={p.id}>
-                  <td className="px-4 py-2.5 font-mono text-xs text-blue-700">{p.payment.paymentNo}</td>
-                  <td className="px-4 py-2.5 text-slate-600">
-                    {new Date(p.payment.paymentDate).toLocaleDateString("id-ID")}
-                  </td>
-                  <td className="px-4 py-2.5 text-slate-700">{p.payment.method}</td>
-                  <td className="px-4 py-2.5 text-right font-semibold text-emerald-600">
-                    {money(p.allocatedAmount)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
+      <TransaksiCard
+        payments={payments}
+        transactionLabel="Kirim Pembayaran Biaya"
+        emptyText="Belum ada pembayaran terpisah untuk biaya ini."
+      />
 
-      <PantauLog slug="biaya" id={expense.id} docNo={expense.expenseNo} transDate={expense.transDate} />
+      <PantauLog pantau={pantau} />
     </div>
   );
 }

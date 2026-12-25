@@ -6,6 +6,7 @@ import { getCashBankAccountsWithBalance } from "@/lib/accounting";
 import { prisma } from "@/lib/prisma";
 import { getDocumentExtras } from "@/lib/document-extras";
 import { getDocumentMeta } from "@/lib/document-meta";
+import { getDetailPantau } from "@/lib/detail-extras";
 import {
   getDeductionAccounts,
   getPaymentExtrasMap,
@@ -21,7 +22,10 @@ export default async function SalesInvoiceDetailPage({ params }: { params: Promi
   const [invoice, allocations, cashAccounts] = await Promise.all([
     prisma.salesInvoice.findFirst({
       where: { id, companyId: company.id },
-      include: { contact: true, items: true },
+      include: {
+        contact: true,
+        items: { include: { product: { select: { sku: true, name: true, unit: true } } } },
+      },
     }),
     prisma.paymentAllocation.findMany({
       where: { targetType: "SALES_INVOICE", targetId: id },
@@ -73,6 +77,7 @@ export default async function SalesInvoiceDetailPage({ params }: { params: Promi
             unitPrice: Number(it.unitPrice),
             taxRate: Number(it.taxRate),
             lineTotal: Number(it.lineTotal),
+            product: it.product,
           })),
         }}
         payments={allocations.map((a) => ({
@@ -84,6 +89,7 @@ export default async function SalesInvoiceDetailPage({ params }: { params: Promi
             paymentDate: a.payment.paymentDate.toISOString(),
             amount: Number(a.payment.amount),
             method: a.payment.method,
+            cashAccountId: a.payment.cashAccountId,
             reference: paymentExtras.get(a.payment.id)?.reference ?? null,
             tag: paymentExtras.get(a.payment.id)?.tag ?? null,
             deductionAmount: paymentExtras.get(a.payment.id)?.deductionAmount ?? 0,
@@ -95,6 +101,7 @@ export default async function SalesInvoiceDetailPage({ params }: { params: Promi
         nextPaymentNo={nextPaymentNo}
         deductionAccounts={deductionAccounts}
         paymentTags={paymentTags}
+        pantau={await getDetailPantau(company.id, "penjualan", invoice.id)}
       />
     </AppShell>
   );

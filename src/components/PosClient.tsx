@@ -696,6 +696,12 @@ export function PosClient({
   // di mobile + desktop. Dari tombol + baris keranjang, pilihan dan
   // catatan baris itu terisi lagi (qty mulai 1 untuk tambahan baru).
   function addToCart(p: ProductItem, prefill?: CartItem) {
+    // Harga Dasar kosong (sellPrice 0, tanpa UP) tidak boleh dijual Rp0.
+    if (getProductPriceInfo(p).payPrice <= 0) {
+      setError(`Harga ${p.name} belum diisi. Isi Harga Dasar di Pusat Harga dulu sebelum menjual menu ini.`);
+      return;
+    }
+    setError("");
     const groups = getProductVariantGroups(p.id, channelSettings, channel);
     if (groups.length > 0) {
       setVariantModalProduct(p);
@@ -789,6 +795,10 @@ export function PosClient({
   // (kombinasi sama menggabung qty, kombinasi beda jadi baris baru);
   // produk tanpa variasi qty++ seperti biasa.
   function incrementItem(it: CartItem) {
+    if (getProductPriceInfo(it.product).payPrice <= 0) {
+      setError(`Harga ${it.product.name} belum diisi. Isi Harga Dasar di Pusat Harga dulu sebelum menjual menu ini.`);
+      return;
+    }
     if (getProductVariantGroups(it.product.id, channelSettings, channel).length > 0) {
       addToCart(it.product, it);
       return;
@@ -1191,7 +1201,7 @@ export function PosClient({
       </header>
 
       {/* Desktop Top Bar Kasir */}
-      <header className="hidden lg:flex print:hidden bg-white border-b border-slate-200 px-4 py-3 items-center justify-between sticky top-0 z-30">
+      <header className="hidden lg:flex print:hidden bg-white border-b border-slate-200 px-3 py-2 items-center gap-3 sticky top-0 z-30">
         <div className="flex items-center gap-2.5 min-w-0">
           <Link prefetch={false}
             href="/home"
@@ -1207,12 +1217,81 @@ export function PosClient({
                 {company.name}
               </span>
             </div>
-            <p className="text-xs text-slate-500 truncate">Pilih produk untuk membuat transaksi</p>
           </div>
         </div>
 
+        {/* Tanggal Owner + Kas Tunai/Riwayat menyatu satu baris header */}
+        {isOwner && (
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setOwnerTransDate(jakartaTodayOnly())}
+              className={`min-h-9 rounded-xl px-2.5 text-xs font-bold ${ownerDateIsToday ? "bg-blue-600 text-white" : "border border-slate-200 bg-white text-slate-700"}`}
+            >
+              Hari Ini
+            </button>
+            <button
+              type="button"
+              onClick={() => setOwnerTransDate(shiftDateOnly(jakartaTodayOnly(), -1))}
+              className={`hidden min-h-9 rounded-xl px-2.5 text-xs font-bold xl:block ${ownerTransDate === shiftDateOnly(jakartaTodayOnly(), -1) ? "bg-blue-600 text-white" : "border border-slate-200 bg-white text-slate-700"}`}
+            >
+              Kemarin
+            </button>
+            <input
+              type="date"
+              value={ownerTransDate}
+              max={jakartaTodayOnly()}
+              onChange={(e) => { if (e.target.value) setOwnerTransDate(e.target.value); }}
+              aria-label="Tanggal transaksi"
+              title={ownerDateIsToday ? "Tanggal transaksi" : `Tanggal transaksi: ${formatDateOnlyId(ownerTransDate)} (bukan hari ini)`}
+              className={`min-h-9 rounded-xl border px-2 text-xs font-semibold ${ownerDateIsToday ? "border-slate-200 bg-white text-slate-800" : "border-amber-300 bg-amber-50 text-amber-800"}`}
+            />
+          </div>
+        )}
+
         {/* Tipe Pelanggan / Channel Selector & Akun */}
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="ml-auto flex items-center gap-2 min-w-0">
+          {channel === "offline" && (
+            activeShift?.status === "OPEN" && activeShift.cashAccountName ? (
+              <span
+                title="Akun kas tunai dikunci selama shift ini aktif"
+                className="inline-flex min-h-9 max-w-[180px] items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-xs font-semibold text-slate-700"
+              >
+                <Wallet size={15} className="shrink-0 text-blue-600" />
+                <span className="truncate">{activeShift.cashAccountName}</span>
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setCashPickerOpen(true)}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                <Wallet size={15} className="shrink-0 text-blue-600" />
+                <span className="hidden xl:inline">Kas Tunai</span>
+              </button>
+            )
+          )}
+          <button
+            type="button"
+            onClick={() => void openPosHistory()}
+            title="Riwayat POS"
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            <ReceiptText size={15} className="shrink-0 text-blue-600" />
+            <span className="hidden xl:inline">Riwayat POS</span>
+          </button>
+          {activeShift?.status === "OPEN" && (activeShift.cashierId === cashierId || isOwner) && (
+            <button
+              type="button"
+              onClick={() => void beginCloseShift(false)}
+              disabled={shiftBusy}
+              title="Tutup Shift"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-2.5 text-xs font-semibold text-amber-800 hover:bg-amber-100"
+            >
+              <Wallet size={15} className="shrink-0" />
+              <span className="hidden xl:inline">Tutup Shift</span>
+            </button>
+          )}
           <div className="flex items-center bg-slate-100 p-1 rounded-2xl border border-slate-200 min-w-0">
             <Users className="w-4 h-4 text-slate-500 ml-2 mr-1 hidden md:block" />
             <div className="flex gap-1 overflow-x-auto no-scrollbar">
@@ -1280,7 +1359,7 @@ export function PosClient({
       {/* Tanggal transaksi khusus Owner: input susulan tanggal lampau.
           Kasir tidak melihat bar ini. */}
       {isOwner && (
-        <section className="print:hidden border-b border-slate-200 bg-white px-3 py-2.5 sm:px-4">
+        <section className="print:hidden border-b border-slate-200 bg-white px-3 py-2.5 sm:px-4 lg:hidden">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[11px] font-extrabold uppercase tracking-wide text-slate-500">
               Tanggal Transaksi
@@ -1317,7 +1396,7 @@ export function PosClient({
       )}
 
       {/* Cash account and POS history have their own toolbar, separate from channel navigation. */}
-      <section className="print:hidden hidden lg:block border-b border-slate-200 bg-white px-3 py-2.5 sm:px-4">
+      <section className="print:hidden hidden border-b border-slate-200 bg-white px-3 py-2.5 sm:px-4">
         <div className="grid w-full grid-cols-2 gap-2 lg:flex lg:items-center lg:justify-end">
           {channel === "offline" && (
             activeShift?.status === "OPEN" && activeShift.cashAccountName ? (
@@ -1639,7 +1718,7 @@ export function PosClient({
       {/* Main Content: 2 Kolom (Katalog Menu + Keranjang Kasir) */}
       <div className="print:hidden flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
         {/* Kolom Kiri: Katalog Menu / Produk */}
-        <div className="flex-1 overflow-y-auto lg:p-6 lg:space-y-4">
+        <div className="flex-1 overflow-y-auto lg:p-4 lg:space-y-3">
           {/* Channel Info Banner jika channel ojol */}
           {activeChannelCfg && activeChannelCfg.commissionPct > 0 && (
             <div className="hidden lg:flex bg-blue-50 border border-blue-200 text-blue-800 text-xs px-4 py-2.5 rounded-2xl items-center justify-between">
@@ -1653,8 +1732,8 @@ export function PosClient({
           )}
 
           {/* Search + Category Filter */}
-          <div className="lg:space-y-3 lg:sticky lg:top-0 lg:z-10 lg:-mt-1 lg:pt-1 lg:bg-slate-100">
-            <div className="flex gap-2 px-3 pt-3 pb-1 lg:p-0">
+          <div className="lg:flex lg:items-center lg:gap-2 lg:sticky lg:top-0 lg:z-10 lg:-mt-1 lg:pt-1 lg:pb-1 lg:bg-slate-100">
+            <div className="flex gap-2 px-3 pt-3 pb-1 lg:w-[320px] lg:shrink-0 lg:p-0">
               <div className="relative flex-1">
                 <Search className="hidden lg:block w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
@@ -1662,7 +1741,7 @@ export function PosClient({
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Cari produk atau SKU..."
-                  className="w-full pl-3.5 pr-4 py-3 lg:pl-10 bg-white border border-slate-200 rounded-2xl text-sm shadow-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600"
+                  className="w-full pl-3.5 pr-4 py-3 lg:py-2 lg:pl-10 bg-white border border-slate-200 rounded-2xl lg:rounded-xl text-sm shadow-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600"
                 />
               </div>
               <button
@@ -1676,7 +1755,7 @@ export function PosClient({
             </div>
 
             {/* Category Pills */}
-            <div className="flex gap-2 overflow-x-auto px-3 py-1.5 lg:p-0 lg:pb-1 no-scrollbar">
+            <div className="flex gap-2 overflow-x-auto px-3 py-1.5 lg:min-w-0 lg:flex-1 lg:p-0 no-scrollbar">
               <button
                 type="button"
                 onClick={() => setSelectedCat("all")}
@@ -1803,7 +1882,7 @@ export function PosClient({
           )}
 
           {/* Mobile uses compact list rows; desktop keeps product cards. */}
-          <div className="hidden lg:grid lg:grid-cols-4 gap-3">
+          <div className="hidden lg:grid lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-2.5">
             {filteredProducts.map((p) => {
               const lines = cart.filter((it) => it.product.id === p.id);
               const inCartQty = lines.reduce((s, it) => s + it.qty, 0);
@@ -1813,11 +1892,11 @@ export function PosClient({
                 <div
                   key={p.id}
                   onClick={() => addToCart(p)}
-                  className={`bg-white rounded-xl sm:rounded-2xl border p-2.5 sm:p-3.5 shadow-xs flex flex-row sm:flex-col sm:justify-between items-center sm:items-stretch gap-3 sm:gap-0 cursor-pointer transition active:scale-[0.98] select-none hover:border-blue-300 relative ${
+                  className={`bg-white rounded-xl border p-2.5 shadow-xs flex flex-col justify-between items-stretch gap-0 cursor-pointer transition active:scale-[0.98] select-none hover:border-blue-300 relative ${
                     inCart ? "border-blue-500 ring-2 ring-blue-500/20" : "border-slate-200"
                   }`}
                 >
-                  <div className="h-16 w-16 sm:h-auto sm:w-auto sm:mb-3 sm:aspect-[4/3] shrink-0 overflow-hidden rounded-lg sm:rounded-xl bg-slate-100">
+                  <div className="mb-2 aspect-[16/10] shrink-0 overflow-hidden rounded-lg bg-slate-100">
                     {p.imageKey ? (
                       // The private R2 object is streamed through an authenticated same-origin route.
                       // eslint-disable-next-line @next/next/no-img-element
@@ -1829,7 +1908,12 @@ export function PosClient({
                         className="h-full w-full object-cover"
                       />
                     ) : (
-                      <div className="flex h-full items-center justify-center text-xs text-slate-400">Foto menu</div>
+                      <div className="flex h-full flex-col items-center justify-center gap-1 bg-gradient-to-br from-blue-50 to-slate-100 text-blue-300">
+                        <UtensilsCrossed size={26} />
+                        <span className="text-[11px] font-extrabold tracking-wide text-slate-400">
+                          {p.name.split(" ").filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase()}
+                        </span>
+                      </div>
                     )}
                   </div>
                   {inCart && (
@@ -1864,19 +1948,27 @@ export function PosClient({
                       <Plus className="h-5 w-5" />
                     </button>
                   </div>
-                  <div className="hidden sm:block">
-                    <span className="text-[10px] font-semibold text-slate-400 block truncate">
-                      {p.categoryName}
-                    </span>
-                    <h3 className="font-bold text-slate-900 text-sm mt-0.5 line-clamp-2 leading-tight">
+                  <div>
+                    {p.categoryName && p.categoryName !== "Lainnya" && (
+                      <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 block truncate">
+                        {p.categoryName}
+                      </span>
+                    )}
+                    <h3 className="min-h-[34px] font-bold text-slate-900 text-[13px] mt-0.5 line-clamp-2 leading-tight">
                       {p.name}
                     </h3>
                   </div>
-                  <div className="hidden sm:flex mt-3 pt-2 border-t border-slate-100 items-center justify-between">
-                    <div>
+                  <div className="mt-1.5 flex items-center justify-between gap-1.5">
+                    <div className="min-w-0">
+                      {priceInfo.payPrice <= 0 ? (
+                        <span className="inline-flex items-center gap-1 rounded-lg bg-[#ffedd5] px-2 py-1 text-[11px] font-bold text-[#c2410c]">
+                          <AlertTriangle size={12} /> Harga belum diisi
+                        </span>
+                      ) : (
                       <span className="font-extrabold text-blue-600 text-sm block">
                         {fmtIDR(priceInfo.autoDiscountRp > 0 ? priceInfo.payPrice : priceInfo.price)}
                       </span>
+                      )}
                       {priceInfo.hasPromoStrike ? (
                         <span className="text-[10px] text-slate-400 line-through block">
                           {fmtIDR(priceInfo.originalPrice)}
@@ -1894,10 +1986,11 @@ export function PosClient({
                           event.stopPropagation();
                           addToCart(p);
                         }}
-                        className="flex items-center gap-1.5 rounded-full bg-[#dbeafe] px-3.5 py-[9px] text-sm font-extrabold text-[#2563eb] hover:bg-blue-100"
+                        className={`flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-[13px] font-extrabold ${priceInfo.payPrice <= 0 ? "cursor-not-allowed bg-slate-100 text-slate-400" : "bg-[#dbeafe] text-[#2563eb] hover:bg-blue-100"}`}
                         aria-label={`Tambah ${p.name}`}
+                        aria-disabled={priceInfo.payPrice <= 0}
                       >
-                        <ShoppingCart size={16} /> Tambah
+                        <ShoppingCart size={15} /> Tambah
                       </button>
                     ) : (
                       <div className="flex shrink-0 items-center gap-1 rounded-full bg-[#dbeafe] p-1" onClick={(event) => event.stopPropagation()}>
@@ -1905,18 +1998,18 @@ export function PosClient({
                           type="button"
                           aria-label={`Kurangi ${p.name}`}
                           onClick={() => lines[0] && updateQty(lines[0].cartKey, -1)}
-                          className="flex h-8 w-8 items-center justify-center rounded-full bg-[#eff6ff] text-[#2563eb]"
+                          className="flex h-7 w-7 items-center justify-center rounded-full bg-[#eff6ff] text-[#2563eb]"
                         >
-                          <Minus size={18} />
+                          <Minus size={16} />
                         </button>
                         <span className="min-w-6 text-center text-[15px] font-extrabold text-slate-900">{inCartQty}</span>
                         <button
                           type="button"
                           aria-label={`Tambah ${p.name}`}
                           onClick={() => (lines[0] ? incrementItem(lines[0]) : addToCart(p))}
-                          className="flex h-8 w-8 items-center justify-center rounded-full bg-[#eff6ff] text-[#2563eb]"
+                          className="flex h-7 w-7 items-center justify-center rounded-full bg-[#eff6ff] text-[#2563eb]"
                         >
-                          <Plus size={18} />
+                          <Plus size={16} />
                         </button>
                       </div>
                     )}
@@ -1937,7 +2030,7 @@ export function PosClient({
           role={mobileCartOpen ? "dialog" : undefined}
           aria-modal={mobileCartOpen || undefined}
           aria-labelledby="pos-cart-title"
-          className={`${mobileCartOpen ? "inset-0 h-[100dvh] translate-y-0 rounded-none border-0 pt-[env(safe-area-inset-top)] lg:border-l" : "inset-x-0 bottom-0 h-[min(92vh,860px)] translate-y-full rounded-t-[1.75rem] border-t lg:translate-y-0 lg:border-t-0 lg:border-l"} fixed lg:static lg:inset-auto w-full lg:w-[420px] lg:h-full lg:min-h-0 border-slate-200 ${mobileCheckoutStep === "payment" ? "bg-[#eef2ff]" : "bg-white"} lg:bg-white lg:rounded-none flex flex-col shadow-2xl lg:shadow-lg z-[60] lg:z-40 transition-transform duration-300`}
+          className={`${mobileCartOpen ? "inset-0 h-[100dvh] translate-y-0 rounded-none border-0 pt-[env(safe-area-inset-top)] lg:border-l" : "inset-x-0 bottom-0 h-[min(92vh,860px)] translate-y-full rounded-t-[1.75rem] border-t lg:translate-y-0 lg:border-t-0 lg:border-l"} fixed lg:static lg:inset-auto w-full lg:w-[400px] lg:h-full lg:min-h-0 border-slate-200 ${mobileCheckoutStep === "payment" ? "bg-[#eef2ff]" : "bg-white"} lg:bg-white lg:rounded-none flex flex-col shadow-2xl lg:shadow-lg z-[60] lg:z-40 transition-transform duration-300`}
         >
           {/* Header Tinjau/Pembayaran mobile sama APK */}
           <div className={`shrink-0 bg-[#1d4ed8] px-3 pt-3 text-white lg:hidden ${mobileCheckoutStep === "review" ? "pb-7" : "pb-3"}`}>
@@ -1963,7 +2056,7 @@ export function PosClient({
               </div>
             </div>
           </div>
-          <div className="hidden lg:block shrink-0 border-b border-slate-200 bg-white lg:p-3.5">
+          <div className="hidden lg:block shrink-0 border-b border-slate-200 bg-white lg:px-3.5 lg:py-2.5">
             {!mobileCartOpen && <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-slate-200 lg:hidden" />}
             <div className="flex items-center justify-between gap-3 px-4 py-3 lg:p-0">
               <div className="flex min-w-0 items-center gap-3">
@@ -2119,7 +2212,7 @@ export function PosClient({
               </div>
             </div>
 
-            <div className="hidden lg:block space-y-3 p-4 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
+            <div className="hidden lg:block space-y-2 p-3 lg:min-h-[150px] lg:flex-1 lg:overflow-y-auto">
             {cart.map((it) => {
               const currentPrice = it.customPrice ?? getProductPrice(it.product);
               const lineRaw = currentPrice * it.qty;
@@ -2129,11 +2222,11 @@ export function PosClient({
               return (
                 <div
                   key={it.cartKey}
-                  className="space-y-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm"
+                  className="space-y-2 rounded-xl border border-slate-200 bg-white p-3 shadow-sm"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0 flex-1">
-                      <div className="truncate text-sm font-semibold text-slate-900">
+                      <div className="line-clamp-2 text-sm font-semibold leading-tight text-slate-900">
                         {it.product.name}
                       </div>
                       {it.variantsLabel && (
@@ -2172,7 +2265,7 @@ export function PosClient({
                   </div>
 
                   {/* Kontrol Qty, Diskon Item (%), dan Total Line */}
-                  <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                  <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-2">
                     <div className="inline-flex shrink-0 items-center rounded-xl border border-slate-200 bg-white">
                       <button
                         type="button"
@@ -2510,7 +2603,7 @@ export function PosClient({
             </div>
 
             {/* Form pembayaran desktop; tombol bayar tetap di footer. */}
-            <div className="hidden lg:block space-y-3 border-t border-slate-200 bg-white px-4 py-3 lg:shrink-0">
+            <div className="hidden lg:block space-y-2 border-t border-slate-200 bg-white px-3.5 py-2.5 lg:shrink-0">
             <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-sm lg:hidden">
               <div>
                 <p className="font-semibold text-slate-800">Ringkasan pesanan</p>
@@ -2540,18 +2633,13 @@ export function PosClient({
                   id="pos-payment-method"
                   value={paymentMethod}
                   onChange={(event) => setPaymentMethod(event.target.value)}
-                  className="min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-semibold text-slate-800 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                  className="min-h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-800 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                 >
                   <option value="Tunai">Tunai / Cash</option>
                   <option value="QRIS">QRIS</option>
                   <option value="Transfer Bank">Transfer Bank</option>
                   <option value="Kartu Debit">Kartu Debit</option>
                 </select>
-                <p className="text-[11px] leading-4 text-slate-500">
-                  {paymentMethod === "Tunai"
-                    ? (isOwner ? "Pembayaran tunai masuk ke akun kas yang dipilih." : "Pembayaran tunai mengikuti shift kasir yang aktif.")
-                    : "Akun penerimaan ditentukan otomatis dari pemetaan pembayaran."}
-                </p>
                 {cart.length > 0 && !selectedPaymentAccount && (
                   <p role="alert" className="rounded-lg bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
                     {paymentMethod === "Tunai"
@@ -2581,7 +2669,7 @@ export function PosClient({
             {/* Diskon Tambahan / Voucher Kasir & Diskon Ongkir */}
             {cart.length > 0 && (
               <div className="space-y-2">
-                <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5">
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5">
                   <div className="flex min-w-0 items-center gap-2 text-sm font-medium text-slate-700">
                     <Tag className="h-4 w-4 shrink-0 text-blue-600" />
                     <span>Diskon tambahan</span>
@@ -2593,7 +2681,7 @@ export function PosClient({
                     onChange={(e) => setExtraDiscountTotal(Number(e.target.value))}
                     placeholder="0"
                     aria-label="Diskon tambahan dalam rupiah"
-                    className="min-h-10 w-32 rounded-lg border border-slate-300 bg-white px-3 text-right text-sm font-semibold outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                    className="min-h-9 w-28 rounded-lg border border-slate-300 bg-white px-3 text-right text-sm font-semibold outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                   />
                 </div>
 
@@ -2621,7 +2709,7 @@ export function PosClient({
                   onChange={(e) => setOrderNotes(e.target.value)}
                   placeholder="Catatan pesanan (mis. Meja 4 / nama pelanggan)..."
                   aria-label="Catatan pesanan"
-                  className="min-h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs text-slate-700 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-100"
+                  className="min-h-9 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs text-slate-700 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-100"
                 />
               </div>
             )}
@@ -2632,13 +2720,13 @@ export function PosClient({
                 <label htmlFor="pos-tendered" className="block text-xs font-semibold text-slate-700">
                   Uang Diterima
                 </label>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <div className="grid grid-cols-4 gap-1.5">
                   {quickCashOptions.map((amt) => (
                     <button
                       key={amt}
                       type="button"
                       onClick={() => setTendered(amt)}
-                      className={`min-h-10 rounded-xl border px-2 text-xs font-semibold transition ${
+                      className={`min-h-9 rounded-xl border px-1 text-[11px] font-semibold transition ${
                         tendered === amt
                           ? "border-blue-600 bg-blue-600 text-white"
                           : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
@@ -2657,7 +2745,7 @@ export function PosClient({
                   value={tendered || ""}
                   onChange={(e) => setTendered(Number(e.target.value))}
                   placeholder={`Minimal ${fmtIDR(grandTotal)}`}
-                  className="min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-right text-base font-semibold text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                  className="min-h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-right text-sm font-semibold text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                 />
               </div>
             )}
@@ -2758,7 +2846,7 @@ export function PosClient({
             )}
           </footer>
 
-          <footer className="hidden lg:block shrink-0 space-y-2 border-t border-slate-200 bg-white px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-[0_-8px_20px_rgba(15,23,42,0.05)]">
+          <footer className="hidden lg:block shrink-0 space-y-1.5 border-t border-slate-200 bg-white px-3.5 pt-2.5 pb-3 shadow-[0_-8px_20px_rgba(15,23,42,0.05)]">
             {totalDiscountAmount > 0 && (
               <div className="flex items-center justify-between text-xs font-medium text-rose-600">
                 <span>Total potongan</span>
@@ -2793,7 +2881,7 @@ export function PosClient({
               type="button"
               disabled={loading || cart.length === 0 || (channel === "offline" && !selectedPaymentAccount) || (channel === "offline" && paymentMethod === "Tunai" && tendered > 0 && tendered < netTotalToReceive)}
               onClick={handleCheckout}
-              className={`min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-blue-600 px-4 py-3 text-sm font-bold text-white shadow-lg shadow-blue-600/20 transition hover:bg-blue-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none ${mobileCartOpen && mobileCheckoutStep === "review" ? "hidden lg:flex" : "flex"}`}
+              className={`min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white shadow-lg shadow-blue-600/20 transition hover:bg-blue-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none ${mobileCartOpen && mobileCheckoutStep === "review" ? "hidden lg:flex" : "flex"}`}
             >
               {loading ? "Memproses pembayaran…" : `Bayar & Simpan · ${fmtIDR(netTotalToReceive)}`}
             </button>

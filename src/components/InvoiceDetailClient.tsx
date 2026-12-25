@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Pencil, Printer, Trash2 } from "lucide-react";
 import {
   PaymentFormCard,
   type PaymentAccountOption,
@@ -11,28 +10,30 @@ import {
 import { PrintableDocument } from "@/components/PrintableDocument";
 import {
   DetailShareOverflow,
-  DocumentMetaDisplay,
   KembaliButton,
   PantauLog,
+  metaEntries,
 } from "@/components/DetailHeaderActions";
+import {
+  BuatBiayaButton,
+  DetailCard,
+  DetailTitle,
+  ItemsTable,
+  KirimTagihanButton,
+  MetaGrid,
+  PrintDropdown,
+  SummaryBlock,
+  TransaksiCard,
+  type TransaksiPayment,
+} from "@/components/DocumentDetailKledo";
+import {
+  formatDDMMYYYY,
+  itemDiscountPct,
+  type PantauData,
+} from "@/lib/document-detail-core";
 import type { DocumentMeta } from "@/lib/document-meta-core";
 
-
-interface PaymentHistory {
-  id: string;
-  allocatedAmount: number;
-  payment: {
-    id: string;
-    paymentNo: string;
-    paymentDate: string;
-    amount: number;
-    method: string;
-    reference?: string | null;
-    tag?: string | null;
-    deductionAmount?: number;
-    attachmentName?: string | null;
-  };
-}
+type PaymentHistory = TransaksiPayment;
 
 interface InvoiceDetail {
   id: string;
@@ -56,13 +57,9 @@ interface InvoiceDetail {
     unitPrice: number;
     taxRate: number;
     lineTotal: number;
+    product?: { sku: string; name: string; unit: string } | null;
   }>;
 }
-
-const money = (v: number) =>
-  new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(v || 0);
-
-const numFmt = (v: number) => Math.round(Number(v) || 0).toLocaleString("id-ID");
 
 export function InvoiceDetailClient({
   company,
@@ -74,6 +71,7 @@ export function InvoiceDetailClient({
   deductionAccounts = [],
   paymentTags = [],
   meta,
+  pantau,
 }: {
   company: { name: string; address: string | null; phone: string | null; email: string | null };
   invoice: InvoiceDetail;
@@ -84,6 +82,7 @@ export function InvoiceDetailClient({
   deductionAccounts?: PaymentAccountOption[];
   paymentTags?: string[];
   meta?: DocumentMeta | null;
+  pantau?: PantauData | null;
 }) {
   const router = useRouter();
 
@@ -120,20 +119,35 @@ export function InvoiceDetailClient({
     router.refresh();
   }
 
-  const statusColors: Record<string, string> = {
-    OPEN: "text-blue-700",
-    PARTIAL: "text-orange-600",
-    PAID: "text-green-700",
-    VOID: "text-red-700",
-  };
-  const statusLabels: Record<string, string> = {
-    OPEN: "Belum Lunas",
-    PARTIAL: "Dibayar Sebagian",
-    PAID: "Lunas",
-    VOID: "Dibatalkan",
-  };
-
-  const totalQty = invoice.items.reduce((s, it) => s + Number(it.qty), 0);
+  const totalQty = invoice.items.reduce((sum, it) => sum + Number(it.qty), 0);
+  const accountNameById = new Map(cashAccounts.map((a) => [a.id, a.name]));
+  const potongan = invoice.subtotal + invoice.taxTotal - invoice.grandTotal;
+  const extraRows = [
+    ...(potongan > 0
+      ? [{ label: "Potongan / Komisi / Diskon", amount: potongan, negative: true }]
+      : []),
+    ...(invoice.taxTotal > 0 ? [{ label: "Pajak", amount: invoice.taxTotal }] : []),
+  ];
+  const metaRows: Array<[string, React.ReactNode]> = [
+    [
+      "Pelanggan",
+      <Link key="pelanggan" prefetch={false} href="/kontak" className="text-blue-600 hover:underline">
+        {invoice.contact.name}
+      </Link>,
+    ],
+    ["Nomor", invoice.invoiceNo],
+    ["Tgl. Transaksi", formatDDMMYYYY(invoice.transDate)],
+    ["Tgl. Jatuh Tempo", formatDDMMYYYY(invoice.dueDate)],
+    ...(invoice.reference ? [["Referensi", invoice.reference] as [string, React.ReactNode]] : []),
+    ...(invoice.tag ? [["Tag", invoice.tag] as [string, React.ReactNode]] : []),
+    ...metaEntries("penjualan", invoice.id, meta, "Pelanggan"),
+  ];
+  if (!meta?.warehouseName) {
+    metaRows.splice(4, 0, [
+      "Gudang",
+      <span key="gudang" className="text-blue-600">Unassigned</span>,
+    ]);
+  }
 
   return (
     <>
@@ -155,298 +169,116 @@ export function InvoiceDetailClient({
         }))}
         subtotal={invoice.subtotal}
         grandTotal={invoice.grandTotal}
-        payments={payments.map((p) => ({
-          id: p.id,
-          paymentNo: p.payment.paymentNo,
-          paymentDate: p.payment.paymentDate,
-          method: p.payment.method,
-          allocatedAmount: p.allocatedAmount,
+        payments={payments.map((pay) => ({
+          id: pay.id,
+          paymentNo: pay.payment.paymentNo,
+          paymentDate: pay.payment.paymentDate,
+          method: pay.payment.method,
+          allocatedAmount: pay.allocatedAmount,
         }))}
         balanceDue={invoice.balanceDue}
       />
-      <div className="space-y-5 print:hidden">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
+      <div className="space-y-4 print:hidden">
+        <div className="space-y-3">
           <KembaliButton href="/penjualan" label="Kembali" />
-          <div>
-            <div className="flex items-center gap-2.5">
-              <h1 className="text-[32px] font-bold leading-tight text-slate-900">{invoice.invoiceNo}</h1>
-              <span className={`text-[15px] font-semibold ${statusColors[invoice.status] || "text-slate-600"}`}>
-                {statusLabels[invoice.status] || invoice.status}
-              </span>
-            </div>
-            <p className="text-xs text-slate-500">Pelanggan: {invoice.contact.name}</p>
-          </div>
+          <DetailTitle title={`Detil Tagihan ${invoice.invoiceNo}`} />
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <DetailShareOverflow
-            slug="penjualan"
-            id={invoice.id}
-            docNo={invoice.invoiceNo}
-            contactName={invoice.contact.name}
-            contactEmail={meta?.email || invoice.contact.email}
-            contactPhone={invoice.contact.phone}
-            grandTotal={invoice.grandTotal}
-            status={invoice.status}
+        <DetailCard
+          status={invoice.status}
+          actions={
+            <>
+              <BuatBiayaButton
+                prefill={{
+                  contactId: invoice.contact.id,
+                  reference: invoice.invoiceNo,
+                  tag: invoice.tag || "",
+                  items: invoice.items.map((it) => ({
+                    description: it.description,
+                    amount: Math.round(it.lineTotal),
+                  })),
+                }}
+              />
+              <DetailShareOverflow
+                slug="penjualan"
+                id={invoice.id}
+                docNo={invoice.invoiceNo}
+                contactName={invoice.contact.name}
+                contactEmail={meta?.email || invoice.contact.email}
+                contactPhone={invoice.contact.phone}
+                grandTotal={invoice.grandTotal}
+                status={invoice.status}
+                editHref={invoice.status !== "VOID" ? `/penjualan/${invoice.id}/edit` : null}
+                onDelete={invoice.status !== "VOID" ? handleDelete : null}
+                middleActions={
+                  <>
+                    <PrintDropdown docNo={invoice.invoiceNo} />
+                    <KirimTagihanButton
+                      phone={invoice.contact.phone}
+                      docNo={invoice.invoiceNo}
+                      contactName={invoice.contact.name}
+                      grandTotal={invoice.grandTotal}
+                      balanceDue={invoice.balanceDue}
+                      dueDate={invoice.dueDate}
+                    />
+                  </>
+                }
+              />
+            </>
+          }
+        >
+          <MetaGrid entries={metaRows} />
+          <ItemsTable
+            totalQty={totalQty}
+            rows={invoice.items.map((it) => ({
+              id: it.id,
+              productLabel: it.product
+                ? `${it.product.sku} - ${it.product.name}`
+                : it.description,
+              productHref: it.product ? "/produk" : undefined,
+              description: it.product ? it.description : "",
+              qty: it.qty,
+              unit: it.product?.unit || "Pcs",
+              discountPct: itemDiscountPct(it.qty, it.unitPrice, it.taxRate, it.lineTotal),
+              unitPrice: it.unitPrice,
+              taxRate: it.taxRate,
+              lineTotal: it.lineTotal,
+            }))}
           />
-          <button
-            onClick={() => window.print()}
-            className="inline-flex h-[38px] items-center gap-1.5 px-3.5 rounded-lg bg-white border border-slate-300 text-sm text-slate-700 hover:bg-slate-50"
-          >
-            <Printer className="w-4 h-4" />
-            Print
-          </button>
-          {invoice.status !== "VOID" && (
-            <Link prefetch={false}
-              href={`/penjualan/${invoice.id}/edit`}
-              className="inline-flex h-[38px] items-center gap-1.5 px-3.5 rounded-lg bg-white border border-slate-300 text-sm text-slate-700 hover:bg-slate-50"
-            >
-              <Pencil className="w-4 h-4" />
-              Edit
-            </Link>
-          )}
-          {invoice.status !== "VOID" && (
-            <button
-              onClick={handleDelete}
-              className="inline-flex h-[38px] items-center gap-1.5 px-3.5 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700 hover:bg-red-100"
-            >
-              <Trash2 className="w-4 h-4" />
-              Hapus
-            </button>
-          )}
-        </div>
-      </div>
+          <SummaryBlock
+            subtotal={invoice.subtotal}
+            extraRows={extraRows}
+            totalLabel={invoice.notes?.includes("[Kasir ") ? "Penerimaan Bersih (Net)" : "Total"}
+            grandTotal={invoice.grandTotal}
+            payments={payments}
+            accountNameById={accountNameById}
+            balanceDue={invoice.balanceDue}
+            notes={invoice.notes}
+          />
+        </DetailCard>
 
-      {/* Invoice Card */}
-      <div className="bg-white rounded-[28px] border border-slate-200 p-6 space-y-6">
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 text-sm pb-4 border-b border-slate-100">
-          <div>
-            <div className="text-xs text-slate-400">Pelanggan</div>
-            <div className="font-semibold text-blue-600">{invoice.contact.name}</div>
-            <div className="text-xs text-slate-500">{invoice.contact.address || invoice.contact.phone || ""}</div>
-          </div>
-          <div>
-            <div className="text-xs text-slate-400">Tanggal Transaksi</div>
-            <div className="font-medium text-slate-900">
-              {new Date(invoice.transDate).toLocaleDateString("id-ID")}
-            </div>
-          </div>
-          <div>
-            <div className="text-xs text-slate-400">Jatuh Tempo</div>
-            <div className="font-medium text-slate-900">
-              {new Date(invoice.dueDate).toLocaleDateString("id-ID")}
-            </div>
-          </div>
-          <div>
-            <div className="text-xs text-slate-400">Referensi</div>
-            <div className="font-medium text-slate-900">{invoice.reference || "—"}</div>
-          </div>
-          <div>
-            <div className="text-xs text-slate-400">Tag</div>
-            <div className="font-medium text-slate-900">{invoice.tag || "—"}</div>
-          </div>
-        </div>
-
-        <DocumentMetaDisplay slug="penjualan" id={invoice.id} meta={meta} contactLabel="Pelanggan" />
-
-        <table className="w-full text-sm hidden sm:table">
-          <thead className="bg-slate-50 border-b border-slate-200 text-left text-xs text-slate-500">
-            <tr>
-              <th className="px-4 py-2.5">Produk / Deskripsi</th>
-              <th className="px-4 py-2.5 text-right">Kuantitas</th>
-              <th className="px-4 py-2.5 text-right">Harga</th>
-              <th className="px-4 py-2.5 text-right">Pajak</th>
-              <th className="px-4 py-2.5 text-right">Jumlah</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {invoice.items.map((it) => (
-              <tr key={it.id}>
-                <td className="px-4 py-3 text-blue-600 font-medium">{it.description}</td>
-                <td className="px-4 py-3 text-right">{it.qty}</td>
-                <td className="px-4 py-3 text-right">{numFmt(it.unitPrice)}</td>
-                <td className="px-4 py-3 text-right">{it.taxRate > 0 ? `${it.taxRate}%` : ""}</td>
-                <td className="px-4 py-3 text-right font-medium">{numFmt(it.lineTotal)}</td>
-              </tr>
-            ))}
-            <tr className="bg-slate-50/50 font-semibold text-slate-800">
-              <td className="px-4 py-2.5 text-right">Total Kuantitas</td>
-              <td className="px-4 py-2.5 text-right">{totalQty}</td>
-              <td colSpan={3}></td>
-            </tr>
-          </tbody>
-        </table>
-
-        {/* Daftar item versi HP: kartu, bukan tabel — isinya 100% sama dengan tabel desktop. */}
-        <div className="sm:hidden divide-y divide-slate-100">
-          {invoice.items.map((it) => (
-            <div key={it.id} className="py-3">
-              <div className="flex items-start justify-between gap-3">
-                <div className="text-blue-600 font-medium text-sm">{it.description}</div>
-                <div className="font-semibold text-sm whitespace-nowrap">{numFmt(it.lineTotal)}</div>
-              </div>
-              <div className="text-xs text-slate-500 mt-1">
-                {it.qty} × {numFmt(it.unitPrice)}
-                {it.taxRate > 0 ? ` · Pajak ${it.taxRate}%` : ""}
-              </div>
-            </div>
-          ))}
-          <div className="flex justify-between py-2.5 text-sm font-semibold text-slate-800">
-            <span>Total Kuantitas</span>
-            <span>{totalQty}</span>
-          </div>
-        </div>
-
-        <div className="flex justify-end">
-          <div className="w-full max-w-[420px] space-y-2 text-sm">
-            <div className="flex justify-between py-1.5 border-b border-slate-100">
-              <span className="font-medium text-slate-600">Sub Total</span>
-              <span className="font-semibold">{numFmt(invoice.subtotal)}</span>
-            </div>
-            {invoice.subtotal + invoice.taxTotal - invoice.grandTotal > 0 && (
-              <div className="flex justify-between py-1.5 border-b border-slate-100 text-rose-600">
-                <span className="font-medium">Potongan / Komisi / Diskon</span>
-                <span className="font-semibold">
-                  - {numFmt(invoice.subtotal + invoice.taxTotal - invoice.grandTotal)}
-                </span>
-              </div>
-            )}
-            {invoice.taxTotal > 0 && (
-              <div className="flex justify-between py-1.5 border-b border-slate-100">
-                <span className="font-medium text-slate-600">Pajak</span>
-                <span className="font-semibold">{numFmt(invoice.taxTotal)}</span>
-              </div>
-            )}
-            <div className="flex justify-between py-1.5 border-b border-slate-100 font-bold text-slate-900">
-              <span>{invoice.notes?.includes("[Kasir ") ? "Penerimaan Bersih (Net)" : "Total"}</span>
-              <span>{numFmt(invoice.grandTotal)}</span>
-            </div>
-            {invoice.paidAmount > 0 && (
-              <div className="flex justify-between py-1.5 border-b border-slate-100 text-emerald-600 font-medium">
-                <span>Sudah Dibayar</span>
-                <span>{numFmt(invoice.paidAmount)}</span>
-              </div>
-            )}
-            <div className="flex justify-between py-2 text-lg font-bold text-slate-900">
-              <span>Sisa Tagihan</span>
-              <span>{numFmt(invoice.balanceDue)}</span>
-            </div>
-            {invoice.notes && (
-              <div className="mt-2 p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600">
-                <span className="font-semibold text-slate-700 block mb-0.5">Catatan / Rincian Channel:</span>
-                {invoice.notes}
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {(invoice.status === "OPEN" || invoice.status === "PARTIAL") && (
-        <PaymentFormCard
-          title="Terima pembayaran"
-          accountLabel="Dibayar Ke"
-          cashAccounts={cashAccounts}
-          initialAmount={invoice.balanceDue}
-          initialDate={initialDate}
-          nextPaymentNo={nextPaymentNo}
-          deductionAccounts={deductionAccounts}
-          paymentTags={paymentTags}
-          onSubmit={handlePay}
-        />
-      )}
-
-      {/* Riwayat Pembayaran */}
-      <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-3">
-        <h2 className="font-bold text-slate-900">Riwayat Pembayaran</h2>
-        {payments.length === 0 ? (
-          <p className="text-sm text-slate-500">Belum ada pembayaran untuk tagihan ini.</p>
-        ) : (
-          <>
-          <table className="w-full text-sm hidden sm:table">
-            <thead className="bg-slate-50 border-b border-slate-200 text-left text-xs text-slate-500 uppercase">
-              <tr>
-                <th className="px-4 py-2">No. Pembayaran</th>
-                <th className="px-4 py-2">Tanggal</th>
-                <th className="px-4 py-2">Metode</th>
-                <th className="px-4 py-2">Referensi</th>
-                <th className="px-4 py-2">Tag</th>
-                <th className="px-4 py-2 text-right">Pemotongan</th>
-                <th className="px-4 py-2">Attachment</th>
-                <th className="px-4 py-2 text-right">Jumlah</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {payments.map((p) => (
-                <tr key={p.id}>
-                  <td className="px-4 py-2.5 font-mono text-xs text-blue-700">{p.payment.paymentNo}</td>
-                  <td className="px-4 py-2.5 text-slate-600">
-                    {new Date(p.payment.paymentDate).toLocaleDateString("id-ID")}
-                  </td>
-                  <td className="px-4 py-2.5 text-slate-700">{p.payment.method}</td>
-                  <td className="px-4 py-2.5 text-slate-600">{p.payment.reference || "-"}</td>
-                  <td className="px-4 py-2.5 text-slate-600">{p.payment.tag || "-"}</td>
-                  <td className="px-4 py-2.5 text-right text-slate-600">
-                    {p.payment.deductionAmount ? money(p.payment.deductionAmount) : "-"}
-                  </td>
-                  <td className="px-4 py-2.5">
-                    {p.payment.attachmentName ? (
-                      <a
-                        href={`/api/payments/${p.payment.id}/attachment`}
-                        className="font-medium text-blue-600 hover:underline"
-                      >
-                        {p.payment.attachmentName}
-                      </a>
-                    ) : (
-                      <span className="text-slate-400">-</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-2.5 text-right font-semibold text-emerald-600">
-                    {money(p.allocatedAmount)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-
-          {/* Riwayat pembayaran versi HP: kartu — isi 100% sama dengan tabel desktop. */}
-          <div className="sm:hidden divide-y divide-slate-100">
-            {payments.map((p) => (
-              <div key={p.id} className="py-3">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <div className="font-mono text-xs text-blue-700">{p.payment.paymentNo}</div>
-                    <div className="text-xs text-slate-500 mt-0.5">
-                      {new Date(p.payment.paymentDate).toLocaleDateString("id-ID")} · {p.payment.method}
-                      {p.payment.reference ? ` · Ref: ${p.payment.reference}` : ""}
-                      {p.payment.tag ? ` · Tag: ${p.payment.tag}` : ""}
-                      {p.payment.deductionAmount
-                        ? ` · Pemotongan: ${money(p.payment.deductionAmount)}`
-                        : ""}
-                    </div>
-                    {p.payment.attachmentName && (
-                      <a
-                        href={`/api/payments/${p.payment.id}/attachment`}
-                        className="mt-0.5 block text-xs font-medium text-blue-600"
-                      >
-                        {p.payment.attachmentName}
-                      </a>
-                    )}
-                  </div>
-                  <div className="font-semibold text-sm text-emerald-600 whitespace-nowrap">
-                    {money(p.allocatedAmount)}
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-          </>
+        {(invoice.status === "OPEN" || invoice.status === "PARTIAL") && (
+          <PaymentFormCard
+            title="Terima pembayaran"
+            accountLabel="Dibayar Ke"
+            cashAccounts={cashAccounts}
+            initialAmount={invoice.balanceDue}
+            initialDate={initialDate}
+            nextPaymentNo={nextPaymentNo}
+            deductionAccounts={deductionAccounts}
+            paymentTags={paymentTags}
+            onSubmit={handlePay}
+          />
         )}
-      </div>
 
-      <PantauLog slug="penjualan" id={invoice.id} docNo={invoice.invoiceNo} transDate={invoice.transDate} />
-    </div>
+        <TransaksiCard
+          payments={payments}
+          transactionLabel="Terima Pembayaran Tagihan"
+          emptyText="Belum ada pembayaran untuk tagihan ini."
+        />
+
+        <PantauLog pantau={pantau} />
+      </div>
     </>
   );
 }

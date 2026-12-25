@@ -155,6 +155,75 @@ export async function getDetailJournalAudit(
   };
 }
 
+// Data kartu Pantau log untuk bootstrap/SSR detail: satu query audit
+// (+ nama pengguna) dan, bila belum ada audit, pembuat dokumen.
+// Dibawa props agar halaman detail tidak fetch tambahan saat dibuka.
+export async function getDetailPantau(
+  companyId: string,
+  slug: DetailSlug,
+  id: string,
+): Promise<import("@/lib/document-detail-core").PantauData> {
+  const [doc, audit] = await Promise.all([
+    slug === "penjualan"
+      ? prisma.salesInvoice.findFirst({
+          where: { id, companyId },
+          select: { createdById: true, createdAt: true },
+        })
+      : slug === "pembelian"
+        ? prisma.purchaseInvoice.findFirst({
+            where: { id, companyId },
+            select: { createdById: true, createdAt: true },
+          })
+        : prisma.expense.findFirst({
+            where: { id, companyId },
+            select: { createdById: true, createdAt: true },
+          }),
+    prisma.auditLog.findMany({
+      where: { companyId, auditableType: AUDIT_TYPE[slug], auditableId: id },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+      include: { user: { select: { name: true } } },
+    }),
+  ]);
+  const entries = audit.map(
+    (a: {
+      id: string;
+      action: string;
+      summary: string | null;
+      createdAt: Date;
+      user: { name: string } | null;
+    }) => ({
+      id: a.id,
+      action: a.action,
+      summary: a.summary,
+      userName: a.user?.name ?? null,
+      createdAt: a.createdAt.toISOString(),
+    }),
+  );
+  if (entries.length > 0) {
+    return {
+      lastChangedBy: entries[0].userName,
+      lastChangedAt: entries[0].createdAt,
+      fromAudit: true,
+      entries,
+    };
+  }
+  let creatorName: string | null = null;
+  if (doc?.createdById) {
+    const creator = await prisma.user.findFirst({
+      where: { id: doc.createdById },
+      select: { name: true },
+    });
+    creatorName = creator?.name ?? null;
+  }
+  return {
+    lastChangedBy: creatorName,
+    lastChangedAt: doc ? doc.createdAt.toISOString() : null,
+    fromAudit: false,
+    entries,
+  };
+}
+
 export async function voidDocument(
   companyId: string,
   userId: string,

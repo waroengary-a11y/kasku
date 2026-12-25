@@ -31,6 +31,7 @@ import {
   parsePermissionMap,
 } from "@/lib/permissions";
 import { userAgent } from "next/server";
+import { getDetailPantau } from "@/lib/detail-extras";
 
 // Data awal halaman app versi statis (Cloudflare Pages, migrasi tahap 2:
 // kasir, pesanan masuk, beranda; tahap 3: pembelian, biaya, penjualan
@@ -307,7 +308,7 @@ export async function GET(request: Request) {
         sellPrice: Number(p.sellPrice),
         buyPrice: Number(p.buyPrice),
         categoryId: p.categoryId,
-        categoryName: p.category?.name || "Lainnya",
+        categoryName: p.category?.name || "",
       })),
       categories: categories.map((c: { id: string; name: string }) => ({ id: c.id, name: c.name })),
       cashAccounts,
@@ -376,6 +377,7 @@ type Allocation = {
     paymentDate: Date;
     amount: unknown;
     method: string;
+    cashAccountId: string;
   };
 };
 
@@ -392,6 +394,7 @@ async function mapPayments(allocations: Allocation[]) {
         paymentDate: a.payment.paymentDate.toISOString(),
         amount: Number(a.payment.amount),
         method: a.payment.method,
+        cashAccountId: a.payment.cashAccountId,
         reference: extra?.reference ?? null,
         tag: extra?.tag ?? null,
         deductionAmount: extra?.deductionAmount ?? 0,
@@ -654,7 +657,10 @@ async function stage3Bootstrap(
     const [bill, allocations, cashAccounts] = await Promise.all([
       prisma.purchaseInvoice.findFirst({
         where: { id, companyId },
-        include: { contact: true, items: true },
+        include: {
+          contact: true,
+          items: { include: { product: { select: { sku: true, name: true, unit: true } } } },
+        },
       }),
       prisma.paymentAllocation.findMany({
         where: { targetType: "PURCHASE_INVOICE", targetId: id },
@@ -683,6 +689,7 @@ async function stage3Bootstrap(
         items: bill.items.map((it: {
           id: string; description: string; qty: unknown; unitCost: unknown;
           taxRate: unknown; lineTotal: unknown;
+          product: { sku: string; name: string; unit: string } | null;
         }) => ({
           id: it.id,
           description: it.description,
@@ -690,9 +697,11 @@ async function stage3Bootstrap(
           unitCost: Number(it.unitCost),
           taxRate: Number(it.taxRate),
           lineTotal: Number(it.lineTotal),
+          product: it.product,
         })),
       },
       meta: await getDocumentMeta(companyId, "PURCHASE_INVOICE", bill.id),
+      pantau: await getDetailPantau(companyId, "pembelian", bill.id),
       payments: await mapPayments(allocations),
       cashAccounts,
       initialDate: todayAndDue().initialDate,
@@ -781,7 +790,7 @@ async function stage3Bootstrap(
     const [expense, allocations, cashAccounts, accounts] = await Promise.all([
       prisma.expense.findFirst({
         where: { id, companyId },
-        include: { contact: { select: { id: true, name: true } }, items: true },
+        include: { contact: { select: { id: true, name: true, email: true, phone: true } }, items: true },
       }),
       prisma.paymentAllocation.findMany({
         where: { targetType: "EXPENSE", targetId: id },
@@ -824,6 +833,7 @@ async function stage3Bootstrap(
         })),
       },
       meta: await getDocumentMeta(companyId, "EXPENSE", expense.id),
+      pantau: await getDetailPantau(companyId, "biaya", expense.id),
       payments: await mapPayments(allocations),
       cashAccounts,
       initialDate: todayAndDue().initialDate,
@@ -941,7 +951,10 @@ async function stage3Bootstrap(
   const [invoice, allocations, cashAccounts] = await Promise.all([
     prisma.salesInvoice.findFirst({
       where: { id, companyId },
-      include: { contact: true, items: true },
+      include: {
+        contact: true,
+        items: { include: { product: { select: { sku: true, name: true, unit: true } } } },
+      },
     }),
     prisma.paymentAllocation.findMany({
       where: { targetType: "SALES_INVOICE", targetId: id },
@@ -971,6 +984,7 @@ async function stage3Bootstrap(
       items: invoice.items.map((it: {
         id: string; description: string; qty: unknown; unitPrice: unknown;
         taxRate: unknown; lineTotal: unknown;
+        product: { sku: string; name: string; unit: string } | null;
       }) => ({
         id: it.id,
         description: it.description,
@@ -978,9 +992,11 @@ async function stage3Bootstrap(
         unitPrice: Number(it.unitPrice),
         taxRate: Number(it.taxRate),
         lineTotal: Number(it.lineTotal),
+        product: it.product,
       })),
     },
     meta: await getDocumentMeta(companyId, "SALES_INVOICE", invoice.id),
+    pantau: await getDetailPantau(companyId, "penjualan", invoice.id),
     payments: await mapPayments(allocations),
     cashAccounts,
     initialDate: todayAndDue().initialDate,

@@ -8,16 +8,21 @@ import {
   Ban,
   BookOpen,
   Check,
+  ChevronDown,
   Copy,
   History,
   Link2,
   Mail,
   MessageCircle,
   MoreVertical,
+  Pencil,
+  PenLine,
   Share2,
+  Trash2,
   X,
 } from "lucide-react";
 import type { DocumentMeta } from "@/lib/document-meta-core";
+import { pantauHeadline, type PantauData } from "@/lib/document-detail-core";
 
 // Header detail Tagihan Penjualan/Pembelian/Biaya pola Kledo:
 // Kembali oranye, Bagikan (Email/WhatsApp/Salin link), overflow
@@ -82,6 +87,9 @@ export function DetailShareOverflow({
   contactPhone,
   grandTotal,
   status,
+  middleActions,
+  editHref,
+  onDelete,
 }: {
   slug: DetailSlug;
   id: string;
@@ -91,6 +99,11 @@ export function DetailShareOverflow({
   contactPhone?: string | null;
   grandTotal: number;
   status: string;
+  // Tombol di antara Bagikan dan overflow (Print, Kirim Tagihan),
+  // urutan referensi: Buat Biaya · Bagikan v · Print v · Kirim · ⋮
+  middleActions?: React.ReactNode;
+  editHref?: string | null;
+  onDelete?: (() => void) | null;
 }) {
   const router = useRouter();
   const [openMenu, setOpenMenu] = useState<"share" | "overflow" | null>(null);
@@ -176,6 +189,7 @@ export function DetailShareOverflow({
         <button type="button" className={btnCls} onClick={() => setOpenMenu(openMenu === "share" ? null : "share")}>
           <Share2 className="h-4 w-4" />
           Bagikan
+          <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
         </button>
         {openMenu === "share" && (
           <div className={menuCls}>
@@ -203,17 +217,24 @@ export function DetailShareOverflow({
         )}
       </div>
 
+      {middleActions}
+
       <div className="relative">
         <button
           type="button"
           aria-label="Aksi lainnya"
-          className="inline-flex h-[38px] w-[38px] items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+          className="inline-flex h-[38px] w-[28px] items-center justify-center rounded-lg text-slate-700 hover:bg-slate-50"
           onClick={() => setOpenMenu(openMenu === "overflow" ? null : "overflow")}
         >
-          <MoreVertical className="h-4 w-4" />
+          <MoreVertical className="h-5 w-5" />
         </button>
         {openMenu === "overflow" && (
           <div className={menuCls}>
+            {editHref && (
+              <Link prefetch={false} href={editHref} className={menuItemCls} onClick={() => setOpenMenu(null)}>
+                <Pencil className="h-4 w-4 text-slate-400" /> Edit
+              </Link>
+            )}
             <button type="button" className={menuItemCls} onClick={() => openJournalModal("jurnal")}>
               <BookOpen className="h-4 w-4 text-slate-400" /> Jurnal
             </button>
@@ -231,6 +252,18 @@ export function DetailShareOverflow({
                 onClick={() => runAction("void")}
               >
                 <Ban className="h-4 w-4" /> Void
+              </button>
+            )}
+            {onDelete && (
+              <button
+                type="button"
+                className={`${menuItemCls} text-red-700 hover:bg-red-50`}
+                onClick={() => {
+                  setOpenMenu(null);
+                  onDelete();
+                }}
+              >
+                <Trash2 className="h-4 w-4" /> Hapus
               </button>
             )}
           </div>
@@ -334,48 +367,65 @@ export function DetailShareOverflow({
   );
 }
 
-export function PantauLog({
-  slug,
-  id,
-  docNo,
-  transDate,
-}: {
-  slug: DetailSlug;
-  id: string;
-  docNo: string;
-  transDate: string;
-}) {
-  const [audit, setAudit] = useState<JournalData["audit"] | null>(null);
-
-  useEffect(() => {
-    let alive = true;
-    fetch(`/api/documents/meta/${slug}/${id}/journal`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (alive && data) setAudit(data.audit || []);
-      })
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, [slug, id]);
-
+export function PantauLog({ pantau }: { pantau?: PantauData | null }) {
+  const headline = pantauHeadline(pantau);
+  const entries = pantau?.entries ?? [];
   return (
-    <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-5">
-      <h3 className="text-sm font-bold text-slate-900">Pantau log perubahan data</h3>
-      <p className="text-xs text-blue-600">
-        {docNo} dicatat pada {new Date(transDate).toLocaleDateString("id-ID")}
-      </p>
-      {audit?.map((a) => (
-        <p key={a.id} className="text-xs text-slate-600">
-          <span className="font-semibold text-slate-800">{a.action}</span> {a.summary || ""}{" "}
-          <span className="text-slate-400">
-            · {new Date(a.createdAt).toLocaleString("id-ID")}
-          </span>
-        </p>
-      ))}
+    <div className="overflow-hidden rounded-[10px] border border-slate-200 bg-white">
+      <h3 className="border-b border-slate-100 px-6 py-4 text-[15px] font-bold text-slate-900">
+        Pantau log perubahan data
+      </h3>
+      <div className="space-y-2.5 px-6 py-5">
+        {headline ? (
+          <p className="flex items-center gap-1.5 text-sm font-medium text-blue-600">
+            <PenLine className="h-3.5 w-3.5" />
+            {headline}
+          </p>
+        ) : (
+          <p className="text-sm text-slate-500">Belum ada catatan perubahan.</p>
+        )}
+        {entries.slice(1).map((a) => (
+          <p key={a.id} className="text-[13px] text-slate-600">
+            <span className="font-semibold text-slate-800">{a.action}</span>{" "}
+            {a.summary || ""}
+            {a.userName ? ` · ${a.userName}` : ""}
+          </p>
+        ))}
+      </div>
     </div>
   );
+}
+
+export function metaEntries(
+  slug: DetailSlug,
+  id: string,
+  meta: DocumentMeta | null | undefined,
+  contactLabel: string,
+): Array<[string, React.ReactNode]> {
+  if (!meta) return [];
+  const rows: Array<[string, React.ReactNode]> = [];
+  if (meta.email) rows.push([`Email ${contactLabel}`, meta.email]);
+  if (meta.warehouseName)
+    rows.push([
+      "Gudang",
+      <span key="gudang" className="text-blue-600">{meta.warehouseName}</span>,
+    ]);
+  if (meta.salespersonName) rows.push(["Salesperson", meta.salespersonName]);
+  if (meta.attachmentName) {
+    rows.push([
+      "Attachment",
+      <a
+        key="att"
+        href={`/api/documents/meta/${slug}/${id}/attachment`}
+        className="font-medium text-blue-600 hover:underline"
+      >
+        {meta.attachmentName}
+      </a>,
+    ]);
+  }
+  const itemTags = (meta.itemTags || []).filter(Boolean);
+  if (itemTags.length) rows.push(["Tag Peritem", itemTags.join(", ")]);
+  return rows;
 }
 
 export function DocumentMetaDisplay({

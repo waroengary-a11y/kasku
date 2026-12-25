@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Pencil, Printer, Trash2 } from "lucide-react";
 import {
   PaymentFormCard,
   type PaymentAccountOption,
@@ -11,28 +10,30 @@ import {
 import { PrintableDocument } from "@/components/PrintableDocument";
 import {
   DetailShareOverflow,
-  DocumentMetaDisplay,
   KembaliButton,
   PantauLog,
+  metaEntries,
 } from "@/components/DetailHeaderActions";
+import {
+  BuatBiayaButton,
+  DetailCard,
+  DetailTitle,
+  ItemsTable,
+  KirimTagihanButton,
+  MetaGrid,
+  PrintDropdown,
+  SummaryBlock,
+  TransaksiCard,
+  type TransaksiPayment,
+} from "@/components/DocumentDetailKledo";
+import {
+  formatDDMMYYYY,
+  itemDiscountPct,
+  type PantauData,
+} from "@/lib/document-detail-core";
 import type { DocumentMeta } from "@/lib/document-meta-core";
 
-
-interface PaymentHistory {
-  id: string;
-  allocatedAmount: number;
-  payment: {
-    id: string;
-    paymentNo: string;
-    paymentDate: string;
-    amount: number;
-    method: string;
-    reference?: string | null;
-    tag?: string | null;
-    deductionAmount?: number;
-    attachmentName?: string | null;
-  };
-}
+type PaymentHistory = TransaksiPayment;
 
 interface BillDetail {
   id: string;
@@ -55,13 +56,9 @@ interface BillDetail {
     unitCost: number;
     taxRate: number;
     lineTotal: number;
+    product?: { sku: string; name: string; unit: string } | null;
   }>;
 }
-
-const money = (v: number) =>
-  new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(v || 0);
-
-const numFmt = (v: number) => Math.round(Number(v) || 0).toLocaleString("id-ID");
 
 export function BillDetailClient({
   company,
@@ -75,6 +72,7 @@ export function BillDetailClient({
   deductionAccounts = [],
   paymentTags = [],
   meta,
+  pantau,
 }: {
   company: { name: string; address: string | null; phone: string | null; email: string | null };
   bill: BillDetail;
@@ -86,6 +84,7 @@ export function BillDetailClient({
   deductionAccounts?: PaymentAccountOption[];
   paymentTags?: string[];
   meta?: DocumentMeta | null;
+  pantau?: PantauData | null;
   // Akun kas shift OPEN milik kasir ini; null = belum buka shift (pembayaran
   // tunai diblokir). Owner tidak memakainya: tetap memilih akun kas manual.
   shiftCashAccount: { id: string; name: string } | null;
@@ -129,20 +128,35 @@ export function BillDetailClient({
     router.refresh();
   }
 
-  const statusColors: Record<string, string> = {
-    OPEN: "text-blue-700",
-    PARTIAL: "text-orange-600",
-    PAID: "text-green-700",
-    VOID: "text-red-700",
-  };
-  const statusLabels: Record<string, string> = {
-    OPEN: "Belum Lunas",
-    PARTIAL: "Dibayar Sebagian",
-    PAID: "Lunas",
-    VOID: "Dibatalkan",
-  };
-
-  const totalQty = bill.items.reduce((s, it) => s + Number(it.qty), 0);
+  const totalQty = bill.items.reduce((sum, it) => sum + Number(it.qty), 0);
+  const accountNameById = new Map(cashAccounts.map((a) => [a.id, a.name]));
+  const potongan = bill.subtotal + bill.taxTotal - bill.grandTotal;
+  const extraRows = [
+    ...(potongan > 0
+      ? [{ label: "Pemotongan / Diskon", amount: potongan, negative: true }]
+      : []),
+    ...(bill.taxTotal > 0 ? [{ label: "Pajak", amount: bill.taxTotal }] : []),
+  ];
+  const metaRows: Array<[string, React.ReactNode]> = [
+    [
+      "Vendor",
+      <Link key="vendor" prefetch={false} href="/kontak" className="text-blue-600 hover:underline">
+        {bill.contact.name}
+      </Link>,
+    ],
+    ["Nomor", bill.billNo],
+    ["Tgl. Transaksi", formatDDMMYYYY(bill.transDate)],
+    ["Tgl. Jatuh Tempo", formatDDMMYYYY(bill.dueDate)],
+    ...(bill.reference ? [["Referensi", bill.reference] as [string, React.ReactNode]] : []),
+    ...(bill.tag ? [["Tag", bill.tag] as [string, React.ReactNode]] : []),
+    ...metaEntries("pembelian", bill.id, meta, "Vendor"),
+  ];
+  if (!meta?.warehouseName) {
+    metaRows.splice(4, 0, [
+      "Gudang",
+      <span key="gudang" className="text-blue-600">Unassigned</span>,
+    ]);
+  }
 
   return (
     <>
@@ -164,304 +178,129 @@ export function BillDetailClient({
         }))}
         subtotal={bill.subtotal}
         grandTotal={bill.grandTotal}
-        payments={payments.map((p) => ({
-          id: p.id,
-          paymentNo: p.payment.paymentNo,
-          paymentDate: p.payment.paymentDate,
-          method: p.payment.method,
-          allocatedAmount: p.allocatedAmount,
+        payments={payments.map((pay) => ({
+          id: pay.id,
+          paymentNo: pay.payment.paymentNo,
+          paymentDate: pay.payment.paymentDate,
+          method: pay.payment.method,
+          allocatedAmount: pay.allocatedAmount,
         }))}
         balanceDue={bill.balanceDue}
       />
-      <div className="space-y-5 print:hidden">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
+      <div className="space-y-4 print:hidden">
+        <div className="space-y-3">
           <KembaliButton href="/pembelian" label="Kembali" />
-          <div>
-            <div className="flex items-center gap-2.5">
-              <h1 className="text-[32px] font-bold leading-tight text-slate-900">{bill.billNo}</h1>
-              <span className={`text-[15px] font-semibold ${statusColors[bill.status] || "text-slate-600"}`}>
-                {statusLabels[bill.status] || bill.status}
-              </span>
-            </div>
-            <p className="text-xs text-slate-500">Supplier: {bill.contact.name}</p>
-          </div>
+          <DetailTitle title={`Detil Tagihan ${bill.billNo}`} />
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <DetailShareOverflow
-            slug="pembelian"
-            id={bill.id}
-            docNo={bill.billNo}
-            contactName={bill.contact.name}
-            contactEmail={meta?.email || bill.contact.email}
-            contactPhone={bill.contact.phone}
-            grandTotal={bill.grandTotal}
-            status={bill.status}
-          />
-          <button
-            onClick={() => window.print()}
-            className="inline-flex h-[38px] items-center gap-1.5 px-3.5 rounded-lg bg-white border border-slate-300 text-sm text-slate-700 hover:bg-slate-50"
-          >
-            <Printer className="w-4 h-4" />
-            Print
-          </button>
-          {bill.status !== "VOID" && (
-            <Link prefetch={false}
-              href={`/pembelian/${bill.id}/edit`}
-              className="inline-flex h-[38px] items-center gap-1.5 px-3.5 rounded-lg bg-white border border-slate-300 text-sm text-slate-700 hover:bg-slate-50"
-            >
-              <Pencil className="w-4 h-4" />
-              Edit
-            </Link>
-          )}
-          {bill.status !== "VOID" && (
-            <button
-              onClick={handleDelete}
-              className="inline-flex h-[38px] items-center gap-1.5 px-3.5 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700 hover:bg-red-100"
-            >
-              <Trash2 className="w-4 h-4" />
-              Hapus
-            </button>
-          )}
-        </div>
-      </div>
-
-      <div className="bg-white rounded-[28px] border border-slate-200 p-6 space-y-6">
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 text-sm pb-4 border-b border-slate-100">
-          <div>
-            <div className="text-xs text-slate-400">Supplier</div>
-            <div className="font-semibold text-blue-600">{bill.contact.name}</div>
-            <div className="text-xs text-slate-500">{bill.contact.address || bill.contact.phone || ""}</div>
-          </div>
-          <div>
-            <div className="text-xs text-slate-400">Tanggal Transaksi</div>
-            <div className="font-medium text-slate-900">
-              {new Date(bill.transDate).toLocaleDateString("id-ID")}
-            </div>
-          </div>
-          <div>
-            <div className="text-xs text-slate-400">Jatuh Tempo</div>
-            <div className="font-medium text-slate-900">
-              {new Date(bill.dueDate).toLocaleDateString("id-ID")}
-            </div>
-          </div>
-          <div>
-            <div className="text-xs text-slate-400">Referensi</div>
-            <div className="font-medium text-slate-900">{bill.reference || "—"}</div>
-          </div>
-          <div>
-            <div className="text-xs text-slate-400">Tag</div>
-            <div className="font-medium text-slate-900">{bill.tag || "—"}</div>
-          </div>
-        </div>
-
-        <DocumentMetaDisplay slug="pembelian" id={bill.id} meta={meta} contactLabel="Vendor" />
-
-        <table className="w-full text-sm hidden sm:table">
-          <thead className="bg-slate-50 border-b border-slate-200 text-left text-xs text-slate-500">
-            <tr>
-              <th className="px-4 py-2.5">Produk / Deskripsi</th>
-              <th className="px-4 py-2.5 text-right">Kuantitas</th>
-              <th className="px-4 py-2.5 text-right">Harga Beli</th>
-              <th className="px-4 py-2.5 text-right">Pajak</th>
-              <th className="px-4 py-2.5 text-right">Jumlah</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {bill.items.map((it) => (
-              <tr key={it.id}>
-                <td className="px-4 py-3 text-blue-600 font-medium">{it.description}</td>
-                <td className="px-4 py-3 text-right">{it.qty}</td>
-                <td className="px-4 py-3 text-right">{numFmt(it.unitCost)}</td>
-                <td className="px-4 py-3 text-right">{it.taxRate > 0 ? `${it.taxRate}%` : ""}</td>
-                <td className="px-4 py-3 text-right font-medium">{numFmt(it.lineTotal)}</td>
-              </tr>
-            ))}
-            <tr className="bg-slate-50/50 font-semibold text-slate-800">
-              <td className="px-4 py-2.5 text-right">Total Kuantitas</td>
-              <td className="px-4 py-2.5 text-right">{totalQty}</td>
-              <td colSpan={3}></td>
-            </tr>
-          </tbody>
-        </table>
-
-        {/* Daftar item versi HP: kartu, bukan tabel — isinya 100% sama dengan tabel desktop. */}
-        <div className="sm:hidden divide-y divide-slate-100">
-          {bill.items.map((it) => (
-            <div key={it.id} className="py-3">
-              <div className="flex items-start justify-between gap-3">
-                <div className="text-blue-600 font-medium text-sm">{it.description}</div>
-                <div className="font-semibold text-sm whitespace-nowrap">{numFmt(it.lineTotal)}</div>
-              </div>
-              <div className="text-xs text-slate-500 mt-1">
-                {it.qty} × {numFmt(it.unitCost)}
-                {it.taxRate > 0 ? ` · Pajak ${it.taxRate}%` : ""}
-              </div>
-            </div>
-          ))}
-          <div className="flex justify-between py-2.5 text-sm font-semibold text-slate-800">
-            <span>Total Kuantitas</span>
-            <span>{totalQty}</span>
-          </div>
-        </div>
-
-        <div className="flex justify-end">
-          <div className="w-full max-w-[420px] space-y-2 text-sm">
-            <div className="flex justify-between py-1.5 border-b border-slate-100">
-              <span className="font-medium text-slate-600">Sub Total</span>
-              <span className="font-semibold">{numFmt(bill.subtotal)}</span>
-            </div>
-            {bill.subtotal + bill.taxTotal - bill.grandTotal > 0 && (
-              <div className="flex justify-between py-1.5 border-b border-slate-100 text-slate-700">
-                <span className="font-medium">Pemotongan / Diskon</span>
-                <span className="font-semibold">
-                  ({numFmt(bill.subtotal + bill.taxTotal - bill.grandTotal)})
-                </span>
-              </div>
-            )}
-            {bill.taxTotal > 0 && (
-              <div className="flex justify-between py-1.5 border-b border-slate-100">
-                <span className="font-medium text-slate-600">Pajak</span>
-                <span className="font-semibold">{numFmt(bill.taxTotal)}</span>
-              </div>
-            )}
-            <div className="flex justify-between py-1.5 border-b border-slate-100 font-bold text-slate-900">
-              <span>Total</span>
-              <span>{numFmt(bill.grandTotal)}</span>
-            </div>
-            {bill.paidAmount > 0 && (
-              <div className="flex justify-between py-1.5 border-b border-slate-100 text-emerald-600 font-medium">
-                <span>Sudah Dibayar</span>
-                <span>{numFmt(bill.paidAmount)}</span>
-              </div>
-            )}
-            <div className="flex justify-between py-2 text-lg font-bold text-slate-900">
-              <span>Sisa Utang</span>
-              <span>{numFmt(bill.balanceDue)}</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {(bill.status === "OPEN" || bill.status === "PARTIAL") && (
-        <PaymentFormCard
-          title="Kirim pembayaran"
-          accountLabel="Dibayar Dari"
-          cashAccounts={cashAccounts}
-          lockedAccount={
-            !isOwner && shiftCashAccount
-              ? {
-                  id: shiftCashAccount.id,
-                  name: shiftCashAccount.name,
-                  code: cashAccounts.find((a) => a.id === shiftCashAccount.id)?.code,
+        <DetailCard
+          status={bill.status}
+          actions={
+            <>
+              <BuatBiayaButton
+                prefill={{
+                  contactId: bill.contact.id,
+                  reference: bill.billNo,
+                  tag: bill.tag || "",
+                  items: bill.items.map((it) => ({
+                    description: it.description,
+                    amount: Math.round(it.lineTotal),
+                  })),
+                }}
+              />
+              <DetailShareOverflow
+                slug="pembelian"
+                id={bill.id}
+                docNo={bill.billNo}
+                contactName={bill.contact.name}
+                contactEmail={meta?.email || bill.contact.email}
+                contactPhone={bill.contact.phone}
+                grandTotal={bill.grandTotal}
+                status={bill.status}
+                editHref={bill.status !== "VOID" ? `/pembelian/${bill.id}/edit` : null}
+                onDelete={bill.status !== "VOID" ? handleDelete : null}
+                middleActions={
+                  <>
+                    <PrintDropdown docNo={bill.billNo} />
+                    <KirimTagihanButton
+                      label="Kirim Pembayaran"
+                      phone={bill.contact.phone}
+                      docNo={bill.billNo}
+                      contactName={bill.contact.name}
+                      grandTotal={bill.grandTotal}
+                      balanceDue={bill.balanceDue}
+                      dueDate={bill.dueDate}
+                    />
+                  </>
                 }
-              : null
+              />
+            </>
           }
-          initialAmount={bill.balanceDue}
-          initialDate={initialDate}
-          nextPaymentNo={nextPaymentNo}
-          deductionAccounts={deductionAccounts}
-          paymentTags={paymentTags}
-          disabledReason={
-            cashierBlocked
-              ? "Shift belum dibuka. Buka shift dulu di Kasir POS untuk membayar tunai dari akun kas shift aktif."
-              : null
-          }
-          onSubmit={handlePay}
-        />
-      )}
+        >
+          <MetaGrid entries={metaRows} />
+          <ItemsTable
+            totalQty={totalQty}
+            rows={bill.items.map((it) => ({
+              id: it.id,
+              productLabel: it.product
+                ? `${it.product.sku} - ${it.product.name}`
+                : it.description,
+              productHref: it.product ? "/produk" : undefined,
+              description: it.product ? it.description : "",
+              qty: it.qty,
+              unit: it.product?.unit || "Pcs",
+              discountPct: itemDiscountPct(it.qty, it.unitCost, it.taxRate, it.lineTotal),
+              unitPrice: it.unitCost,
+              taxRate: it.taxRate,
+              lineTotal: it.lineTotal,
+            }))}
+          />
+          <SummaryBlock
+            subtotal={bill.subtotal}
+            extraRows={extraRows}
+            grandTotal={bill.grandTotal}
+            payments={payments}
+            accountNameById={accountNameById}
+            balanceDue={bill.balanceDue}
+          />
+        </DetailCard>
 
-      {/* Riwayat Pembayaran */}
-      <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-3">
-        <h2 className="font-bold text-slate-900">Riwayat Pembayaran</h2>
-        {payments.length === 0 ? (
-          <p className="text-sm text-slate-500">Belum ada pembayaran untuk tagihan pembelian ini.</p>
-        ) : (
-          <>
-          <table className="w-full text-sm hidden sm:table">
-            <thead className="bg-slate-50 border-b border-slate-200 text-left text-xs text-slate-500 uppercase">
-              <tr>
-                <th className="px-4 py-2">No. Pembayaran</th>
-                <th className="px-4 py-2">Tanggal</th>
-                <th className="px-4 py-2">Metode</th>
-                <th className="px-4 py-2">Referensi</th>
-                <th className="px-4 py-2">Tag</th>
-                <th className="px-4 py-2 text-right">Pemotongan</th>
-                <th className="px-4 py-2">Attachment</th>
-                <th className="px-4 py-2 text-right">Jumlah</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {payments.map((p) => (
-                <tr key={p.id}>
-                  <td className="px-4 py-2.5 font-mono text-xs text-blue-700">{p.payment.paymentNo}</td>
-                  <td className="px-4 py-2.5 text-slate-600">
-                    {new Date(p.payment.paymentDate).toLocaleDateString("id-ID")}
-                  </td>
-                  <td className="px-4 py-2.5 text-slate-700">{p.payment.method}</td>
-                  <td className="px-4 py-2.5 text-slate-600">{p.payment.reference || "-"}</td>
-                  <td className="px-4 py-2.5 text-slate-600">{p.payment.tag || "-"}</td>
-                  <td className="px-4 py-2.5 text-right text-slate-600">
-                    {p.payment.deductionAmount ? money(p.payment.deductionAmount) : "-"}
-                  </td>
-                  <td className="px-4 py-2.5">
-                    {p.payment.attachmentName ? (
-                      <a
-                        href={`/api/payments/${p.payment.id}/attachment`}
-                        className="font-medium text-blue-600 hover:underline"
-                      >
-                        {p.payment.attachmentName}
-                      </a>
-                    ) : (
-                      <span className="text-slate-400">-</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-2.5 text-right font-semibold text-emerald-600">
-                    {money(p.allocatedAmount)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-
-          {/* Riwayat pembayaran versi HP: kartu — isi 100% sama dengan tabel desktop. */}
-          <div className="sm:hidden divide-y divide-slate-100">
-            {payments.map((p) => (
-              <div key={p.id} className="py-3">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <div className="font-mono text-xs text-blue-700">{p.payment.paymentNo}</div>
-                    <div className="text-xs text-slate-500 mt-0.5">
-                      {new Date(p.payment.paymentDate).toLocaleDateString("id-ID")} · {p.payment.method}
-                      {p.payment.reference ? ` · Ref: ${p.payment.reference}` : ""}
-                      {p.payment.tag ? ` · Tag: ${p.payment.tag}` : ""}
-                      {p.payment.deductionAmount
-                        ? ` · Pemotongan: ${money(p.payment.deductionAmount)}`
-                        : ""}
-                    </div>
-                    {p.payment.attachmentName && (
-                      <a
-                        href={`/api/payments/${p.payment.id}/attachment`}
-                        className="mt-0.5 block text-xs font-medium text-blue-600"
-                      >
-                        {p.payment.attachmentName}
-                      </a>
-                    )}
-                  </div>
-                  <div className="font-semibold text-sm text-emerald-600 whitespace-nowrap">
-                    {money(p.allocatedAmount)}
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-          </>
+        {(bill.status === "OPEN" || bill.status === "PARTIAL") && (
+          <PaymentFormCard
+            title="Kirim pembayaran"
+            accountLabel="Dibayar Dari"
+            cashAccounts={cashAccounts}
+            lockedAccount={
+              !isOwner && shiftCashAccount
+                ? {
+                    id: shiftCashAccount.id,
+                    name: shiftCashAccount.name,
+                    code: cashAccounts.find((a) => a.id === shiftCashAccount.id)?.code,
+                  }
+                : null
+            }
+            initialAmount={bill.balanceDue}
+            initialDate={initialDate}
+            nextPaymentNo={nextPaymentNo}
+            deductionAccounts={deductionAccounts}
+            paymentTags={paymentTags}
+            disabledReason={
+              cashierBlocked
+                ? "Shift belum dibuka. Buka shift dulu di Kasir POS untuk membayar tunai dari akun kas shift aktif."
+                : null
+            }
+            onSubmit={handlePay}
+          />
         )}
-      </div>
 
-      <PantauLog slug="pembelian" id={bill.id} docNo={bill.billNo} transDate={bill.transDate} />
-    </div>
+        <TransaksiCard
+          payments={payments}
+          transactionLabel="Kirim Pembayaran Tagihan"
+          emptyText="Belum ada pembayaran untuk tagihan pembelian ini."
+        />
+
+        <PantauLog pantau={pantau} />
+      </div>
     </>
   );
 }

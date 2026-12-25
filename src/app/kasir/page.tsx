@@ -36,7 +36,7 @@ export default async function KasirPage() {
         sellPrice: Number(p.sellPrice),
         buyPrice: Number(p.buyPrice),
         categoryId: p.categoryId,
-        categoryName: p.category?.name || "Lainnya",
+        categoryName: p.category?.name || "",
       }))}
       categories={categories.map((c) => ({ id: c.id, name: c.name }))}
       cashAccounts={cashAccounts}

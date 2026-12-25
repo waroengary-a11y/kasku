@@ -6,6 +6,8 @@ import { getCashBankAccountsWithBalance } from "@/lib/accounting";
 import { prisma } from "@/lib/prisma";
 import { getDocumentExtras } from "@/lib/document-extras";
 import { getDocumentMeta } from "@/lib/document-meta";
+import { getDetailPantau } from "@/lib/detail-extras";
+import { getPaymentExtrasMap } from "@/lib/payment-extras";
 import { getOwnOpenShiftCashAccount } from "@/lib/pos-shift";
 
 
@@ -16,7 +18,7 @@ export default async function ExpenseDetailPage({ params }: { params: Promise<{ 
   const [expense, allocations, cashAccounts, accounts] = await Promise.all([
     prisma.expense.findFirst({
       where: { id, companyId: company.id },
-      include: { contact: { select: { id: true, name: true } }, items: true },
+      include: { contact: { select: { id: true, name: true, email: true, phone: true } }, items: true },
     }),
     prisma.paymentAllocation.findMany({
       where: { targetType: "EXPENSE", targetId: id },
@@ -30,6 +32,7 @@ export default async function ExpenseDetailPage({ params }: { params: Promise<{ 
   if (!expense) notFound();
 
   const accMap = new Map(accounts.map((a) => [a.id, `${a.code} — ${a.name}`]));
+  const paymentExtras = await getPaymentExtrasMap(allocations.map((a) => a.payment.id));
 
   const shiftCashAccount = isOwner
     ? null
@@ -66,12 +69,18 @@ export default async function ExpenseDetailPage({ params }: { params: Promise<{ 
             paymentDate: a.payment.paymentDate.toISOString(),
             amount: Number(a.payment.amount),
             method: a.payment.method,
+            cashAccountId: a.payment.cashAccountId,
+            reference: paymentExtras.get(a.payment.id)?.reference ?? null,
+            tag: paymentExtras.get(a.payment.id)?.tag ?? null,
+            deductionAmount: paymentExtras.get(a.payment.id)?.deductionAmount ?? 0,
+            attachmentName: paymentExtras.get(a.payment.id)?.attachmentName ?? null,
           },
         }))}
         cashAccounts={cashAccounts}
         initialDate={new Date().toISOString().slice(0, 10)}
         isOwner={isOwner}
         shiftCashAccount={shiftCashAccount}
+        pantau={await getDetailPantau(company.id, "biaya", expense.id)}
       />
     </AppShell>
   );

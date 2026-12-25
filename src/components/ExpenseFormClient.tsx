@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { CurrencyInput } from "@/components/CurrencyInput";
 import { NoShiftCashNotice } from "@/components/ShiftCashAccountField";
@@ -14,6 +14,7 @@ import {
   type MetaOptions,
 } from "@/components/DocumentMetaFields";
 import type { DocumentMeta } from "@/lib/document-meta-core";
+import { BUAT_BIAYA_KEY, type BuatBiayaPrefill } from "@/components/DocumentDetailKledo";
 
 interface ContactOpt {
   id: string;
@@ -111,6 +112,33 @@ export function ExpenseFormClient({
   );
 
   const grandTotal = items.reduce((s, it) => s + (Number(it.amount) || 0), 0);
+
+  // Buat Biaya dari detail tagihan: prefill sekali pakai dari
+  // sessionStorage (kontak, referensi nomor dokumen, baris item).
+  useEffect(() => {
+    if (mode !== "create") return;
+    try {
+      const raw = sessionStorage.getItem(BUAT_BIAYA_KEY);
+      if (!raw) return;
+      sessionStorage.removeItem(BUAT_BIAYA_KEY);
+      const prefill = JSON.parse(raw) as BuatBiayaPrefill;
+      if (prefill.contactId) setContactId(prefill.contactId);
+      if (prefill.reference) setReference(prefill.reference);
+      if (prefill.tag) setTag(prefill.tag);
+      if (prefill.items?.length) {
+        setItems(
+          prefill.items.map((it) => ({
+            accountId: expenseAccounts[0]?.id || "",
+            description: it.description || "",
+            amount: String(Math.round(it.amount) || 0),
+          })),
+        );
+      }
+    } catch {
+      // Prefill rusak: form tetap terbuka kosong.
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();

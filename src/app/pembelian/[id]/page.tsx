@@ -6,6 +6,7 @@ import { getCashBankAccountsWithBalance } from "@/lib/accounting";
 import { prisma } from "@/lib/prisma";
 import { getDocumentExtras } from "@/lib/document-extras";
 import { getDocumentMeta } from "@/lib/document-meta";
+import { getDetailPantau } from "@/lib/detail-extras";
 import {
   getDeductionAccounts,
   getPaymentExtrasMap,
@@ -22,7 +23,10 @@ export default async function PurchaseBillDetailPage({ params }: { params: Promi
   const [bill, allocations, cashAccounts] = await Promise.all([
     prisma.purchaseInvoice.findFirst({
       where: { id, companyId: company.id },
-      include: { contact: true, items: true },
+      include: {
+        contact: true,
+        items: { include: { product: { select: { sku: true, name: true, unit: true } } } },
+      },
     }),
     prisma.paymentAllocation.findMany({
       where: { targetType: "PURCHASE_INVOICE", targetId: id },
@@ -77,6 +81,7 @@ export default async function PurchaseBillDetailPage({ params }: { params: Promi
             unitCost: Number(it.unitCost),
             taxRate: Number(it.taxRate),
             lineTotal: Number(it.lineTotal),
+            product: it.product,
           })),
         }}
         payments={allocations.map((a) => ({
@@ -88,6 +93,7 @@ export default async function PurchaseBillDetailPage({ params }: { params: Promi
             paymentDate: a.payment.paymentDate.toISOString(),
             amount: Number(a.payment.amount),
             method: a.payment.method,
+            cashAccountId: a.payment.cashAccountId,
             reference: paymentExtras.get(a.payment.id)?.reference ?? null,
             tag: paymentExtras.get(a.payment.id)?.tag ?? null,
             deductionAmount: paymentExtras.get(a.payment.id)?.deductionAmount ?? 0,
@@ -101,6 +107,7 @@ export default async function PurchaseBillDetailPage({ params }: { params: Promi
         paymentTags={paymentTags}
         isOwner={isOwner}
         shiftCashAccount={shiftCashAccount}
+        pantau={await getDetailPantau(company.id, "pembelian", bill.id)}
       />
     </AppShell>
   );
