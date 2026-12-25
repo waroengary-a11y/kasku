@@ -36,12 +36,55 @@ export interface OverviewPeriodData {
   buckets: OverviewBucket[];
   topProducts: OverviewTopRow[];
   topContacts: OverviewTopRow[];
+  salespeople: OverviewTopRow[];
 }
 
 export interface OverviewData {
   kind: OverviewKind;
   periods: Record<OverviewPeriod, OverviewPeriodData>;
   unfinished: { label: string; count: number; href: string }[];
+  flow: { label: string; count: number; total: number; href: string }[];
+}
+
+export interface DonutSegment {
+  name: string;
+  total: number;
+  percent: number;
+  startDeg: number;
+  endDeg: number;
+  color: string;
+}
+
+export const DONUT_COLORS = [
+  "#2563eb", "#059669", "#d97706", "#dc2626", "#7c3aed",
+  "#0891b2", "#db2777", "#65a30d", "#475569", "#b45309",
+];
+
+// Segmen donut dari baris teratas; sisa di luar 5 teratas digabung
+// jadi "Lainnya" supaya total persen selalu 100.
+export function donutSegments(rows: OverviewTopRow[], maxSegments = 5): DonutSegment[] {
+  const positive = rows.filter((r) => r.total > 0);
+  const sum = positive.reduce((acc, r) => acc + r.total, 0);
+  if (sum <= 0) return [];
+  const head = positive.slice(0, maxSegments);
+  const rest = positive.slice(maxSegments);
+  const merged = rest.length
+    ? [...head, { name: "Lainnya", qty: rest.reduce((a, r) => a + r.qty, 0), total: rest.reduce((a, r) => a + r.total, 0) }]
+    : head;
+  let cursor = 0;
+  return merged.map((row, i) => {
+    const percent = (row.total / sum) * 100;
+    const startDeg = cursor;
+    cursor += percent * 3.6;
+    return {
+      name: row.name,
+      total: row.total,
+      percent,
+      startDeg,
+      endDeg: cursor,
+      color: DONUT_COLORS[i % DONUT_COLORS.length],
+    };
+  });
 }
 
 export function percentChange(current: number, previous: number): number | null {

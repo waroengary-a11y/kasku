@@ -1,6 +1,7 @@
 import assert from "node:assert";
 import {
   bucketIndex,
+  donutSegments,
   bucketLabels,
   formatPercentId,
   percentChange,
@@ -27,4 +28,13 @@ assert.deepEqual(periodRange("day", "2026-12-01"), {
 assert.equal(bucketLabels("month", "2026-12-25").length, 25);
 assert.equal(bucketLabels("year", "2026-12-25").length, 12);
 assert.equal(bucketIndex("month", "2026-12-25T10:00:00.000Z"), 24);
-console.log("8 tes overview lolos");
+const segs = donutSegments([
+  { name: "A", qty: 2, total: 50 },
+  { name: "B", qty: 1, total: 30 },
+  { name: "C", qty: 1, total: 20 },
+]);
+assert.equal(segs.length, 3);
+assert.equal(Math.round(segs.reduce((a, x) => a + x.percent, 0)), 100);
+assert.equal(segs[0].percent, 50);
+assert.equal(donutSegments([]).length, 0);
+console.log("10 tes overview lolos");

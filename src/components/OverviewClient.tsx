@@ -13,6 +13,7 @@ import { useState } from "react";
 import { ChevronRight, Printer, RefreshCw } from "lucide-react";
 import { PanduanButton, kledoBtn } from "@/components/list-chrome";
 import {
+  donutSegments,
   formatPercentId,
   percentChange,
   type OverviewData,
@@ -131,11 +132,36 @@ export function OverviewClient({ data }: { data: OverviewData }) {
           ))}
         </div>
 
+        {/* Chevron alur tagihan inti */}
+        <div className="mt-5 flex flex-col gap-1.5 sm:flex-row sm:gap-0">
+          {(data.flow || []).map((step, idx) => (
+            <Link
+              key={step.label}
+              prefetch={false}
+              href={step.href}
+              className={`flex-1 px-5 py-3 text-white transition hover:brightness-110 ${
+                idx === 0
+                  ? "bg-blue-600 sm:[clip-path:polygon(0_0,calc(100%-14px)_0,100%_50%,calc(100%-14px)_100%,0_100%)]"
+                  : idx === (data.flow || []).length - 1
+                    ? "bg-emerald-600 sm:[clip-path:polygon(0_0,100%_0,100%_100%,0_100%,14px_50%)]"
+                    : "bg-slate-500 sm:[clip-path:polygon(0_0,calc(100%-14px)_0,100%_50%,calc(100%-14px)_100%,0_100%,14px_50%)]"
+              } rounded-lg sm:rounded-none`}
+            >
+              <span className="block text-xs font-semibold uppercase tracking-wide opacity-90">
+                {step.label}
+              </span>
+              <span className="block text-base font-bold">
+                {step.count} tagihan · {money(step.total)}
+              </span>
+            </Link>
+          ))}
+        </div>
+
         <div className="mt-5 grid grid-cols-1 gap-4 xl:grid-cols-3">
           <div className="rounded-xl border border-slate-200 p-4 xl:col-span-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-bold text-slate-900">
-                {sales ? "Tagihan & Pembayaran" : "Tagihan & Pesanan Pembelian"}
+                {sales ? "Tagihan & Pembayaran" : "Tagihan & Pembayaran"}
               </h2>
               <div className="flex items-center gap-4 text-xs text-slate-500">
                 <span className="inline-flex items-center gap-1.5">
@@ -253,6 +279,74 @@ export function OverviewClient({ data }: { data: OverviewData }) {
             )}
           </div>
         </div>
+
+        {sales ? (
+          <div className="mt-5 rounded-xl border border-slate-200 p-4">
+            <h2 className="text-sm font-bold text-slate-900">Penjualan per Salesperson</h2>
+            {(current.salespeople || []).length === 0 ? (
+              <p className="py-8 text-center text-sm text-slate-400">
+                Belum ada tagihan dengan Salesperson periode ini. Isi Salesperson di form Tambah
+                Tagihan Penjualan.
+              </p>
+            ) : (
+              <div className="mt-4 space-y-3">
+                {(current.salespeople || []).map((row) => {
+                  const max = Math.max(1, ...(current.salespeople || []).map((r) => r.total));
+                  return (
+                    <div key={row.name} className="grid grid-cols-[140px_1fr_auto] items-center gap-3 text-sm">
+                      <span className="truncate font-medium text-slate-800">{row.name}</span>
+                      <span className="h-5 overflow-hidden rounded bg-slate-100">
+                        <span
+                          className="block h-full rounded bg-blue-600"
+                          style={{ width: `${Math.max(2, (row.total / max) * 100)}%` }}
+                        />
+                      </span>
+                      <span className="font-semibold text-slate-900">
+                        {money(row.total)}{" "}
+                        <span className="text-xs font-normal text-slate-500">({row.qty} tagihan)</span>
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="mt-5 rounded-xl border border-slate-200 p-4">
+            <h2 className="text-sm font-bold text-slate-900">Pembelian per Vendor</h2>
+            {donutSegments(current.topContacts).length === 0 ? (
+              <p className="py-8 text-center text-sm text-slate-400">Belum ada data periode ini.</p>
+            ) : (
+              <div className="mt-4 flex flex-col items-center gap-6 sm:flex-row">
+                <div
+                  className="flex h-44 w-44 shrink-0 items-center justify-center rounded-full"
+                  style={{
+                    background: `conic-gradient(${donutSegments(current.topContacts)
+                      .map((seg) => `${seg.color} ${seg.startDeg}deg ${seg.endDeg}deg`)
+                      .join(", ")})`,
+                  }}
+                >
+                  <div className="flex h-28 w-28 flex-col items-center justify-center rounded-full bg-white text-center">
+                    <span className="text-[11px] text-slate-500">Total Pembelian</span>
+                    <span className="px-2 text-sm font-bold text-slate-900">{money(kpi.total)}</span>
+                  </div>
+                </div>
+                <ul className="w-full space-y-2 text-sm">
+                  {donutSegments(current.topContacts).map((seg) => (
+                    <li key={seg.name} className="flex items-center gap-2.5">
+                      <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: seg.color }} />
+                      <span className="flex-1 truncate font-medium text-slate-800">{seg.name}</span>
+                      <span className="text-slate-500">
+                        {seg.percent.toFixed(1).replace(".", ",")}%
+                      </span>
+                      <span className="font-semibold text-slate-900">{money(seg.total)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="mt-5">
           <h2 className="text-sm font-bold text-slate-900">Alur Belum Selesai</h2>

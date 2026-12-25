@@ -156,6 +156,37 @@ async function periodData(
     : [];
   const contactName = new Map(contacts.map((c: { id: string; name: string }) => [c.id, c.name]));
 
+  // Grafik Salesperson (Penjualan): satu query join document_meta
+  // runtime; tabel belum ada -> kosong, bukan error.
+  let salespeople: { name: string; qty: number; total: number }[] = [];
+  if (sales) {
+    try {
+      const rows = (await prisma.$queryRawUnsafe(
+        `SELECT m."salespersonName" AS name, COUNT(*) AS qty, SUM(i."grandTotal") AS total
+         FROM "document_meta" m
+         JOIN "SalesInvoice" i ON i."id" = m."docId"
+         WHERE m."companyId" = ? AND m."docType" = 'SALES_INVOICE'
+           AND m."salespersonName" IS NOT NULL AND m."salespersonName" <> ''
+           AND i."companyId" = ? AND i."status" NOT IN ('VOID', 'DRAFT')
+           AND i."transDate" >= ? AND i."transDate" < ?
+         GROUP BY m."salespersonName"
+         ORDER BY total DESC
+         LIMIT 10`,
+        companyId,
+        companyId,
+        cur.gte.toISOString(),
+        cur.lt.toISOString(),
+      )) as { name: string; qty: unknown; total: unknown }[];
+      salespeople = rows.map((r) => ({
+        name: String(r.name),
+        qty: Number(r.qty),
+        total: Number(r.total ?? 0),
+      }));
+    } catch {
+      salespeople = [];
+    }
+  }
+
   const total = Number(totalAgg._sum.grandTotal ?? 0);
   const payments = Number(payAgg._sum.amount ?? 0);
   return {
@@ -180,6 +211,7 @@ async function periodData(
         total: Number(g._sum.lineTotal ?? 0),
       }),
     ),
+    salespeople,
     topContacts: (contactGroups as { contactId: string; _sum: { grandTotal: unknown }; _count: { _all: number } }[]).map(
       (g) => ({
         name: String(contactName.get(g.contactId) || "-"),
@@ -210,9 +242,32 @@ export async function getOverview(companyId: string, kind: OverviewKind): Promis
     }),
   ]);
   const base = sales ? "/penjualan" : "/pembelian";
+  // Chevron alur tagihan inti: satu groupBy status.
+  const statusGroups = (await invoiceModel.groupBy({
+    by: ["status"],
+    where: { companyId, status: { in: ["OPEN", "PARTIAL", "PAID"] } },
+    _sum: { grandTotal: true, balanceDue: true },
+    _count: { _all: true },
+  })) as { status: string; _sum: { grandTotal: unknown; balanceDue: unknown }; _count: { _all: number } }[];
+  const byStatus = new Map(statusGroups.map((g) => [g.status, g]));
+  const flowStep = (label: string, statuses: string[]) => ({
+    label,
+    count: statuses.reduce((acc, st) => acc + (byStatus.get(st)?._count._all ?? 0), 0),
+    total: statuses.reduce(
+      (acc, st) => acc + Number(byStatus.get(st)?._sum.grandTotal ?? 0),
+      0,
+    ),
+    href: base,
+  });
   return {
     kind,
     periods: { day, month, year },
+    flow: [
+      flowStep(sales ? "Tagihan Penjualan" : "Tagihan Pembelian", ["OPEN", "PARTIAL", "PAID"]),
+      flowStep("Belum Lunas", ["OPEN"]),
+      flowStep("Dibayar Sebagian", ["PARTIAL"]),
+      flowStep("Lunas", ["PAID"]),
+    ],
     unfinished: [
       { label: sales ? "Tagihan Belum Dibayar" : "Tagihan Pembelian Belum Dibayar", count: openCount, href: base },
       { label: "Dibayar Sebagian", count: partialCount, href: base },
