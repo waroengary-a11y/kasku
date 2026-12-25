@@ -89,18 +89,18 @@ const navItems = [
 ];
 
 const salesItems = [
-  { label: "Overview", Icon: IconSubOverview },
-  { label: "Tagihan", Icon: IconSubTagihan },
-  { label: "Pengiriman", Icon: IconSubPengiriman },
-  { label: "Pemesanan", Icon: IconSubPemesanan },
-  { label: "Penawaran", Icon: IconSubPenawaran },
+  { label: "Overview", Icon: IconSubOverview, href: "/penjualan/overview" },
+  { label: "Tagihan", Icon: IconSubTagihan, href: "/penjualan" },
+  { label: "Pengiriman", Icon: IconSubPengiriman, href: "/penjualan" },
+  { label: "Pemesanan", Icon: IconSubPemesanan, href: "/penjualan" },
+  { label: "Penawaran", Icon: IconSubPenawaran, href: "/penjualan" },
 ];
 
 const purchaseItems = [
-  { label: "Overview", Icon: IconSubOverview },
-  { label: "Tagihan Pembelian", Icon: IconSubTagihan },
-  { label: "Pengiriman Pembelian", Icon: IconSubPengiriman },
-  { label: "Pesanan Pembelian", Icon: IconSubPemesanan },
+  { label: "Overview", Icon: IconSubOverview, href: "/pembelian/overview" },
+  { label: "Tagihan Pembelian", Icon: IconSubTagihan, href: "/pembelian" },
+  { label: "Pengiriman Pembelian", Icon: IconSubPengiriman, href: "/pembelian" },
+  { label: "Pesanan Pembelian", Icon: IconSubPemesanan, href: "/pembelian" },
 ];
 
 // Menu disembunyikan dari navigasi (keputusan hemat D1 / fokus resto
@@ -124,7 +124,6 @@ const HIDDEN_NAV_HREFS = new Set([
   "/pengaturan/pemetaan-pembayaran",
 ]);
 const HIDDEN_SUBMENU_LABELS = new Set([
-  "Overview",
   "Pengiriman",
   "Pemesanan",
   "Penawaran",
@@ -149,6 +148,7 @@ export function getBreadcrumbTrail(pathname: string): BreadcrumbItem[] {
     const listLabel = section === "penjualan" ? "Tagihan" : "Tagihan Pembelian";
     const trail: BreadcrumbItem[] = [{ label: moduleLabel, href: `/${section}` }];
     if (!id) trail.push({ label: listLabel });
+    else if (id === "overview") trail.push({ label: "Overview" });
     else if (id === "buat") trail.push({ label: `Tambah ${listLabel}` });
     else if (action === "edit") trail.push({ label: "Detail", href: `/${section}/${id}` }, { label: "Edit" });
     else trail.push({ label: "Detail" });
@@ -541,7 +541,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
                     {visibleSalesItems.map((item) => (
                       <Link prefetch={false}
                         key={item.label}
-                        href="/penjualan"
+                        href={item.href}
                         onClick={() => setMobileOpen(false)}
                         className="block py-1.5 text-xs text-white/80 hover:text-white"
                       >
@@ -577,7 +577,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
                     {visiblePurchaseItems.map((item) => (
                       <Link prefetch={false}
                         key={item.label}
-                        href="/pembelian"
+                        href={item.href}
                         onClick={() => setMobileOpen(false)}
                         className="block py-1.5 text-xs text-white/80 hover:text-white"
                       >
@@ -928,13 +928,11 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
 
               {!collapsed && salesOpen && (
                 <div className="kledo-subnav">
-                  {visibleSalesItems.map(({ label, Icon }) => (
+                  {visibleSalesItems.map(({ label, Icon, href }) => (
                     <Link prefetch={false}
                       key={label}
-                      href="/penjualan"
-                      className={`kledo-subnav-item ${
-                        pathname === "/penjualan" && label === "Tagihan" ? "kledo-subnav-active" : ""
-                      }`}
+                      href={href}
+                      className={`kledo-subnav-item ${pathname === href ? "kledo-subnav-active" : ""}`}
                     >
                       <Icon />
                       <span>{label}</span>
@@ -974,13 +972,11 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
 
               {!collapsed && purchaseOpen && (
                 <div className="kledo-subnav">
-                  {visiblePurchaseItems.map(({ label, Icon }) => (
+                  {visiblePurchaseItems.map(({ label, Icon, href }) => (
                     <Link prefetch={false}
                       key={label}
-                      href="/pembelian"
-                      className={`kledo-subnav-item ${
-                        pathname === "/pembelian" && label === "Tagihan Pembelian" ? "kledo-subnav-active" : ""
-                      }`}
+                      href={href}
+                      className={`kledo-subnav-item ${pathname === href ? "kledo-subnav-active" : ""}`}
                     >
                       <Icon />
                       <span>{label}</span>

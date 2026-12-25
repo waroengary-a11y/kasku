@@ -13,6 +13,7 @@ import {
 } from "@/lib/permissions";
 import { getOwnOpenShiftCashAccount } from "@/lib/pos-shift";
 import { getSalesGroups, normalizeSalesGroupDate } from "@/lib/sales-groups";
+import { getOverview } from "@/lib/overview";
 import {
   getDeductionAccounts,
   getPaymentExtrasMap,
@@ -48,6 +49,7 @@ const SCREENS = [
   "pesanan-masuk",
   "home",
   "pembelian",
+  "pembelian-overview",
   "pembelian-buat",
   "pembelian-detail",
   "pembelian-edit",
@@ -56,6 +58,7 @@ const SCREENS = [
   "biaya-detail",
   "biaya-edit",
   "penjualan",
+  "penjualan-overview",
   "penjualan-buat",
   "penjualan-detail",
   "penjualan-edit",
@@ -89,6 +92,7 @@ type Screen = (typeof SCREENS)[number];
 // Worker masing-masing.
 const SCREEN_PERMISSION: Partial<Record<Screen, PagePermission>> = {
   pembelian: "purchases",
+  "pembelian-overview": "purchases",
   "pembelian-buat": "purchases",
   "pembelian-detail": "purchases",
   "pembelian-edit": "purchases",
@@ -97,6 +101,7 @@ const SCREEN_PERMISSION: Partial<Record<Screen, PagePermission>> = {
   "biaya-detail": "expenses",
   "biaya-edit": "expenses",
   penjualan: "sales",
+  "penjualan-overview": "sales",
   "penjualan-buat": "sales",
   "penjualan-detail": "sales",
   "penjualan-edit": "sales",
@@ -408,6 +413,13 @@ async function stage3Bootstrap(
   if (screen === "kehadiran" || screen === "riwayat-shift") {
     const shifts = await getRecentCashierShifts(companyId);
     return NextResponse.json({ ...base, shifts });
+  }
+
+  if (screen === "pembelian-overview" || screen === "penjualan-overview") {
+    return NextResponse.json({
+      ...base,
+      overview: await getOverview(companyId, screen === "penjualan-overview" ? "sales" : "purchases"),
+    });
   }
 
   if (screen === "pembelian") {

@@ -26,6 +26,8 @@ import { DashboardClient, type DashboardPayload } from "@/components/DashboardCl
 import { PurchasesClient } from "@/components/PurchasesClient";
 import { ExpensesClient } from "@/components/ExpensesClient";
 import { SalesClient } from "@/components/SalesClient";
+import { OverviewClient } from "@/components/OverviewClient";
+import type { OverviewData } from "@/lib/overview-core";
 import { WorkforceModuleClient } from "@/components/WorkforceModuleClient";
 import { BillFormClient } from "@/components/BillFormClient";
 import { BillDetailClient } from "@/components/BillDetailClient";
@@ -72,6 +74,7 @@ type Screen =
   | "pesanan-masuk"
   | "home"
   | "pembelian"
+  | "pembelian-overview"
   | "pembelian-buat"
   | "pembelian-detail"
   | "pembelian-edit"
@@ -80,6 +83,7 @@ type Screen =
   | "biaya-detail"
   | "biaya-edit"
   | "penjualan"
+  | "penjualan-overview"
   | "penjualan-buat"
   | "penjualan-detail"
   | "penjualan-edit"
@@ -117,8 +121,10 @@ const MIGRATED_PATHS = new Set([
   "/kasir",
   "/pesanan-masuk",
   "/pembelian",
+  "/pembelian/overview",
   "/biaya",
   "/penjualan",
+  "/penjualan/overview",
   "/kehadiran",
   "/riwayat-shift",
   "/laporan",
@@ -693,6 +699,30 @@ export function BiayaPagesClient() {
   );
 }
 
+type OverviewBootstrap = BootstrapBase & { overview: OverviewData };
+
+export function PembelianOverviewPagesClient() {
+  const { state, retry } = useBootstrap<OverviewBootstrap>("pembelian-overview");
+  if (state.status === "loading") return <LoadingScreen />;
+  if (state.status === "error") return <ErrorScreen message={state.message} onRetry={retry} />;
+  return (
+    <Shell data={state.data}>
+      <OverviewClient data={state.data.overview} />
+    </Shell>
+  );
+}
+
+export function PenjualanOverviewPagesClient() {
+  const { state, retry } = useBootstrap<OverviewBootstrap>("penjualan-overview");
+  if (state.status === "loading") return <LoadingScreen />;
+  if (state.status === "error") return <ErrorScreen message={state.message} onRetry={retry} />;
+  return (
+    <Shell data={state.data}>
+      <OverviewClient data={state.data.overview} />
+    </Shell>
+  );
+}
+
 type SalesBootstrap = BootstrapBase &
   Pick<React.ComponentProps<typeof SalesClient>, "invoices" | "initialSalesGroups">;
 
@@ -1245,6 +1275,7 @@ export function PembelianDetailPagesClient() {
   const id = usePathId();
   if (!id) return <PembelianPagesClient />;
   if (id === "buat") return <PembelianBuatPagesClient />;
+  if (id === "overview") return <PembelianOverviewPagesClient />;
   return <PembelianDetailInner />;
 }
 
@@ -1259,6 +1290,7 @@ export function PenjualanDetailPagesClient() {
   const id = usePathId();
   if (!id) return <PenjualanPagesClient />;
   if (id === "buat") return <PenjualanBuatPagesClient />;
+  if (id === "overview") return <PenjualanOverviewPagesClient />;
   return <PenjualanDetailInner />;
 }
 
