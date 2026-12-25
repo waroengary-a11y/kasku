@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { getChannelSettings, saveChannelSettings, ChannelSettingsPayload, DEFAULT_CHANNEL_SETTINGS } from "@/lib/channel-settings-server";
+import { getChannelSettings, saveChannelSettings, stripVariantOptionChannelVisibility, ChannelSettingsPayload, DEFAULT_CHANNEL_SETTINGS } from "@/lib/channel-settings-server";
 
 const PAYMENT_METHODS = ["Tunai", "QRIS", "Transfer Bank", "Kartu Debit"] as const;
 
@@ -96,6 +96,8 @@ export async function POST(req: Request) {
     const existing = await getChannelSettings(session.companyId);
     const merged: ChannelSettingsPayload = {
       ...body,
+      // Tampil per channel cukup di grup; data lama per opsi dibersihkan.
+      variantGroups: stripVariantOptionChannelVisibility(body.variantGroups),
       unitConversions: body.unitConversions ?? existing.unitConversions ?? {},
       recipes: body.recipes ?? existing.recipes ?? {},
       upPrices: body.upPrices ?? existing.upPrices ?? {},
@@ -125,6 +127,10 @@ export async function PATCH(req: Request) {
     const merged: ChannelSettingsPayload = {
       ...existing,
       ...patch,
+      // Tampil per channel cukup di grup; data lama per opsi dibersihkan.
+      variantGroups: stripVariantOptionChannelVisibility(
+        patch.variantGroups ?? existing.variantGroups
+      ),
       // PATCH parsial tanpa field ini tidak menghapus visibilitas;
       // PATCH yang mengirimnya mengganti map itu utuh.
       productChannelVisibility:

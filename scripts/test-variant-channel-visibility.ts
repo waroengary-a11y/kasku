@@ -1,10 +1,12 @@
-// Uji variasi menu tampil per channel (grup + opsi).
+// Uji variasi menu tampil per channel: cukup level GRUP.
+// channelVisibility lama per opsi diabaikan dan dibersihkan saat simpan.
 // Jalankan: npx tsx scripts/test-variant-channel-visibility.ts
 import assert from "node:assert";
 import {
   DEFAULT_CHANNEL_SETTINGS,
   findHiddenVariantOptions,
   getProductVariantGroups,
+  stripVariantOptionChannelVisibility,
   type ChannelSettingsPayload,
 } from "../src/lib/channel-settings";
 import { priceSelfOrderItems } from "../src/lib/self-order";
@@ -54,12 +56,10 @@ check("default/data lama tanpa pengaturan: semua tampil semua channel", () => {
   }
 });
 
-check("opsi sembunyi di GoFood: popup GoFood tanpa opsi itu, Offline tetap ada", () => {
+check("data lama opsi sembunyi di GoFood diabaikan: grup tampil, semua opsi tampil", () => {
   const s = settings();
   const go = getProductVariantGroups("p1", s, "gofood");
-  assert.deepEqual(go[0].options.map((o) => o.id), ["vo-pisah"]);
-  const off = getProductVariantGroups("p1", s, "offline");
-  assert.equal(off[0].options.length, 2);
+  assert.deepEqual(go[0].options.map((o) => o.id), ["vo-pisah", "vo-extra"]);
 });
 
 check("grup sembunyi di ShopeeFood: grup hilang, grup lain tetap", () => {
@@ -67,25 +67,24 @@ check("grup sembunyi di ShopeeFood: grup hilang, grup lain tetap", () => {
   assert.deepEqual(groups.map((g) => g.id), ["vg-sambal"]);
 });
 
-check("grup wajib semua opsinya sembunyi: tidak tampil dan tidak mewajibkan", () => {
+check("grup wajib sembunyi di channel: tidak tampil dan tidak mewajibkan", () => {
   const s = settings();
-  s.variantGroups![0].options.forEach((o) => (o.channelVisibility = { grabfood: false }));
+  s.variantGroups![0].channelVisibility = { grabfood: false };
   const groups = getProductVariantGroups("p1", s, "grabfood");
   assert.deepEqual(groups.map((g) => g.id), ["vg-tambahan"]);
   assert.equal(groups.filter((g) => g.required).length, 0);
 });
 
-check("keranjang lama: opsi sembunyi terdeteksi untuk penanda/blokir", () => {
-  const hidden = findHiddenVariantOptions("p1", settings(), ["vo-extra", "vo-nasi"], "gofood");
-  assert.deepEqual(hidden.map((h) => h.optionName), ["Extra Sambal"]);
+check("keranjang lama: hanya grup sembunyi yang terdeteksi untuk penanda/blokir", () => {
+  // vo-extra punya data lama sembunyi GoFood: diabaikan, tidak terdeteksi.
+  assert.equal(findHiddenVariantOptions("p1", settings(), ["vo-extra", "vo-nasi"], "gofood").length, 0);
   const hiddenShopee = findHiddenVariantOptions("p1", settings(), ["vo-nasi"], "shopeefood");
   assert.deepEqual(hiddenShopee.map((h) => h.optionName), ["Tambahan Nasi"]);
-  assert.equal(findHiddenVariantOptions("p1", settings(), ["vo-extra"], "offline").length, 0);
 });
 
-check("self order mengikuti Offline: opsi sembunyi Offline ditolak server", () => {
+check("self order mengikuti Offline: grup sembunyi Offline ditolak server", () => {
   const s = settings();
-  s.variantGroups![0].options[1].channelVisibility = { offline: false };
+  s.variantGroups![0].channelVisibility = { offline: false };
   assert.throws(
     () =>
       priceSelfOrderItems(
@@ -108,12 +107,21 @@ check("self order: grup wajib sembunyi Offline tidak mewajibkan pilihan", () => 
   assert.equal(priced.total, 26000);
 });
 
-check("server checkout menolak variasi sembunyi (helper yang sama)", () => {
+check("server checkout menolak variasi grup sembunyi (helper yang sama)", () => {
   // Route checkout memakai findHiddenVariantOptions lalu balas 400;
   // di sini dibuktikan deteksinya per channel transaksi.
   const s = settings();
-  assert.equal(findHiddenVariantOptions("p1", s, ["vo-extra"], "gofood").length, 1);
-  assert.equal(findHiddenVariantOptions("p1", s, ["vo-extra"], "grabfood").length, 0);
+  assert.equal(findHiddenVariantOptions("p1", s, ["vo-nasi"], "shopeefood").length, 1);
+  assert.equal(findHiddenVariantOptions("p1", s, ["vo-nasi"], "grabfood").length, 0);
+  // Data lama per opsi tidak menolak checkout.
+  assert.equal(findHiddenVariantOptions("p1", s, ["vo-extra"], "gofood").length, 0);
+});
+
+check("simpan membersihkan channelVisibility lama per opsi, grup tetap", () => {
+  const cleaned = stripVariantOptionChannelVisibility(settings().variantGroups)!;
+  assert.equal("channelVisibility" in cleaned[0].options[1], false);
+  assert.deepEqual(cleaned[1].channelVisibility, { shopeefood: false });
+  assert.equal(stripVariantOptionChannelVisibility(undefined), undefined);
 });
 
 console.log(`\n${passed} tes lolos`);

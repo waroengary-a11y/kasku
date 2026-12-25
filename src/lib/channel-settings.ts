@@ -88,6 +88,11 @@ export interface MenuVariantOption {
   id: string;
   name: string;
   extraPrice: number;
+  /**
+   * @deprecated Tampil per channel cukup di level GRUP (keputusan user
+   * 2026-12-25). Field lama ini diabaikan resolver dan dibersihkan
+   * saat pengaturan disimpan.
+   */
   channelVisibility?: VariantChannelVisibility;
 }
 
@@ -109,13 +114,29 @@ export function isVariantGroupVisibleInChannel(
 
 export function isVariantOptionVisibleInChannel(
   group: MenuVariantGroup,
-  option: MenuVariantOption,
+  // Opsi tidak punya tampil per channel sendiri; grup yang menentukan.
+  _option: MenuVariantOption,
   channelId: ChannelId
 ): boolean {
-  return (
-    isVariantGroupVisibleInChannel(group, channelId) &&
-    option.channelVisibility?.[channelId] !== false
-  );
+  return isVariantGroupVisibleInChannel(group, channelId);
+}
+
+/**
+ * Bersihkan channelVisibility lama per opsi (sudah tidak dipakai).
+ * Dipakai saat simpan supaya data tersimpan tidak membingungkan.
+ */
+export function stripVariantOptionChannelVisibility(
+  groups: MenuVariantGroup[] | undefined
+): MenuVariantGroup[] | undefined {
+  if (!groups) return groups;
+  return groups.map((g) => ({
+    ...g,
+    options: g.options.map((o) => {
+      if (!("channelVisibility" in o)) return o;
+      const { channelVisibility: _lama, ...rest } = o;
+      return rest;
+    }),
+  }));
 }
 
 // ─── 5c. Konversi Satuan Beli -> Satuan Pakai (Stok) ───────────
@@ -437,9 +458,9 @@ export function getProductFixedCommission(
 
 /**
  * Ambil daftar grup variasi yang tersambung ke produk tertentu.
- * Bila channelId diberikan, grup/opsi yang disembunyikan di channel
- * itu disaring keluar; grup yang semua opsinya sembunyi ikut hilang
- * (tidak ditampilkan dan tidak mewajibkan pilihan).
+ * Bila channelId diberikan, grup yang disembunyikan di channel itu
+ * disaring keluar (tidak ditampilkan dan tidak mewajibkan pilihan);
+ * semua opsi grup yang tampil ikut tampil.
  */
 export function getProductVariantGroups(
   productId: string,
@@ -452,18 +473,12 @@ export function getProductVariantGroups(
     .map((gid) => settings.variantGroups!.find((g) => g.id === gid))
     .filter((g): g is MenuVariantGroup => Boolean(g && g.options.length > 0));
   if (!channelId) return groups;
-  return groups
-    .filter((g) => isVariantGroupVisibleInChannel(g, channelId))
-    .map((g) => ({
-      ...g,
-      options: g.options.filter((o) => o.channelVisibility?.[channelId] !== false),
-    }))
-    .filter((g) => g.options.length > 0);
+  return groups.filter((g) => isVariantGroupVisibleInChannel(g, channelId));
 }
 
 /**
  * Opsi variasi terpilih yang TIDAK tampil di channel ini (grupnya
- * sembunyi atau opsinya sembunyi). Dipakai penanda keranjang lama
+ * sembunyi di channel itu). Dipakai penanda keranjang lama
  * dan validasi checkout server. ID yang tidak dikenal diabaikan di
  * sini (validasi keberadaan urusan pemanggil).
  */

@@ -11,6 +11,7 @@ import {
   PromoStepType, ChannelId, CHANNEL_IDS, CHANNEL_META, MenuVariantGroup,
   calculateNetRevenue, DEFAULT_CHANNEL_SETTINGS, DEFAULT_SCHEMES,
   formatUpPriceSummary, getUpPriceForChannel, hasUpPrice,
+  stripVariantOptionChannelVisibility,
 } from "@/lib/channel-settings";
 import { ChannelLogo } from "@/components/ChannelLogo";
 
@@ -65,16 +66,23 @@ export function ChannelSettingsClient({
     if (!settingsDirty) return; // simpan hanya bila berubah (hemat D1)
     setSaving(true); setError(""); setSavedOk(false);
     try {
+      // Tampil per channel cukup di grup: channelVisibility lama
+      // per opsi dibersihkan dari data yang disimpan.
+      const payload = {
+        ...settings,
+        variantGroups: stripVariantOptionChannelVisibility(settings.variantGroups),
+      };
       const res = await fetch("/api/channel-settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(settings),
+        body: JSON.stringify(payload),
       });
       if (!res.ok) {
         const d = await res.json().catch(() => ({}));
         setError(d.error || "Gagal menyimpan."); return;
       }
-      setSavedSettings(settings);
+      setSettings(payload);
+      setSavedSettings(payload);
       setSavedOk(true);
       setTimeout(() => setSavedOk(false), 3000);
     } catch { setError("Kesalahan jaringan."); }
@@ -919,25 +927,6 @@ export function ChannelSettingsClient({
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
-                        </div>
-                        <div className="pl-1">
-                          {renderChannelToggles(
-                            opt.channelVisibility,
-                            (ch) => {
-                              const next = [...variantGroups];
-                              const opts = [...grp.options];
-                              opts[oIdx] = {
-                                ...opt,
-                                channelVisibility: {
-                                  ...opt.channelVisibility,
-                                  [ch]: opt.channelVisibility?.[ch] === false ? true : false,
-                                },
-                              };
-                              next[gIdx] = { ...grp, options: opts };
-                              setGroups(next);
-                            },
-                            `Opsi ${opt.name || "variasi"}`
-                          )}
                         </div>
                         </div>
                       ))}
