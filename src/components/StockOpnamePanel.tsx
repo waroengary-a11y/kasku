@@ -195,7 +195,7 @@ export function StockOpnamePanel({ variant }: { variant: "mobile" | "desktop" })
                   <div className="min-w-40 flex-1">
                     <div className="text-sm font-semibold text-slate-900">{i.name}</div>
                     <div className="text-xs text-slate-400">
-                      {i.sku}{i.category ? ` · ${i.category}` : ""} · Sistem {qty(i.systemQty)} {i.unit}
+                      {i.sku}{i.category ? ` · ${i.category}` : ""} · Sistem {qty(i.systemQty)} {i.unit} · HPP per {i.unit} {money(i.unitCost)}
                     </div>
                   </div>
                   <input

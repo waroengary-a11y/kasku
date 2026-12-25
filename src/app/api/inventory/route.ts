@@ -5,6 +5,7 @@ import { createBalancedJournal, getNextDocNumber } from "@/lib/accounting";
 import { getChannelSettings } from "@/lib/channel-settings-server";
 import { getLatestPurchaseCosts, getLatestPurchaseCostsByStock, stockCostKey } from "@/lib/stock-cost";
 import { resolveStockUnitCost } from "@/lib/recipe-expansion";
+import { weightedAvgAfterIncrease } from "@/lib/inventory-summary-core";
 
 export async function GET() {
   try {
@@ -268,9 +269,7 @@ export async function POST(req: Request) {
     //   dipakai untuk valuasi jurnal selisih di bawah.
     const newAvgCost =
       diff > 0
-        ? targetQty > 0
-          ? (currentQty * prevAvgCost + diff * cost) / targetQty
-          : cost
+        ? weightedAvgAfterIncrease(currentQty, prevAvgCost, diff, cost)
         : existing
           ? prevAvgCost
           : cost;

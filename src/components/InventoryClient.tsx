@@ -5,6 +5,7 @@ import { AlertTriangle, ArrowRightLeft, ClipboardCheck, Search, Warehouse as War
 import { CurrencyInput } from "@/components/CurrencyInput";
 import { StockOpnamePanel } from "@/components/StockOpnamePanel";
 import type { ProductUnitConversion } from "@/lib/channel-settings";
+import { stockStatus, summarizeStocks } from "@/lib/inventory-summary-core";
 
 interface WarehouseItem {
   id: string;
@@ -91,7 +92,11 @@ export function InventoryClient({
   const [adjWarehouseId, setAdjWarehouseId] = useState(initialWarehouses[0]?.id || "");
   const [adjProductId, setAdjProductId] = useState(products[0]?.id || "");
   const [adjNewQty, setAdjNewQty] = useState("0");
-  const [adjCost, setAdjCost] = useState(String(products[0]?.buyPrice || 0));
+  const [adjCost, setAdjCost] = useState(() => {
+    const p0 = products[0];
+    const conv0 = p0 ? unitConversions[p0.id] : undefined;
+    return String(p0 ? Math.round(conv0 && conv0.conversionFactor > 0 ? p0.buyPrice / conv0.conversionFactor : p0.buyPrice) : 0);
+  });
   const [adjDate, setAdjDate] = useState(initialDate);
   const [adjMemo, setAdjMemo] = useState("");
 
@@ -192,9 +197,11 @@ export function InventoryClient({
     return fallback || unitConversions[productId]?.stockUnit?.trim();
   }
 
+  function statusOf(s: StockRow) {
+    return stockStatus(s.qtyOnHand, minStocks[s.productId] ?? 0);
+  }
   function isLowStock(s: StockRow) {
-    const min = minStocks[s.productId] ?? 0;
-    return s.qtyOnHand <= 0 || (min > 0 && s.qtyOnHand <= min);
+    return statusOf(s) !== "ok";
   }
 
   async function saveMinStock(productId: string, rawVal: string) {
@@ -214,9 +221,11 @@ export function InventoryClient({
     });
   }
 
-  const totalQty = stocks.reduce((s, r) => s + r.qtyOnHand, 0);
-  const totalValue = stocks.reduce((s, r) => s + r.qtyOnHand * r.avgCost, 0);
-  const lowStockCount = stocks.filter(isLowStock).length;
+  const summary = summarizeStocks(
+    stocks.map((r) => ({ qtyOnHand: r.qtyOnHand, avgCost: r.avgCost, minStock: minStocks[r.productId] ?? 0 })),
+  );
+  const totalValue = summary.totalValue;
+  const lowStockCount = summary.low;
 
   const filteredStocks = stocks.filter((s) => {
     const matchWh = filterWh === "all" || s.warehouseId === filterWh;
@@ -262,11 +271,11 @@ export function InventoryClient({
           </div>
           <div className="bg-white rounded-2xl border border-slate-100 p-3.5 shadow-xs">
             <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block">
-              Total Unit
+              Habis / Minus
             </span>
-            <span className="text-base font-extrabold text-slate-900 mt-0.5 block">
-              {totalQty.toLocaleString("id-ID")}{" "}
-              <span className="text-xs font-normal text-slate-400">unit</span>
+            <span className="text-base font-extrabold text-rose-600 mt-0.5 block">
+              {summary.habisMinus}{" "}
+              <span className="text-xs font-normal text-slate-400">dari {summary.itemCount} item</span>
             </span>
           </div>
         </div>
@@ -349,7 +358,7 @@ export function InventoryClient({
                 }`}
               >
                 <AlertTriangle className="w-3 h-3" />
-                Low Stock ({lowStockCount})
+                Perlu Dicek ({summary.habisMinus + summary.low})
               </button>
               {warehouses.length > 1 && (
                 <>
@@ -401,7 +410,7 @@ export function InventoryClient({
                       </span>
                       {low && (
                         <span className="px-1.5 py-0.5 text-[10px] font-bold bg-rose-100 text-rose-700 rounded-full">
-                          {s.qtyOnHand <= 0 ? "Habis" : "Low Stock"}
+                          {statusOf(s) === "minus" ? "Minus" : statusOf(s) === "habis" ? "Habis" : "Low Stock"}
                         </span>
                       )}
                     </div>
@@ -431,7 +440,7 @@ export function InventoryClient({
 
                 <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
                   <div>
-                    <span className="text-slate-400 block text-[10px]">HPP Rata-rata</span>
+                    <span className="text-slate-400 block text-[10px]">HPP Rata-rata / {unitLabel}</span>
                     <span className="font-semibold text-slate-700">{money(s.avgCost)}</span>
                   </div>
                   <div className="text-right">
@@ -602,8 +611,8 @@ export function InventoryClient({
           <div className="mt-1 text-xl font-bold text-blue-600">{money(totalValue)}</div>
         </div>
         <div className="bg-white p-5 rounded-xl border border-slate-200">
-          <div className="text-xs font-medium text-slate-500 uppercase">Total Unit Tersedia</div>
-          <div className="mt-1 text-xl font-bold text-slate-900">{totalQty.toLocaleString("id-ID")}</div>
+          <div className="text-xs font-medium text-slate-500 uppercase">Jumlah Item</div>
+          <div className="mt-1 text-xl font-bold text-slate-900">{summary.itemCount} item</div>
         </div>
         <button
           type="button"
@@ -621,9 +630,9 @@ export function InventoryClient({
         >
           <div className="text-xs font-medium text-rose-600 uppercase flex items-center gap-1">
             <AlertTriangle className="w-3.5 h-3.5" />
-            Stok Menipis / Low Stock
+            Habis / Minus · Low Stock
           </div>
-          <div className="mt-1 text-xl font-bold text-rose-700">{lowStockCount} item</div>
+          <div className="mt-1 text-xl font-bold text-rose-700">{summary.habisMinus} · {lowStockCount} item</div>
         </button>
         <div className="bg-white p-5 rounded-xl border border-slate-200">
           <div className="text-xs font-medium text-slate-500 uppercase">Jumlah Gudang</div>
@@ -680,7 +689,7 @@ export function InventoryClient({
                       <span>{s.product.name}</span>
                       {low && (
                         <span className="px-1.5 py-0.5 text-[10px] font-bold bg-rose-100 text-rose-700 rounded-full">
-                          {s.qtyOnHand <= 0 ? "Habis" : "Low Stock"}
+                          {statusOf(s) === "minus" ? "Minus" : statusOf(s) === "habis" ? "Habis" : "Low Stock"}
                         </span>
                       )}
                     </div>
@@ -871,7 +880,7 @@ export function InventoryClient({
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Stok Fisik Baru</label>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Stok Fisik Baru ({getStockUnit(adjProductId, products.find((x) => x.id === adjProductId)?.unit || "unit")})</label>
                   <input
                     type="number"
                     required
@@ -881,7 +890,7 @@ export function InventoryClient({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">HPP / Unit</label>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">HPP per {getStockUnit(adjProductId, products.find((x) => x.id === adjProductId)?.unit || "unit")}</label>
                   <CurrencyInput
                     value={adjCost}
                     onValueChange={setAdjCost}

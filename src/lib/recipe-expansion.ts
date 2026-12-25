@@ -67,12 +67,17 @@ export function resolveStockUnitCost(sources: {
   buyPrice?: number | null;
   conversionFactor?: number | null;
 }): number {
-  const avg = Number(sources.avgCost) || 0;
-  if (avg > 0) return avg;
-  const latest = Number(sources.latestPurchaseCost) || 0;
-  if (latest > 0) return latest;
   const buyPrice = Number(sources.buyPrice) || 0;
   const factor = Number(sources.conversionFactor) || 0;
+  // Salah satuan tersimpan: biaya per satuan BELI (mis. per Kg)
+  // dipakai per satuan stok (Pcs). Tandanya biaya >= harga beli
+  // master per satuan beli padahal faktor > 1 — koreksi /faktor.
+  const fixUnit = (cost: number) =>
+    cost > 0 && buyPrice > 0 && factor > 1 && cost >= buyPrice ? cost / factor : cost;
+  const avg = Number(sources.avgCost) || 0;
+  if (avg > 0) return fixUnit(avg);
+  const latest = Number(sources.latestPurchaseCost) || 0;
+  if (latest > 0) return fixUnit(latest);
   return factor > 0 ? buyPrice / factor : buyPrice;
 }
 

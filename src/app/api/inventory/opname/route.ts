@@ -6,6 +6,7 @@ import { createBalancedJournal, getNextDocNumber } from "@/lib/accounting";
 import { getChannelSettings } from "@/lib/channel-settings-server";
 import { getLatestPurchaseCostsByStock, stockCostKey } from "@/lib/stock-cost";
 import { resolveStockUnitCost } from "@/lib/recipe-expansion";
+import { weightedAvgAfterIncrease } from "@/lib/inventory-summary-core";
 import {
   computeOpnameLines,
   ensureOpnameTables,
@@ -205,9 +206,10 @@ export async function POST(req: Request) {
         select: { avgCost: true },
       });
       const prevAvg = existing ? Number(existing.avgCost) : 0;
+      // HPP per satuan stok; stok sistem negatif tidak menimbang.
       const newAvg =
-        line.diffQty > 0 && line.realQty > 0
-          ? (line.systemQty * prevAvg + line.diffQty * line.unitCost) / line.realQty
+        line.diffQty > 0
+          ? weightedAvgAfterIncrease(line.systemQty, prevAvg, line.diffQty, line.unitCost)
           : prevAvg || line.unitCost;
       await prisma.warehouseStock.upsert({
         where: { warehouseId_productId: { warehouseId, productId: line.productId } },
