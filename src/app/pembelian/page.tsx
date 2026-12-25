@@ -1,6 +1,7 @@
 import { AppShell } from "@/components/AppShell";
 import { PurchasesClient } from "@/components/PurchasesClient";
 import { requirePageSession } from "@/lib/require-page-session";
+import { getDocumentExtrasMap } from "@/lib/document-extras";
 import { prisma } from "@/lib/prisma";
 
 
@@ -24,12 +25,16 @@ export default async function PurchasesPage() {
     itemCounts.map((r: { purchaseInvoiceId: string; _count: { _all: number } }) => [r.purchaseInvoiceId, r._count._all])
   );
 
+  const docExtras = await getDocumentExtrasMap("PurchaseInvoice", invoices.map((i: { id: string }) => i.id));
+
   return (
     <AppShell companyName={company.name} userName={session.name} isDemo={company.isDemo} isOwner={isOwner}>
       <PurchasesClient
         invoices={invoices.map((inv) => ({
           id: inv.id,
           billNo: inv.billNo,
+          reference: docExtras.get(inv.id)?.reference ?? null,
+          tag: docExtras.get(inv.id)?.tag ?? null,
           transDate: inv.transDate.toISOString(),
           dueDate: inv.dueDate.toISOString(),
           status: inv.status,

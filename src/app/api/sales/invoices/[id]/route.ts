@@ -2,6 +2,7 @@ import { getSaleStockItems } from "@/lib/sale-stock-items";
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { getDocumentExtras, storeDocumentExtras } from "@/lib/document-extras";
 import {
   getDeductionAccounts,
   getPaymentExtrasMap,
@@ -340,6 +341,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     include: { items: true, contact: true },
   });
 
+  await storeDocumentExtras("SalesInvoice", id, { reference: body.reference, tag: body.tag });
   return NextResponse.json({ invoice: updated });
 }
 

@@ -45,6 +45,8 @@ type CashAccountOption = { id: string; name: string; balance: number };
 type ExpenseRow = {
   id: string;
   expenseNo: string;
+  reference?: string | null;
+  tag?: string | null;
   transDate: string;
   dueDate?: string | null;
   status: string;
@@ -198,7 +200,7 @@ export function ExpensesClient({
       if (st === "OPEN" || st === "PARTIAL" || st === "PAID") return false;
     } else if (statusTab !== "ALL" && st !== statusTab) return false;
     if (contactFilter && exp.contact?.id !== contactFilter) return false;
-    if (q && !exp.expenseNo.toLowerCase().includes(q) && !(exp.contact?.name || "").toLowerCase().includes(q)) return false;
+    if (q && !exp.expenseNo.toLowerCase().includes(q) && !(exp.reference || "").toLowerCase().includes(q) && !(exp.tag || "").toLowerCase().includes(q) && !(exp.contact?.name || "").toLowerCase().includes(q)) return false;
     const d = exp.transDate.slice(0, 10);
     if (startDate && d < startDate) return false;
     if (endDate && d > endDate) return false;
@@ -631,6 +633,7 @@ export function ExpensesClient({
                   </th>
                   <th className="px-3 py-2.5">Tanggal</th>
                   <th className="px-3 py-2.5">Nomor</th>
+                  <th className="px-3 py-2.5">Referensi</th>
                   <th className="px-3 py-2.5">Penerima</th>
                   <th className="px-3 py-2.5">Status</th>
                   <th className="px-3 py-2.5 text-right">Sisa Tagihan</th>
@@ -659,6 +662,7 @@ export function ExpensesClient({
                           {exp.expenseNo}
                         </Link>
                       </td>
+                      <td className="px-3 py-2.5 text-slate-600">{exp.reference || "—"}</td>
                       <td className="px-3 py-2.5">
                         <div className="font-medium text-slate-800">{exp.contact?.name || "Pengeluaran Umum"}</div>
                         <div className="text-xs text-slate-400">
@@ -695,7 +699,7 @@ export function ExpensesClient({
                 })}
                 {paged.length === 0 && (
                   <tr>
-                    <td colSpan={8}>
+                    <td colSpan={9}>
                       <EmptyList label="Tidak ada data biaya" />
                     </td>
                   </tr>
@@ -704,13 +708,13 @@ export function ExpensesClient({
               {paged.length > 0 && (
                 <tfoot className="border-t border-slate-200 text-xs font-bold text-slate-900">
                   <tr className="border-b border-slate-100">
-                    <td colSpan={5} className="px-3 py-2.5">Subtotal</td>
+                    <td colSpan={6} className="px-3 py-2.5">Subtotal</td>
                     <td className="px-3 py-2.5 text-right">{money(pageBalanceSum)}</td>
                     <td className="px-3 py-2.5 text-right">{money(pageGrandSum)}</td>
                     <td />
                   </tr>
                   <tr>
-                    <td colSpan={5} className="px-3 py-2.5">Total</td>
+                    <td colSpan={6} className="px-3 py-2.5">Total</td>
                     <td className="px-3 py-2.5 text-right">
                       {showAllTotal ? money(allBalanceSum) : (
                         <button type="button" onClick={() => setShowAllTotal(true)} className="font-medium text-blue-600 hover:underline">

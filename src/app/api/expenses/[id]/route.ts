@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { getDocumentExtras, storeDocumentExtras } from "@/lib/document-extras";
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -46,7 +47,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     return NextResponse.json({ error: "Biaya yang sudah dibayar tidak dapat diedit." }, { status: 400 });
   }
 
-  const { contactId, transDate, dueDate, items, payFromAccountId } = await req.json();
+  const body = await req.json();
+  const { contactId, transDate, dueDate, items, payFromAccountId } = body;
   if (!transDate || !Array.isArray(items) || items.length === 0) {
     return NextResponse.json({ error: "Tanggal dan minimal satu item biaya wajib diisi." }, { status: 400 });
   }
@@ -114,6 +116,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     },
   });
 
+  await storeDocumentExtras("Expense", id, { reference: body.reference, tag: body.tag });
   return NextResponse.json({ expense: updated });
 }
 

@@ -1,6 +1,7 @@
 import { AppShell } from "@/components/AppShell";
 import { SalesClient } from "@/components/SalesClient";
 import { requirePageSession } from "@/lib/require-page-session";
+import { getDocumentExtrasMap } from "@/lib/document-extras";
 import { prisma } from "@/lib/prisma";
 import { getSalesGroups, normalizeSalesGroupDate } from "@/lib/sales-groups";
 
@@ -26,6 +27,8 @@ export default async function SalesPage() {
     itemCounts.map((r: { salesInvoiceId: string; _count: { _all: number } }) => [r.salesInvoiceId, r._count._all])
   );
 
+  const docExtras = await getDocumentExtrasMap("SalesInvoice", invoices.map((i: { id: string }) => i.id));
+
   return (
     <AppShell companyName={company.name} userName={session.name} isDemo={company.isDemo} isOwner={isOwner}>
       <SalesClient
@@ -33,6 +36,8 @@ export default async function SalesPage() {
         invoices={invoices.map((invoice) => ({
           id: invoice.id,
           invoiceNo: invoice.invoiceNo,
+          reference: docExtras.get(invoice.id)?.reference ?? null,
+          tag: docExtras.get(invoice.id)?.tag ?? null,
           transDate: invoice.transDate.toISOString(),
           dueDate: invoice.dueDate.toISOString(),
           status: invoice.status,

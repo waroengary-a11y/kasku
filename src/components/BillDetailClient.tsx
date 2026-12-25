@@ -29,6 +29,8 @@ interface PaymentHistory {
 interface BillDetail {
   id: string;
   billNo: string;
+  reference?: string | null;
+  tag?: string | null;
   transDate: string;
   dueDate: string;
   status: string;
@@ -211,8 +213,8 @@ export function BillDetailClient({
         </div>
       </div>
 
-      <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-6">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm pb-4 border-b border-slate-100">
+      <div className="bg-white rounded-[28px] border border-slate-200 p-6 space-y-6">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 text-sm pb-4 border-b border-slate-100">
           <div>
             <div className="text-xs text-slate-400">Supplier</div>
             <div className="font-semibold text-blue-600">{bill.contact.name}</div>
@@ -229,6 +231,14 @@ export function BillDetailClient({
             <div className="font-medium text-slate-900">
               {new Date(bill.dueDate).toLocaleDateString("id-ID")}
             </div>
+          </div>
+          <div>
+            <div className="text-xs text-slate-400">Referensi</div>
+            <div className="font-medium text-slate-900">{bill.reference || "—"}</div>
+          </div>
+          <div>
+            <div className="text-xs text-slate-400">Tag</div>
+            <div className="font-medium text-slate-900">{bill.tag || "—"}</div>
           </div>
         </div>
 

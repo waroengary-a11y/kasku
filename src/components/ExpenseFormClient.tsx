@@ -41,6 +41,9 @@ export function ExpenseFormClient({
   initialTransDate,
   initialDueDate,
   initialItems,
+  initialReference = "",
+  initialTag = "",
+  documentTags = [],
   contacts,
   expenseAccounts,
   cashAccounts,
@@ -55,6 +58,9 @@ export function ExpenseFormClient({
   initialTransDate: string;
   initialDueDate: string;
   initialItems?: ItemLine[];
+  initialReference?: string;
+  initialTag?: string;
+  documentTags?: string[];
   contacts: ContactOpt[];
   expenseAccounts: AccountOpt[];
   cashAccounts: CashOpt[];
@@ -77,6 +83,10 @@ export function ExpenseFormClient({
     : cashierPayNow && shiftCashAccount
       ? shiftCashAccount.id
       : "";
+  const [reference, setReference] = useState(initialReference);
+  const [tag, setTag] = useState(initialTag);
+  const [submitIntent, setSubmitIntent] = useState<"view" | "new">("view");
+  const [savedNotice, setSavedNotice] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -96,6 +106,8 @@ export function ExpenseFormClient({
       const payload = {
         contactId: contactId || null,
         transDate,
+        reference,
+        tag,
         dueDate: payFromAccountId ? null : dueDate || null,
         payFromAccountId: payFromAccountId || null,
         items: items
@@ -120,6 +132,15 @@ export function ExpenseFormClient({
         setError(data.error || "Gagal menyimpan biaya.");
         return;
       }
+      if (mode === "create" && submitIntent === "new") {
+        setSavedNotice(`Biaya ${data.expense?.expenseNo || ""} tersimpan. Silakan catat biaya berikutnya.`);
+        setContactId("");
+        setReference("");
+        setTag("");
+        setItems([{ accountId: expenseAccounts[0]?.id || "", description: "", amount: "0" }]);
+        router.refresh();
+        return;
+      }
       const targetId = mode === "edit" ? expenseId : data.expense?.id;
       router.push(targetId ? `/biaya/${targetId}` : "/biaya");
       router.refresh();
@@ -131,7 +152,7 @@ export function ExpenseFormClient({
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-slate-900">
+        <h1 className="text-[25px] font-bold leading-tight text-slate-900">
           {mode === "edit" ? `Edit Biaya ${initialNo}` : "Catat Biaya Baru"}
         </h1>
         {onCancel ? (
@@ -147,7 +168,11 @@ export function ExpenseFormClient({
         </div>
       )}
 
-      <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-6">
+      {savedNotice && (
+        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-sm text-emerald-700">{savedNotice}</div>
+      )}
+
+      <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-5">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1">
@@ -239,6 +264,34 @@ export function ExpenseFormClient({
         {!isOwner && !shiftCashAccount && (
           <NoShiftCashNotice action="membayar biaya ini sekarang secara tunai (simpan sebagai utang biaya tetap bisa)" />
         )}
+
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">Referensi</label>
+            <input
+              value={reference}
+              onChange={(e) => setReference(e.target.value)}
+              placeholder="Nomor referensi / PO"
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">Tag</label>
+            <input
+              value={tag}
+              onChange={(e) => setTag(e.target.value)}
+              placeholder="Tag dokumen"
+              list="document-tag-options"
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+            />
+            <datalist id="document-tag-options">
+              {documentTags.map((t) => (
+                <option key={t} value={t} />
+              ))}
+            </datalist>
+          </div>
+        </div>
 
         {/* Mobile Stacked Expense Cards */}
         <div className="block lg:hidden space-y-3">
@@ -406,18 +459,24 @@ export function ExpenseFormClient({
           </div>
         </div>
 
-        <div className="flex justify-end gap-2 pt-4 border-t border-slate-100">
-          {onCancel ? (
-            <button type="button" onClick={onCancel} className="px-5 py-2.5 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50">Batal</button>
-          ) : (
-            <Link prefetch={false} href={mode === "edit" && expenseId ? `/biaya/${expenseId}` : "/biaya"} className="px-5 py-2.5 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50">Batal</Link>
+        <div className="flex flex-wrap items-center justify-end gap-2 rounded-xl bg-blue-600 px-4 py-3">
+          {mode === "create" && (
+            <button
+              type="submit"
+              disabled={saving || grandTotal <= 0}
+              onClick={() => setSubmitIntent("new")}
+              className="rounded-lg bg-white px-5 py-2.5 text-sm font-semibold text-blue-700 hover:bg-blue-50 disabled:opacity-50"
+            >
+              Simpan &amp; Tambah Baru
+            </button>
           )}
           <button
             type="submit"
             disabled={saving || grandTotal <= 0}
-            className="px-6 py-2.5 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-50"
+            onClick={() => setSubmitIntent("view")}
+            className="rounded-lg bg-blue-800 px-6 py-2.5 text-sm font-semibold text-white hover:bg-blue-900 disabled:opacity-50"
           >
-            {saving ? "Menyimpan..." : mode === "edit" ? "Simpan Perubahan" : "Simpan Biaya"}
+            {saving ? "Menyimpan..." : mode === "edit" ? "Simpan Perubahan" : "Simpan & Lihat"}
           </button>
         </div>
       </div>

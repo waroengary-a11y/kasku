@@ -4,6 +4,7 @@ import { InvoiceDetailClient } from "@/components/InvoiceDetailClient";
 import { requirePageSession } from "@/lib/require-page-session";
 import { getCashBankAccountsWithBalance } from "@/lib/accounting";
 import { prisma } from "@/lib/prisma";
+import { getDocumentExtras } from "@/lib/document-extras";
 import {
   getDeductionAccounts,
   getPaymentExtrasMap,
@@ -51,6 +52,8 @@ export default async function SalesInvoiceDetailPage({ params }: { params: Promi
         invoice={{
           id: invoice.id,
           invoiceNo: invoice.invoiceNo,
+          reference: (await getDocumentExtras("SalesInvoice", invoice.id)).reference,
+          tag: (await getDocumentExtras("SalesInvoice", invoice.id)).tag,
           transDate: invoice.transDate.toISOString(),
           dueDate: invoice.dueDate.toISOString(),
           status: invoice.status,

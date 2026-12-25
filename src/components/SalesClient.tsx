@@ -44,6 +44,8 @@ type TaxOption = { id: string; name: string; rate: number };
 type Invoice = {
   id: string;
   invoiceNo: string;
+  reference?: string | null;
+  tag?: string | null;
   transDate: string;
   dueDate: string;
   status: string;
@@ -157,6 +159,8 @@ export function SalesClient({
     if (
       q &&
       !inv.invoiceNo.toLowerCase().includes(q) &&
+      !(inv.reference || "").toLowerCase().includes(q) &&
+      !(inv.tag || "").toLowerCase().includes(q) &&
       !(inv.contact?.name || "").toLowerCase().includes(q)
     ) {
       return false;

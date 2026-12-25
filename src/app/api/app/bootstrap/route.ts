@@ -14,6 +14,7 @@ import {
 import { getOwnOpenShiftCashAccount } from "@/lib/pos-shift";
 import { getSalesGroups, normalizeSalesGroupDate } from "@/lib/sales-groups";
 import { getOverview } from "@/lib/overview";
+import { getDocumentExtras, getDocumentExtrasMap, getDocumentTags } from "@/lib/document-extras";
 import {
   getDeductionAccounts,
   getPaymentExtrasMap,
@@ -442,6 +443,7 @@ async function stage3Bootstrap(
         r._count._all,
       ])
     );
+    const docExtras = await getDocumentExtrasMap("PurchaseInvoice", invoices.map((i: { id: string }) => i.id));
     return NextResponse.json({
       ...base,
       invoices: invoices.map((inv: {
@@ -451,6 +453,8 @@ async function stage3Bootstrap(
       }) => ({
         id: inv.id,
         billNo: inv.billNo,
+        reference: docExtras.get(inv.id)?.reference ?? null,
+        tag: docExtras.get(inv.id)?.tag ?? null,
         transDate: inv.transDate.toISOString(),
         dueDate: inv.dueDate.toISOString(),
         status: inv.status,
@@ -469,6 +473,7 @@ async function stage3Bootstrap(
       orderBy: [{ transDate: "desc" }, { createdAt: "desc" }],
       take: 100,
     });
+    const docExtras = await getDocumentExtrasMap("Expense", expenses.map((e: { id: string }) => e.id));
     return NextResponse.json({
       ...base,
       expenses: expenses.map((e: {
@@ -478,6 +483,8 @@ async function stage3Bootstrap(
       }) => ({
         id: e.id,
         expenseNo: e.expenseNo,
+        reference: docExtras.get(e.id)?.reference ?? null,
+        tag: docExtras.get(e.id)?.tag ?? null,
         transDate: e.transDate.toISOString(),
         dueDate: e.dueDate ? e.dueDate.toISOString() : null,
         status: e.status,
@@ -509,6 +516,7 @@ async function stage3Bootstrap(
         r._count._all,
       ])
     );
+    const docExtras = await getDocumentExtrasMap("SalesInvoice", invoices.map((i: { id: string }) => i.id));
     return NextResponse.json({
       ...base,
       initialSalesGroups: salesGroups,
@@ -519,6 +527,8 @@ async function stage3Bootstrap(
       }) => ({
         id: invoice.id,
         invoiceNo: invoice.invoiceNo,
+        reference: docExtras.get(invoice.id)?.reference ?? null,
+        tag: docExtras.get(invoice.id)?.tag ?? null,
         transDate: invoice.transDate.toISOString(),
         dueDate: invoice.dueDate.toISOString(),
         status: invoice.status,
@@ -578,6 +588,7 @@ async function stage3Bootstrap(
         rate: Number(t.rate),
       })),
       unitConversions: channelSettings.unitConversions ?? {},
+      documentTags: await getDocumentTags("PurchaseInvoice", companyId),
       shiftCashAccount: await shiftCashAccount(),
     };
 
@@ -602,6 +613,8 @@ async function stage3Bootstrap(
       ...common,
       mode: "edit",
       billId: bill.id,
+      initialReference: (await getDocumentExtras("PurchaseInvoice", bill.id)).reference || "",
+      initialTag: (await getDocumentExtras("PurchaseInvoice", bill.id)).tag || "",
       initialNo: bill.billNo,
       initialContactId: bill.contactId,
       initialTransDate: bill.transDate.toISOString().slice(0, 10),
@@ -653,6 +666,8 @@ async function stage3Bootstrap(
       bill: {
         id: bill.id,
         billNo: bill.billNo,
+        reference: (await getDocumentExtras("PurchaseInvoice", bill.id)).reference,
+        tag: (await getDocumentExtras("PurchaseInvoice", bill.id)).tag,
         transDate: bill.transDate.toISOString(),
         dueDate: bill.dueDate.toISOString(),
         status: bill.status,
@@ -717,6 +732,7 @@ async function stage3Bootstrap(
       contacts,
       expenseAccounts,
       cashAccounts,
+      documentTags: await getDocumentTags("Expense", companyId),
       shiftCashAccount: await shiftCashAccount(),
     };
 
@@ -737,6 +753,8 @@ async function stage3Bootstrap(
       ...common,
       mode: "edit",
       expenseId: expense.id,
+      initialReference: (await getDocumentExtras("Expense", expense.id)).reference || "",
+      initialTag: (await getDocumentExtras("Expense", expense.id)).tag || "",
       initialNo: expense.expenseNo,
       initialContactId: expense.contactId || "",
       initialTransDate: expense.transDate.toISOString().slice(0, 10),
@@ -782,6 +800,8 @@ async function stage3Bootstrap(
       expense: {
         id: expense.id,
         expenseNo: expense.expenseNo,
+        reference: (await getDocumentExtras("Expense", expense.id)).reference,
+        tag: (await getDocumentExtras("Expense", expense.id)).tag,
         transDate: expense.transDate.toISOString(),
         dueDate: expense.dueDate ? expense.dueDate.toISOString() : null,
         status: expense.status,
@@ -852,6 +872,7 @@ async function stage3Bootstrap(
         name: t.name,
         rate: Number(t.rate),
       })),
+      documentTags: await getDocumentTags("SalesInvoice", companyId),
     };
 
     if (screen === "penjualan-buat") {
@@ -877,6 +898,8 @@ async function stage3Bootstrap(
       ...common,
       mode: "edit",
       invoiceId: invoice.id,
+      initialReference: (await getDocumentExtras("SalesInvoice", invoice.id)).reference || "",
+      initialTag: (await getDocumentExtras("SalesInvoice", invoice.id)).tag || "",
       initialNo: invoice.invoiceNo,
       initialContactId: invoice.contactId,
       initialTransDate: invoice.transDate.toISOString().slice(0, 10),
@@ -924,6 +947,8 @@ async function stage3Bootstrap(
     invoice: {
       id: invoice.id,
       invoiceNo: invoice.invoiceNo,
+      reference: (await getDocumentExtras("SalesInvoice", invoice.id)).reference,
+      tag: (await getDocumentExtras("SalesInvoice", invoice.id)).tag,
       transDate: invoice.transDate.toISOString(),
       dueDate: invoice.dueDate.toISOString(),
       status: invoice.status,

@@ -67,6 +67,9 @@ export function InvoiceFormClient({
   initialDueDate,
   initialNotes,
   initialItems,
+  initialReference = "",
+  initialTag = "",
+  documentTags = [],
   initialExtras,
   contacts,
   products,
@@ -82,6 +85,9 @@ export function InvoiceFormClient({
   initialDueDate: string;
   initialNotes?: string;
   initialItems?: LineItem[];
+  initialReference?: string;
+  initialTag?: string;
+  documentTags?: string[];
   initialExtras?: Partial<SummaryExtrasState>;
   contacts: ContactOpt[];
   products: ProductOpt[];
@@ -97,6 +103,10 @@ export function InvoiceFormClient({
   const [notes, setNotes] = useState(initialNotes || "");
   const [barcodeInput, setBarcodeInput] = useState("");
   const [showNotes, setShowNotes] = useState(Boolean(initialNotes));
+  const [reference, setReference] = useState(initialReference);
+  const [tag, setTag] = useState(initialTag);
+  const [submitIntent, setSubmitIntent] = useState<"view" | "new">("view");
+  const [savedNotice, setSavedNotice] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [extras, setExtras] = useState<SummaryExtrasState>({
@@ -226,6 +236,8 @@ export function InvoiceFormClient({
         contactId,
         transDate,
         dueDate,
+        reference,
+        tag,
         notes,
         extraDiscount: extrasTotals.extraDiscount,
         shippingFee: extrasTotals.shipping,
@@ -255,6 +267,16 @@ export function InvoiceFormClient({
         setError(data.error || "Gagal menyimpan tagihan.");
         return;
       }
+      if (mode === "create" && submitIntent === "new") {
+        setSavedNotice(`Tagihan ${data.invoice?.invoiceNo || ""} tersimpan. Silakan buat tagihan berikutnya.`);
+        setContactId("");
+        setReference("");
+        setTag("");
+        setNotes("");
+        setItems([{ productId: "", description: "", qty: "1", unit: "pcs", discountPct: "0", unitPrice: "0", taxRate: "0" }]);
+        router.refresh();
+        return;
+      }
       const targetId = mode === "edit" ? invoiceId : data.invoice?.id;
       router.push(targetId ? `/penjualan/${targetId}` : "/penjualan");
       router.refresh();
@@ -266,7 +288,7 @@ export function InvoiceFormClient({
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-slate-900">
+        <h1 className="text-[25px] font-bold leading-tight text-slate-900">
           {mode === "edit" ? `Edit Tagihan ${initialNo}` : "Tambah Tagihan"}
         </h1>
         {onCancel ? (
@@ -282,7 +304,11 @@ export function InvoiceFormClient({
         </div>
       )}
 
-      <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-6">
+      {savedNotice && (
+        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-sm text-emerald-700">{savedNotice}</div>
+      )}
+
+      <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-5">
         {/* Header Fields */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
@@ -364,6 +390,34 @@ export function InvoiceFormClient({
             placeholder="Scan Barcode / ketik SKU lalu tekan Enter..."
             className="w-full sm:w-72 px-3 py-2 border border-slate-300 rounded-lg text-sm"
           />
+        </div>
+
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">Referensi</label>
+            <input
+              value={reference}
+              onChange={(e) => setReference(e.target.value)}
+              placeholder="Nomor referensi / PO"
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">Tag</label>
+            <input
+              value={tag}
+              onChange={(e) => setTag(e.target.value)}
+              placeholder="Tag dokumen"
+              list="document-tag-options"
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+            />
+            <datalist id="document-tag-options">
+              {documentTags.map((t) => (
+                <option key={t} value={t} />
+              ))}
+            </datalist>
+          </div>
         </div>
 
         {/* Mobile Stacked Item Cards */}
@@ -698,12 +752,23 @@ export function InvoiceFormClient({
           ) : (
             <Link prefetch={false} href={mode === "edit" && invoiceId ? `/penjualan/${invoiceId}` : "/penjualan"} className="px-5 py-2.5 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50">Batal</Link>
           )}
+          {mode === "create" && (
+            <button
+              type="submit"
+              disabled={saving || grandTotal <= 0}
+              onClick={() => setSubmitIntent("new")}
+              className="px-5 py-2.5 rounded-lg border border-blue-600 bg-white text-sm font-semibold text-blue-700 hover:bg-blue-50 disabled:opacity-50"
+            >
+              Simpan &amp; Buat Baru
+            </button>
+          )}
           <button
             type="submit"
             disabled={saving || grandTotal <= 0}
+            onClick={() => setSubmitIntent("view")}
             className="px-6 py-2.5 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-50"
           >
-            {saving ? "Menyimpan..." : mode === "edit" ? "Simpan Perubahan" : "Simpan & Posting"}
+            {saving ? "Menyimpan..." : mode === "edit" ? "Simpan Perubahan" : "Simpan & Lihat"}
           </button>
         </div>
       </div>

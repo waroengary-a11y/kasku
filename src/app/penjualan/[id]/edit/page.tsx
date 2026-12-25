@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
 import { InvoiceFormClient } from "@/components/InvoiceFormClient";
 import { requirePageSession } from "@/lib/require-page-session";
+import { getDocumentExtras, getDocumentTags } from "@/lib/document-extras";
 import { prisma } from "@/lib/prisma";
 
 
@@ -43,6 +44,9 @@ export default async function EditSalesInvoicePage({ params }: { params: Promise
         mode="edit"
         invoiceId={invoice.id}
         initialNo={invoice.invoiceNo}
+        initialReference={(await getDocumentExtras("SalesInvoice", invoice.id)).reference || ""}
+        initialTag={(await getDocumentExtras("SalesInvoice", invoice.id)).tag || ""}
+        documentTags={await getDocumentTags("SalesInvoice", company.id)}
         initialContactId={invoice.contactId}
         initialTransDate={invoice.transDate.toISOString().slice(0, 10)}
         initialDueDate={invoice.dueDate.toISOString().slice(0, 10)}

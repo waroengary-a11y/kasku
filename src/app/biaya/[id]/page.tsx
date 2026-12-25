@@ -4,6 +4,7 @@ import { ExpenseDetailClient } from "@/components/ExpenseDetailClient";
 import { requirePageSession } from "@/lib/require-page-session";
 import { getCashBankAccountsWithBalance } from "@/lib/accounting";
 import { prisma } from "@/lib/prisma";
+import { getDocumentExtras } from "@/lib/document-extras";
 import { getOwnOpenShiftCashAccount } from "@/lib/pos-shift";
 
 
@@ -39,6 +40,8 @@ export default async function ExpenseDetailPage({ params }: { params: Promise<{ 
         expense={{
           id: expense.id,
           expenseNo: expense.expenseNo,
+          reference: (await getDocumentExtras("Expense", expense.id)).reference,
+          tag: (await getDocumentExtras("Expense", expense.id)).tag,
           transDate: expense.transDate.toISOString(),
           dueDate: expense.dueDate ? expense.dueDate.toISOString() : null,
           status: expense.status,

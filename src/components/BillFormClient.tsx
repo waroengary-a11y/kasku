@@ -65,10 +65,14 @@ export function BillFormClient({
   initialTransDate,
   initialDueDate,
   initialItems,
+  initialReference = "",
+  initialTag = "",
+  documentTags = [],
   initialExtras,
   contacts,
   products,
   terms,
+  taxes = [],
   unitConversions = {},
   isOwner,
   shiftCashAccount,
@@ -81,6 +85,9 @@ export function BillFormClient({
   initialTransDate: string;
   initialDueDate: string;
   initialItems?: LineItem[];
+  initialReference?: string;
+  initialTag?: string;
+  documentTags?: string[];
   initialExtras?: Partial<SummaryExtrasState>;
   contacts: ContactOpt[];
   products: ProductOpt[];
@@ -99,6 +106,10 @@ export function BillFormClient({
   const [transDate, setTransDate] = useState(initialTransDate);
   const [dueDate, setDueDate] = useState(initialDueDate);
   const [selectedTermId, setSelectedTermId] = useState(terms[0]?.id || "");
+  const [reference, setReference] = useState(initialReference);
+  const [tag, setTag] = useState(initialTag);
+  const [submitIntent, setSubmitIntent] = useState<"view" | "new">("view");
+  const [savedNotice, setSavedNotice] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [extras, setExtras] = useState<SummaryExtrasState>({
@@ -184,6 +195,8 @@ export function BillFormClient({
         contactId,
         transDate,
         dueDate,
+        reference,
+        tag,
         extraDiscount: extrasTotals.extraDiscount,
         shippingFee: extrasTotals.shipping,
         transactionFee: extrasTotals.txFee,
@@ -216,6 +229,15 @@ export function BillFormClient({
         setError(data.error || "Gagal menyimpan tagihan pembelian.");
         return;
       }
+      if (mode === "create" && submitIntent === "new") {
+        setSavedNotice(`Tagihan pembelian ${data.invoice?.billNo || ""} tersimpan. Silakan buat tagihan berikutnya.`);
+        setContactId("");
+        setReference("");
+        setTag("");
+        setItems([{ productId: "", description: "", qty: "1", unit: "pcs", unitCost: "0", taxRate: "0" }]);
+        router.refresh();
+        return;
+      }
       const targetId = mode === "edit" ? billId : data.invoice?.id;
       router.push(targetId ? `/pembelian/${targetId}` : "/pembelian");
       router.refresh();
@@ -227,7 +249,7 @@ export function BillFormClient({
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-slate-900">
+        <h1 className="text-[25px] font-bold leading-tight text-slate-900">
           {mode === "edit" ? `Edit Tagihan Pembelian ${initialNo}` : "Tambah Tagihan Pembelian"}
         </h1>
         {onCancel ? (
@@ -243,7 +265,11 @@ export function BillFormClient({
         </div>
       )}
 
-      <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-6">
+      {savedNotice && (
+        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-sm text-emerald-700">{savedNotice}</div>
+      )}
+
+      <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-5">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1">
@@ -309,6 +335,34 @@ export function BillFormClient({
                 </option>
               ))}
             </select>
+          </div>
+        </div>
+
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">Referensi</label>
+            <input
+              value={reference}
+              onChange={(e) => setReference(e.target.value)}
+              placeholder="Nomor referensi / PO"
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">Tag</label>
+            <input
+              value={tag}
+              onChange={(e) => setTag(e.target.value)}
+              placeholder="Tag dokumen"
+              list="document-tag-options"
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+            />
+            <datalist id="document-tag-options">
+              {documentTags.map((t) => (
+                <option key={t} value={t} />
+              ))}
+            </datalist>
           </div>
         </div>
 
@@ -436,6 +490,7 @@ export function BillFormClient({
                 <th className="px-3 py-3 w-24">Satuan</th>
                 <th className="px-3 py-3 w-28 text-right">Masuk Stok</th>
                 <th className="px-3 py-3 w-36 text-right">Harga Beli</th>
+                <th className="px-3 py-3 w-28">Pajak</th>
                 <th className="px-3 py-3 w-36 text-right">Jumlah</th>
                 <th className="px-2 py-3 w-10"></th>
               </tr>
@@ -500,6 +555,20 @@ export function BillFormClient({
                       onValueChange={(v) => updateItem(idx, "unitCost", v)}
                       className="w-full px-2 py-1.5 border border-slate-300 rounded-lg text-xs text-right"
                     />
+                  </td>
+                  <td className="p-2">
+                    <select
+                      value={it.taxRate}
+                      onChange={(e) => updateItem(idx, "taxRate", e.target.value)}
+                      className="w-full px-2 py-1.5 border border-slate-300 rounded-lg text-xs bg-white"
+                    >
+                      <option value="0">0%</option>
+                      {taxes.map((tx) => (
+                        <option key={tx.id} value={String(tx.rate)}>
+                          {tx.name}
+                        </option>
+                      ))}
+                    </select>
                   </td>
                   <td className="p-2 text-right font-medium text-slate-900 text-xs">
                     <CurrencyInput
@@ -569,18 +638,24 @@ export function BillFormClient({
           </div>
         </div>
 
-        <div className="flex justify-end gap-2 pt-4 border-t border-slate-100">
-          {onCancel ? (
-            <button type="button" onClick={onCancel} className="px-5 py-2.5 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50">Batal</button>
-          ) : (
-            <Link prefetch={false} href={mode === "edit" && billId ? `/pembelian/${billId}` : "/pembelian"} className="px-5 py-2.5 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50">Batal</Link>
+        <div className="flex flex-wrap items-center justify-end gap-2 rounded-xl bg-blue-600 px-4 py-3">
+          {mode === "create" && (
+            <button
+              type="submit"
+              disabled={saving || grandTotal <= 0}
+              onClick={() => setSubmitIntent("new")}
+              className="rounded-lg bg-white px-5 py-2.5 text-sm font-semibold text-blue-700 hover:bg-blue-50 disabled:opacity-50"
+            >
+              Simpan &amp; Tambah Baru
+            </button>
           )}
           <button
             type="submit"
             disabled={saving || grandTotal <= 0}
-            className="px-6 py-2.5 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-50"
+            onClick={() => setSubmitIntent("view")}
+            className="rounded-lg bg-blue-800 px-6 py-2.5 text-sm font-semibold text-white hover:bg-blue-900 disabled:opacity-50"
           >
-            {saving ? "Menyimpan..." : mode === "edit" ? "Simpan Perubahan" : "Simpan & Posting"}
+            {saving ? "Menyimpan..." : mode === "edit" ? "Simpan Perubahan" : "Simpan & Lihat"}
           </button>
         </div>
       </div>

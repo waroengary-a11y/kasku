@@ -1,6 +1,7 @@
 import { AppShell } from "@/components/AppShell";
 import { InvoiceFormClient } from "@/components/InvoiceFormClient";
 import { requirePageSession } from "@/lib/require-page-session";
+import { getDocumentTags } from "@/lib/document-extras";
 import { prisma } from "@/lib/prisma";
 
 
@@ -38,6 +39,7 @@ export default async function NewSalesInvoicePage() {
         key={`create-${previewNo}`}
         mode="create"
         initialNo={previewNo}
+        documentTags={await getDocumentTags("SalesInvoice", company.id)}
         initialContactId=""
         initialTransDate={today.toISOString().slice(0, 10)}
         initialDueDate={due.toISOString().slice(0, 10)}

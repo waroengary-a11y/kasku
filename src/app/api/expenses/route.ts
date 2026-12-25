@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { storeDocumentExtras } from "@/lib/document-extras";
 import { createBalancedJournal, getNextDocNumber } from "@/lib/accounting";
 
 export async function GET(req: Request) {
@@ -171,6 +172,7 @@ export async function POST(req: Request) {
       },
     });
 
+    await storeDocumentExtras("Expense", expense.id, { reference: body.reference, tag: body.tag });
     return NextResponse.json({ expense }, { status: 201 });
   } catch (err) {
     console.error("[POST /api/expenses]", err);

@@ -2,6 +2,7 @@ import { getSaleStockItems } from "@/lib/sale-stock-items";
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { storeDocumentExtras } from "@/lib/document-extras";
 import { createBalancedJournal, getNextDocNumber } from "@/lib/accounting";
 
 export async function GET(req: Request) {
@@ -353,6 +354,7 @@ export async function POST(req: Request) {
       },
     });
 
+    await storeDocumentExtras("SalesInvoice", invoice.id, { reference: body.reference, tag: body.tag });
     return NextResponse.json({ invoice: finalInvoice }, { status: 201 });
   } catch (err: unknown) {
     return NextResponse.json(

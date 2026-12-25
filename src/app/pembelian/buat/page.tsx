@@ -1,6 +1,7 @@
 import { AppShell } from "@/components/AppShell";
 import { BillFormClient } from "@/components/BillFormClient";
 import { requirePageSession } from "@/lib/require-page-session";
+import { getDocumentTags } from "@/lib/document-extras";
 import { prisma } from "@/lib/prisma";
 import { getOwnOpenShiftCashAccount } from "@/lib/pos-shift";
 import { getChannelSettings } from "@/lib/channel-settings-server";
@@ -44,6 +45,7 @@ export default async function NewPurchaseBillPage() {
         key={`create-${previewNo}`}
         mode="create"
         initialNo={previewNo}
+        documentTags={await getDocumentTags("PurchaseInvoice", company.id)}
         initialContactId=""
         initialTransDate={today.toISOString().slice(0, 10)}
         initialDueDate={due.toISOString().slice(0, 10)}

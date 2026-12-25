@@ -44,6 +44,8 @@ type TaxOption = { id: string; name: string; rate: number };
 type Invoice = {
   id: string;
   billNo: string;
+  reference?: string | null;
+  tag?: string | null;
   transDate: string;
   dueDate: string;
   status: string;
@@ -140,6 +142,8 @@ export function PurchasesClient({
     if (
       q &&
       !inv.billNo.toLowerCase().includes(q) &&
+      !(inv.reference || "").toLowerCase().includes(q) &&
+      !(inv.tag || "").toLowerCase().includes(q) &&
       !(inv.contact?.name || "").toLowerCase().includes(q)
     ) {
       return false;
@@ -742,6 +746,7 @@ export function PurchasesClient({
               <th className="px-3 py-2.5 w-14">No Urut</th>
               <th className="px-3 py-2.5">Nomor</th>
               <th className="px-3 py-2.5">Vendor</th>
+              <th className="px-3 py-2.5">Referensi</th>
               <th className="px-3 py-2.5">Tanggal</th>
               <th className="px-3 py-2.5">Tgl. Jatuh Tempo</th>
               <th className="px-3 py-2.5 w-24 text-right">Kuantitas</th>
@@ -779,6 +784,7 @@ export function PurchasesClient({
                   <div className="font-medium text-slate-800">{inv.contact?.name || "-"}</div>
                   <div className="text-xs text-slate-400">{inv.itemCount} item</div>
                 </td>
+                <td className="px-3 py-2.5 text-slate-600">{inv.reference || "—"}</td>
                 <td className="px-3 py-2.5 text-slate-600">
                   {new Date(inv.transDate).toLocaleDateString("id-ID")}
                 </td>
@@ -819,7 +825,7 @@ export function PurchasesClient({
             ))}
             {paged.length === 0 && (
               <tr>
-                <td colSpan={10}>
+                <td colSpan={11}>
                   <EmptyList label="Tidak ada data tagihan pembelian" />
                 </td>
               </tr>
@@ -828,14 +834,14 @@ export function PurchasesClient({
           {paged.length > 0 && (
             <tfoot className="border-t border-slate-200 text-xs font-bold text-slate-900">
               <tr className="border-b border-slate-100">
-                <td colSpan={8} className="px-3 py-2.5">
+                <td colSpan={9} className="px-3 py-2.5">
                   Subtotal
                 </td>
                 <td className="px-3 py-3 text-right">{fmtNum(pageBalanceSum)}</td>
                 <td className="px-3 py-3 text-right">{fmtNum(pageGrandSum)}</td>
               </tr>
               <tr>
-                <td colSpan={8} className="px-3 py-2.5">
+                <td colSpan={9} className="px-3 py-2.5">
                   Total
                 </td>
                 <td className="px-3 py-3 text-right">
