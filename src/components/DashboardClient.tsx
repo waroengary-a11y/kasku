@@ -3,7 +3,10 @@
 import Link from "next/link";
 import { useRef, useState } from "react";
 import {
+  ChevronDown,
   Filter,
+  MapPin,
+  Menu,
   MoreVertical,
   Printer,
   Search,
@@ -276,9 +279,9 @@ export function DashboardClient({
       {/* ==================================================== */}
       {/* MOBILE DASHBOARD VIEW (Matches Screenshot 1 EXACTLY) */}
       {/* ==================================================== */}
-      <div className="bg-slate-50 min-h-screen pb-14">
+      <div className="bg-slate-50 min-h-screen pb-6">
         {/* Curved Blue Hero Greeting */}
-        <div className="bg-gradient-to-b from-blue-700 via-blue-700 to-blue-800 text-white px-5 pt-3 pb-16 rounded-b-[36px] relative overflow-hidden">
+        <div className="bg-gradient-to-b from-blue-700 via-blue-700 to-blue-800 text-white px-5 pt-2 pb-16 rounded-b-[36px] relative overflow-hidden">
           {/* Decorative 8-dot grid on top right */}
           <div className="absolute right-6 top-3 grid grid-cols-4 gap-2 opacity-30 pointer-events-none">
             {Array.from({ length: 8 }).map((_, i) => (
@@ -286,11 +289,28 @@ export function DashboardClient({
             ))}
           </div>
 
-          <div className="relative z-10 space-y-1">
+          <div className="relative z-10 mb-4 flex items-center gap-2.5">
+            <button type="button" aria-label="Buka menu" onClick={() => window.dispatchEvent(new Event("kasku-open-mobile-menu"))} className="flex h-10 w-10 shrink-0 items-center justify-center active:scale-95">
+              <Menu size={22} />
+            </button>
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/20">
+              <Store size={22} />
+            </span>
+            <div className="min-w-0 flex-1">
+              <Link prefetch={false} href="/perusahaan" className="flex items-center gap-1">
+                <span className="truncate text-lg font-extrabold">{companyName}</span>
+                <ChevronDown size={18} className="shrink-0" />
+              </Link>
+              <span className="mt-0.5 flex items-center gap-1 text-xs text-blue-200">
+                <MapPin size={12} /> Outlet Utama
+              </span>
+            </div>
+          </div>
+          <div className="relative z-10">
             <h1 className="text-2xl font-black tracking-tight text-white uppercase">
               Hi {userName}!
             </h1>
-            <p className="text-xs text-blue-100 font-medium">
+            <p className="mt-1 text-xs text-blue-100 font-medium">
               Yuk mudahkan keuangan bisnis dengan Kasku
             </p>
           </div>
@@ -298,9 +318,9 @@ export function DashboardClient({
 
         {/* Floating Quick Menu Card (8 Items) */}
         <div className="-mt-10 mx-4 bg-white rounded-3xl p-5 shadow-xl shadow-blue-950/10 border border-slate-100/90 relative z-20">
-          <div className="grid grid-cols-4 gap-y-4 gap-x-2 text-center">
+          <div className="grid grid-cols-4 text-center">
             {/* Penjualan */}
-            <Link prefetch={false} href="/penjualan" className="flex flex-col items-center group">
+            <Link prefetch={false} href="/penjualan" className="flex flex-col items-center py-2 group">
               <div className="w-13 h-13 rounded-2xl bg-[#e6f9f0] flex items-center justify-center shadow-xs active:scale-95 transition group-hover:scale-105">
                 <ShoppingBag className="w-6 h-6 text-[#10b981]" />
               </div>
@@ -308,7 +328,7 @@ export function DashboardClient({
             </Link>
 
             {/* Pembelian */}
-            <Link prefetch={false} href="/pembelian" className="flex flex-col items-center group">
+            <Link prefetch={false} href="/pembelian" className="flex flex-col items-center py-2 group">
               <div className="w-13 h-13 rounded-2xl bg-[#e0f2fe] flex items-center justify-center shadow-xs active:scale-95 transition group-hover:scale-105">
                 <ShoppingCart className="w-6 h-6 text-[#0284c7]" />
               </div>
@@ -316,7 +336,7 @@ export function DashboardClient({
             </Link>
 
             {/* Biaya */}
-            <Link prefetch={false} href="/biaya" className="flex flex-col items-center group">
+            <Link prefetch={false} href="/biaya" className="flex flex-col items-center py-2 group">
               <div className="w-13 h-13 rounded-2xl bg-[#ffedd5] flex items-center justify-center shadow-xs active:scale-95 transition group-hover:scale-105">
                 <Wallet className="w-6 h-6 text-[#ea580c]" />
               </div>
@@ -324,7 +344,7 @@ export function DashboardClient({
             </Link>
 
             {/* Produk */}
-            <Link prefetch={false} href="/produk" className="flex flex-col items-center group">
+            <Link prefetch={false} href="/produk" className="flex flex-col items-center py-2 group">
               <div className="w-13 h-13 rounded-2xl bg-[#fef3c7] flex items-center justify-center shadow-xs active:scale-95 transition group-hover:scale-105">
                 <Package className="w-6 h-6 text-[#d97706]" />
               </div>
@@ -332,7 +352,7 @@ export function DashboardClient({
             </Link>
 
             {/* Laporan */}
-            <Link prefetch={false} href="/laporan" className="flex flex-col items-center group">
+            <Link prefetch={false} href="/laporan" className="flex flex-col items-center py-2 group">
               <div className="w-13 h-13 rounded-2xl bg-[#f3e8ff] flex items-center justify-center shadow-xs active:scale-95 transition group-hover:scale-105">
                 <BarChart3 className="w-6 h-6 text-[#9333ea]" />
               </div>
@@ -340,7 +360,7 @@ export function DashboardClient({
             </Link>
 
             {/* Kas & Bank */}
-            <Link prefetch={false} href="/kas-bank" className="flex flex-col items-center group">
+            <Link prefetch={false} href="/kas-bank" className="flex flex-col items-center py-2 group">
               <div className="w-13 h-13 rounded-2xl bg-[#ccfbf1] flex items-center justify-center shadow-xs active:scale-95 transition group-hover:scale-105">
                 <CreditCard className="w-6 h-6 text-[#0d9488]" />
               </div>
@@ -348,7 +368,7 @@ export function DashboardClient({
             </Link>
 
             {/* Kasir POS */}
-            <Link prefetch={false} href="/kasir" className="flex flex-col items-center group">
+            <Link prefetch={false} href="/kasir" className="flex flex-col items-center py-2 group">
               <div className="w-13 h-13 rounded-2xl bg-[#e0e7ff] flex items-center justify-center shadow-xs active:scale-95 transition group-hover:scale-105">
                 <Store className="w-6 h-6 text-[#4f46e5]" />
               </div>
@@ -356,7 +376,7 @@ export function DashboardClient({
             </Link>
 
             {/* Kontak */}
-            <Link prefetch={false} href="/kontak" className="flex flex-col items-center group">
+            <Link prefetch={false} href="/kontak" className="flex flex-col items-center py-2 group">
               <div className="w-13 h-13 rounded-2xl bg-[#ffe4e6] flex items-center justify-center shadow-xs active:scale-95 transition group-hover:scale-105">
                 <Users className="w-6 h-6 text-[#e11d48]" />
               </div>
@@ -367,52 +387,53 @@ export function DashboardClient({
 
         {/* Section: Kas & Bank */}
         <div className="px-4 mt-7">
-          <h2 className="text-base font-bold text-slate-900 mb-3">Kas &amp; Bank</h2>
-          <div className="flex gap-3 overflow-x-auto pb-2 pt-0.5 no-scrollbar">
+          <h2 className="text-base font-extrabold text-slate-900 mb-3">Kas &amp; Bank</h2>
+          <div className="flex gap-3 overflow-x-auto pb-1 no-scrollbar">
             {data.cashWidgets.map((cw) => {
               const initial = (cw.name || "K").trim().slice(0, 1).toUpperCase();
               return (
                 <Link prefetch={false}
                   key={cw.id}
                   href={`/kas-bank/${cw.id}`}
-                  className="bg-white rounded-2xl border border-slate-100 shadow-sm p-3.5 flex items-center gap-3 min-w-[170px] flex-shrink-0 active:scale-98 transition"
+                  className="bg-white rounded-2xl border border-slate-100 p-3.5 flex items-center gap-3 min-w-[170px] flex-shrink-0 active:scale-98 transition"
                 >
-                  <div className="w-10 h-10 rounded-xl bg-blue-100/70 text-blue-700 font-bold flex items-center justify-center text-sm flex-shrink-0">
+                  <div className="w-10 h-10 rounded-xl bg-[#dbeafe] text-[#1d4ed8] font-extrabold flex items-center justify-center text-sm flex-shrink-0">
                     {initial}
                   </div>
                   <div className="min-w-0">
                     <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide truncate">
                       {cw.name}
                     </div>
-                    <div className="text-sm font-bold text-slate-900 truncate">
+                    <div className="mt-0.5 text-sm font-extrabold text-slate-900 truncate">
                       {fmt(cw.balance)}
                     </div>
                   </div>
                 </Link>
               );
             })}
+            {data.cashWidgets.length === 0 && <p className="text-[13px] text-slate-500">Belum ada akun kas/bank.</p>}
           </div>
         </div>
 
         {/* Section: Performa Bisnis */}
-        <div className="px-4 mt-6">
-          <h2 className="text-base font-bold text-slate-900 mb-3">Performa Bisnis</h2>
-          <div className="flex gap-4 overflow-x-auto pb-4 pt-0.5 no-scrollbar">
+        <div className="mt-3">
+          <h2 className="px-4 text-base font-extrabold text-slate-900 mb-3">Performa Bisnis</h2>
+          <div className="flex gap-3 overflow-x-auto px-4 pb-1 no-scrollbar">
             {data.cashWidgets.map((cw) => (
               <div
                 key={cw.id}
-                className="bg-white rounded-2xl border border-slate-100 shadow-sm p-4 min-w-[285px] max-w-[320px] flex-shrink-0 space-y-3"
+                className="bg-white rounded-2xl border border-slate-100 p-4 w-[285px] flex-shrink-0"
               >
                 <div className="flex items-center justify-between">
                   <Link prefetch={false}
                     href={`/kas-bank/${cw.id}`}
-                    className="text-sm font-bold text-slate-800 hover:text-blue-600 uppercase tracking-wide"
+                    className="min-w-0 flex-1 truncate text-sm font-extrabold text-slate-800 uppercase"
                   >
                     {cw.name}
                   </Link>
                   <MoreVertical className="w-4 h-4 text-slate-400" />
                 </div>
-                <div className="text-right text-xs space-y-0.5">
+                <div className="mt-2 text-right text-xs space-y-0.5">
                   <div className="text-slate-600">
                     Saldo di kasku <strong className="text-slate-900 font-bold">{fmt(cw.balance)}</strong>
                   </div>
@@ -420,22 +441,23 @@ export function DashboardClient({
                     Saldo Statement <strong className="text-slate-700">0</strong>
                   </div>
                 </div>
-                <div className="h-32 pt-1">
+                <div className="mt-1 h-32">
                   <AreaChartSVG data={cw.series} color="#ff5a79" />
                 </div>
               </div>
             ))}
+            {data.cashWidgets.length === 0 && <p className="text-[13px] text-slate-500">Belum ada akun kas/bank.</p>}
           </div>
         </div>
 
         {/* Additional Mobile Widgets */}
-        <div className="px-4 mt-4 space-y-4">
+        <div className="px-4 mt-3 space-y-3">
           {/* AP Aging */}
-          <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-4 space-y-3">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+          <div className="bg-white rounded-2xl border border-slate-100 p-4">
+            <h3 className="text-xs font-extrabold uppercase tracking-wide text-slate-500">
               TAGIHAN YANG PERLU KAMU BAYAR
             </h3>
-            <div className="text-right text-xs space-y-0.5">
+            <div className="mt-2 text-right text-xs space-y-0.5">
               <div className="text-slate-700">
                 {data.apAging.openCount} Menunggu pembayaran{" "}
                 <strong className="text-slate-900">{fmt(data.apAging.openTotal)}</strong>
@@ -449,25 +471,25 @@ export function DashboardClient({
           </div>
 
           {/* Biaya Donut */}
-          <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-4 space-y-3">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+          <div className="bg-white rounded-2xl border border-slate-100 p-4">
+            <h3 className="text-xs font-extrabold uppercase tracking-wide text-slate-500">
               {expenseTitle}
             </h3>
             <DonutChartSVG slices={expenseData.slices} />
-            <div className="border-t border-slate-100 pt-2 text-xs">
-              <div className="flex justify-between font-semibold py-1">
-                <span>Total Biaya</span>
-                <span>{fmt(expenseData.total)}</span>
+            <div className="mt-2 border-t border-slate-100 pt-2.5 text-xs">
+              <div className="flex justify-between">
+                <span className="font-semibold text-slate-700">Total Biaya</span>
+                <span className="font-extrabold text-slate-900">{fmt(expenseData.total)}</span>
               </div>
             </div>
           </div>
 
           {/* Laba Rugi */}
-          <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-4 space-y-3">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+          <div className="bg-white rounded-2xl border border-slate-100 p-4">
+            <h3 className="text-xs font-extrabold uppercase tracking-wide text-slate-500">
               LABA RUGI
             </h3>
-            <div className="text-right text-xs text-slate-600">
+            <div className="mt-2 text-right text-xs text-slate-600">
               Laba bersih tahun ini{" "}
               <strong className="text-slate-900">{fmt(plData.netProfitYear)}</strong>
             </div>

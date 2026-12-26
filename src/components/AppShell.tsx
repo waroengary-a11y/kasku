@@ -242,6 +242,12 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
   const [newCompanyName, setNewCompanyName] = useState("");
   const [newCompanyDemo, setNewCompanyDemo] = useState(false);
   const isOwner = isOwnerProp ?? navigationSession?.isOwner ?? false;
+  // Hamburger di hero Beranda owner (gaya APK) membuka drawer yang sama.
+  useEffect(() => {
+    const open = () => setMobileOpen(true);
+    window.addEventListener("kasku-open-mobile-menu", open);
+    return () => window.removeEventListener("kasku-open-mobile-menu", open);
+  }, []);
   const pagePermissions = navigationSession?.permissions ?? null;
 
   function canAccess(permission: PagePermission) {
@@ -1040,7 +1046,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
       {/* Main Content */}
       <div className="kledo-main-column">
         {/* Mobile Header (Royal Blue Kledo Style - Matches Screenshot 1) */}
-        <header className="lg:hidden bg-[#1d4ed8] text-white px-3 py-3 flex items-center gap-3 sticky top-0 z-30 print:hidden">
+        <header className={`lg:hidden bg-[#1d4ed8] text-white px-3 py-3 items-center gap-3 sticky top-0 z-30 print:hidden ${isOwner && pathname === "/home" ? "hidden" : "flex"}`}>
           {isOwner ? (
             <button
               type="button"

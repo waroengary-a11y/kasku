@@ -75,8 +75,8 @@ export function CashierShell({
   const initial = (userName || "K").slice(0, 1).toUpperCase();
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur">
+    <div className="min-h-screen bg-[#eef2ff] text-slate-900 lg:bg-slate-50">
+      <header className="sticky top-0 z-40 hidden border-b border-slate-200 bg-white/95 backdrop-blur lg:block">
         <div className="mx-auto flex max-w-4xl items-center justify-between gap-3 px-4 py-3">
           <div className="min-w-0">
             <p className="truncate text-sm font-bold text-slate-900">{companyName}</p>
@@ -118,7 +118,7 @@ export function CashierShell({
           </div>
         </div>
       </header>
-      <main className="mx-auto max-w-4xl px-3 pb-28 pt-4 lg:pb-8">{children}</main>
+      <main className="mx-auto max-w-4xl px-0 pb-[104px] pt-0 lg:px-3 lg:pb-8 lg:pt-4">{children}</main>
     </div>
   );
 }
