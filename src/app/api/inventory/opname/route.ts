@@ -157,7 +157,7 @@ export async function POST(req: Request) {
     if (!warehouse) return NextResponse.json({ error: "Gudang tidak ditemukan." }, { status: 404 });
 
     const items = await loadItems(session.companyId, warehouseId, "", "");
-    const byId = new Map(items.map((i: { productId: string }) => [i.productId, i]));
+    const byId = new Map(items.map((i) => [i.productId, i]));
     const lines = computeOpnameLines(
       inputs,
       new Map(items.map((i: { productId: string; systemQty: number; unitCost: number }) => [i.productId, { qty: i.systemQty, unitCost: i.unitCost }])),
@@ -200,7 +200,7 @@ export async function POST(req: Request) {
     // Satu batch: stok, pergerakan, riwayat. D1 tanpa interactive
     // transaction, urutan sekuensial pola document-create.
     for (const line of lines) {
-      const item = byId.get(line.productId) as { name: string; unit: string };
+      const item = byId.get(line.productId) ?? { name: line.productId, unit: "" };
       const existing = await prisma.warehouseStock.findUnique({
         where: { warehouseId_productId: { warehouseId, productId: line.productId } },
         select: { avgCost: true },
@@ -237,7 +237,7 @@ export async function POST(req: Request) {
       totalDiffValue, lines.length, journalEntryId, now.toISOString(),
     );
     for (const line of lines) {
-      const item = byId.get(line.productId) as { name: string; unit: string };
+      const item = byId.get(line.productId) ?? { name: line.productId, unit: "" };
       await prisma.$executeRawUnsafe(
         `INSERT INTO "stock_opname_items" ("id","opnameId","productId","productName","unit","systemQty","realQty","diffQty","unitCost","diffValue","reason","note")
          VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,

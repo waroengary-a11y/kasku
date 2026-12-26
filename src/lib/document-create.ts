@@ -319,7 +319,9 @@ export async function createSalesInvoiceDoc(
   });
 
   await storeDocumentExtras("SalesInvoice", invoice.id, { reference: body.reference, tag: body.tag });
-  return finalInvoice;
+  // findUnique bisa null menurut tipe Prisma; invoice hasil create
+  // adalah fallback yang pasti ada (baru saja dibuat di atas).
+  return finalInvoice ?? invoice;
 }
 
 export async function createPurchaseBillDoc(

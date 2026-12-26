@@ -294,8 +294,8 @@ export async function POST(req: Request) {
       resolvedPayments = legs.map((leg, i) => ({
         method: String(leg.method),
         amount: Number(leg.amount),
-        cashAccountId: legAccountIds[i],
-        cashAccountName: legAccountMap.get(legAccountIds[i]) ?? null,
+        cashAccountId: legAccountIds[i] ?? "",
+        cashAccountName: legAccountMap.get(legAccountIds[i] ?? "") ?? null,
         tenderedAmount:
           leg.method === "Tunai" && leg.tenderedAmount !== undefined && leg.tenderedAmount !== null
             ? Number(leg.tenderedAmount)
@@ -306,8 +306,8 @@ export async function POST(req: Request) {
       paymentMethod = resolvedPayments.map((l) => l.method).join(" + ");
       const tunaiLeg = resolvedPayments.find((l) => l.method === "Tunai");
       const firstLeg = resolvedPayments[0];
-      cashAccountId = (tunaiLeg ?? firstLeg).cashAccountId;
-      cashAccountName = (tunaiLeg ?? firstLeg).cashAccountName;
+      cashAccountId = (tunaiLeg ?? firstLeg)?.cashAccountId ?? "";
+      cashAccountName = (tunaiLeg ?? firstLeg)?.cashAccountName ?? null;
     } else if (!isOnlineChannelEarly) {
       if (!POS_PAYMENT_METHODS.includes(paymentMethod as (typeof POS_PAYMENT_METHODS)[number])) {
         return NextResponse.json({ error: "Metode pembayaran POS tidak valid." }, { status: 400 });
@@ -365,7 +365,7 @@ export async function POST(req: Request) {
 
     // 1. Kontak pelanggan: untuk channel online pakai nama platform (GoFood/GrabFood/ShopeeFood), offline pakai Pelanggan Umum
     const isOnlineChannel = channelId !== "offline";
-    let targetContactId = contactId;
+    let targetContactId: string = contactId ?? "";
     if (!targetContactId) {
       if (isOnlineChannel) {
         const platformName = channel || channelId;
