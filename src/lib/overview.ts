@@ -24,6 +24,74 @@ function bounds(from: string, to: string) {
   return { gte: new Date(startText!), lt: new Date(endExclusiveText!) };
 }
 
+
+type DateBounds = { gte: Date; lt: Date };
+
+// Delegate Prisma sales/purchase tidak boleh digabung union lalu
+// dipanggil (TS2349: expression not callable). Panggilan dipisah
+// per model, argumen dan hasil dinormalisasi sama persis.
+async function invoicePeriodQueries(
+  sales: boolean,
+  companyId: string,
+  cur: DateBounds,
+  prev: DateBounds,
+  todayBounds: DateBounds,
+) {
+  const notVoid = { status: { notIn: ["VOID", "DRAFT"] } };
+  const totalWhere = { companyId, ...notVoid, transDate: cur };
+  const prevWhere = { companyId, ...notVoid, transDate: prev };
+  const unpaidWhere = { companyId, status: { in: ["OPEN", "PARTIAL"] }, balanceDue: { gt: 0 } };
+  const overdueWhere = { ...unpaidWhere, dueDate: { lt: todayBounds.gte } };
+  if (sales) {
+    const [totalAgg, totalPrevAgg, unpaidAgg, overdueAgg, invoiceRows, contactGroups] =
+      await Promise.all([
+        prisma.salesInvoice.aggregate({ where: totalWhere, _sum: { grandTotal: true }, _count: { _all: true } }),
+        prisma.salesInvoice.aggregate({ where: prevWhere, _sum: { grandTotal: true } }),
+        prisma.salesInvoice.aggregate({ where: unpaidWhere, _sum: { balanceDue: true }, _count: { _all: true } }),
+        prisma.salesInvoice.aggregate({ where: overdueWhere, _sum: { balanceDue: true }, _count: { _all: true } }),
+        prisma.salesInvoice.findMany({ where: totalWhere, select: { transDate: true, grandTotal: true }, orderBy: { transDate: "asc" }, take: 5000 }),
+        prisma.salesInvoice.groupBy({ by: ["contactId"], where: totalWhere, _sum: { grandTotal: true }, _count: { _all: true }, orderBy: { _sum: { grandTotal: "desc" } }, take: 10 }),
+      ]);
+    return { totalAgg, totalPrevAgg, unpaidAgg, overdueAgg, invoiceRows, contactGroups };
+  }
+  const [totalAgg, totalPrevAgg, unpaidAgg, overdueAgg, invoiceRows, contactGroups] =
+    await Promise.all([
+      prisma.purchaseInvoice.aggregate({ where: totalWhere, _sum: { grandTotal: true }, _count: { _all: true } }),
+      prisma.purchaseInvoice.aggregate({ where: prevWhere, _sum: { grandTotal: true } }),
+      prisma.purchaseInvoice.aggregate({ where: unpaidWhere, _sum: { balanceDue: true }, _count: { _all: true } }),
+      prisma.purchaseInvoice.aggregate({ where: overdueWhere, _sum: { balanceDue: true }, _count: { _all: true } }),
+      prisma.purchaseInvoice.findMany({ where: totalWhere, select: { transDate: true, grandTotal: true }, orderBy: { transDate: "asc" }, take: 5000 }),
+      prisma.purchaseInvoice.groupBy({ by: ["contactId"], where: totalWhere, _sum: { grandTotal: true }, _count: { _all: true }, orderBy: { _sum: { grandTotal: "desc" } }, take: 10 }),
+    ]);
+  return { totalAgg, totalPrevAgg, unpaidAgg, overdueAgg, invoiceRows, contactGroups };
+}
+
+async function invoiceStatusQueries(sales: boolean, companyId: string, today: string) {
+  const overdueWhere = {
+    companyId,
+    status: { in: ["OPEN", "PARTIAL"] },
+    balanceDue: { gt: 0 },
+    dueDate: { lt: bounds(today, today).gte },
+  };
+  const statusWhere = { companyId, status: { in: ["OPEN", "PARTIAL", "PAID"] } };
+  if (sales) {
+    const [openCount, partialCount, overdueCount, statusGroups] = await Promise.all([
+      prisma.salesInvoice.count({ where: { companyId, status: "OPEN" } }),
+      prisma.salesInvoice.count({ where: { companyId, status: "PARTIAL" } }),
+      prisma.salesInvoice.count({ where: overdueWhere }),
+      prisma.salesInvoice.groupBy({ by: ["status"], where: statusWhere, _sum: { grandTotal: true, balanceDue: true }, _count: { _all: true } }),
+    ]);
+    return { openCount, partialCount, overdueCount, statusGroups };
+  }
+  const [openCount, partialCount, overdueCount, statusGroups] = await Promise.all([
+    prisma.purchaseInvoice.count({ where: { companyId, status: "OPEN" } }),
+    prisma.purchaseInvoice.count({ where: { companyId, status: "PARTIAL" } }),
+    prisma.purchaseInvoice.count({ where: overdueWhere }),
+    prisma.purchaseInvoice.groupBy({ by: ["status"], where: statusWhere, _sum: { grandTotal: true, balanceDue: true }, _count: { _all: true } }),
+  ]);
+  return { openCount, partialCount, overdueCount, statusGroups };
+}
+
 async function periodData(
   companyId: string,
   kind: OverviewKind,
@@ -35,30 +103,16 @@ async function periodData(
   const prev = bounds(range.prevFrom, range.prevTo);
   const todayBounds = bounds(today, today);
   const sales = kind === "sales";
-  const invoiceModel = sales ? prisma.salesInvoice : prisma.purchaseInvoice;
   const direction = sales ? "IN" : "OUT";
   const notVoid = { status: { notIn: ["VOID", "DRAFT"] } };
 
   const [
-    totalAgg,
-    totalPrevAgg,
+    { totalAgg, totalPrevAgg, unpaidAgg, overdueAgg, invoiceRows, contactGroups },
     payAgg,
     payPrevAgg,
-    unpaidAgg,
-    overdueAgg,
-    invoiceRows,
     paymentRows,
-    contactGroups,
   ] = await Promise.all([
-    invoiceModel.aggregate({
-      where: { companyId, ...notVoid, transDate: cur },
-      _sum: { grandTotal: true },
-      _count: { _all: true },
-    }),
-    invoiceModel.aggregate({
-      where: { companyId, ...notVoid, transDate: prev },
-      _sum: { grandTotal: true },
-    }),
+    invoicePeriodQueries(sales, companyId, cur, prev, todayBounds),
     prisma.payment.aggregate({
       where: { companyId, direction, paymentDate: cur },
       _sum: { amount: true },
@@ -68,40 +122,11 @@ async function periodData(
       where: { companyId, direction, paymentDate: prev },
       _sum: { amount: true },
     }),
-    invoiceModel.aggregate({
-      where: { companyId, status: { in: ["OPEN", "PARTIAL"] }, balanceDue: { gt: 0 } },
-      _sum: { balanceDue: true },
-      _count: { _all: true },
-    }),
-    invoiceModel.aggregate({
-      where: {
-        companyId,
-        status: { in: ["OPEN", "PARTIAL"] },
-        balanceDue: { gt: 0 },
-        dueDate: { lt: todayBounds.gte },
-      },
-      _sum: { balanceDue: true },
-      _count: { _all: true },
-    }),
-    invoiceModel.findMany({
-      where: { companyId, ...notVoid, transDate: cur },
-      select: { transDate: true, grandTotal: true },
-      orderBy: { transDate: "asc" },
-      take: 5000,
-    }),
     prisma.payment.findMany({
       where: { companyId, direction, paymentDate: cur },
       select: { paymentDate: true, amount: true },
       orderBy: { paymentDate: "asc" },
       take: 5000,
-    }),
-    invoiceModel.groupBy({
-      by: ["contactId"],
-      where: { companyId, ...notVoid, transDate: cur },
-      _sum: { grandTotal: true },
-      _count: { _all: true },
-      orderBy: { _sum: { grandTotal: "desc" } },
-      take: 10,
     }),
   ]);
 
@@ -228,27 +253,14 @@ export async function getOverview(companyId: string, kind: OverviewKind): Promis
     PERIODS.map((period) => periodData(companyId, kind, period, today)),
   );
   const sales = kind === "sales";
-  const invoiceModel = sales ? prisma.salesInvoice : prisma.purchaseInvoice;
-  const [openCount, partialCount, overdueCount] = await Promise.all([
-    invoiceModel.count({ where: { companyId, status: "OPEN" } }),
-    invoiceModel.count({ where: { companyId, status: "PARTIAL" } }),
-    invoiceModel.count({
-      where: {
-        companyId,
-        status: { in: ["OPEN", "PARTIAL"] },
-        balanceDue: { gt: 0 },
-        dueDate: { lt: bounds(today, today).gte },
-      },
-    }),
-  ]);
+  const { openCount, partialCount, overdueCount, statusGroups: statusGroupRows } =
+    await invoiceStatusQueries(sales, companyId, today);
+  const statusGroups = statusGroupRows as {
+    status: string;
+    _sum: { grandTotal: unknown; balanceDue: unknown };
+    _count: { _all: number };
+  }[];
   const base = sales ? "/penjualan" : "/pembelian";
-  // Chevron alur tagihan inti: satu groupBy status.
-  const statusGroups = (await invoiceModel.groupBy({
-    by: ["status"],
-    where: { companyId, status: { in: ["OPEN", "PARTIAL", "PAID"] } },
-    _sum: { grandTotal: true, balanceDue: true },
-    _count: { _all: true },
-  })) as { status: string; _sum: { grandTotal: unknown; balanceDue: unknown }; _count: { _all: number } }[];
   const byStatus = new Map(statusGroups.map((g) => [g.status, g]));
   const flowStep = (label: string, statuses: string[]) => ({
     label,
