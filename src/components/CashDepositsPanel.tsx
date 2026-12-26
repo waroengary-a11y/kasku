@@ -260,7 +260,7 @@ export function OwnerDepositsPanel({ onChanged }: { onChanged?: () => void }) {
                   <span
                     className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold flex-shrink-0 ${statusBadge(d.status)}`}
                   >
-                    {d.status}
+                    {d.status === "MENUNGGU" ? "Menunggu diterima owner" : d.status === "DITERIMA" ? "Diterima" : "Ditolak"}
                   </span>
                 </div>
               ))}
@@ -288,7 +288,7 @@ export function CashierDepositCard() {
   if (forbidden) return null;
 
   const ctx = data?.context;
-  const own = data?.deposits.slice(0, 5) ?? [];
+  const own = data?.deposits ?? [];
 
   function openModal() {
     mutationId.current = crypto.randomUUID();
@@ -381,7 +381,7 @@ export function CashierDepositCard() {
               <span
                 className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold flex-shrink-0 ${statusBadge(d.status)}`}
               >
-                {d.status}
+                {d.status === "MENUNGGU" ? "Menunggu diterima owner" : d.status === "DITERIMA" ? "Diterima" : "Ditolak"}
               </span>
             </li>
           ))}

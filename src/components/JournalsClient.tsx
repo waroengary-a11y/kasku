@@ -51,6 +51,7 @@ export function JournalsClient({
 }) {
   const [journals, setJournals] = useState<JournalRow[]>(initialJournals);
   const [showAdd, setShowAdd] = useState(false);
+  const [search, setSearch] = useState("");
   const [transDate, setTransDate] = useState(new Date().toISOString().slice(0, 10));
   const [memo, setMemo] = useState("");
   const [lines, setLines] = useState([
@@ -137,13 +138,14 @@ export function JournalsClient({
         </button>
       </div>
 
+      <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari nomor / memo / akun…" aria-label="Cari jurnal" className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm focus:border-blue-600 focus:outline-none" />
       <div className="space-y-4">
-        {journals.length === 0 ? (
+        {journals.filter((j) => { const q = search.trim().toLowerCase(); return !q || j.entryNo.toLowerCase().includes(q) || j.memo.toLowerCase().includes(q) || j.lines.some((l) => l.account.name.toLowerCase().includes(q)); }).length === 0 ? (
           <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-sm text-slate-500">
             Belum ada jurnal tercatat.
           </div>
         ) : (
-          journals.map((j) => {
+          journals.filter((j) => { const q = search.trim().toLowerCase(); return !q || j.entryNo.toLowerCase().includes(q) || j.memo.toLowerCase().includes(q) || j.lines.some((l) => l.account.name.toLowerCase().includes(q)); }).map((j) => {
             const sumDebit = j.lines.reduce((s, l) => s + Number(l.debit), 0);
             return (
               <div key={j.id} className="bg-white rounded-xl border border-slate-200 overflow-hidden">

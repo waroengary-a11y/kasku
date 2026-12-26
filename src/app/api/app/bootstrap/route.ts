@@ -416,7 +416,7 @@ async function stage3Bootstrap(
     isOwner ? Promise.resolve(null) : getOwnOpenShiftCashAccount(companyId, userId);
 
   if (screen === "kehadiran" || screen === "riwayat-shift") {
-    const shifts = await getRecentCashierShifts(companyId);
+    const shifts = await getRecentCashierShifts(companyId, isOwner ? undefined : userId);
     return NextResponse.json({ ...base, shifts });
   }
 

@@ -520,7 +520,7 @@ export function PusatHargaClient({
       </div>
 
       {/* Mobile: kartu per menu (input & toggle yang sama, draft bersama) */}
-      <div className="space-y-3 md:hidden">
+      <div className="space-y-3 lg:hidden">
         {menus.map((p) => {
           const d = draftOf(p);
           const dasar = Number(d.dasar || 0);
@@ -536,15 +536,17 @@ export function PusatHargaClient({
                   <div className="font-semibold text-slate-900">{p.name}</div>
                   <div className="text-xs text-slate-400 font-mono">{p.sku}</div>
                 </div>
-                <div className="text-right text-xs text-slate-500">
-                  <div>HPP {hpp > 0 ? money(Math.round(hpp)) : "—"}</div>
-                  <div className={`font-semibold ${dasar - hpp >= 0 ? "text-emerald-600" : "text-rose-600"}`}>
-                    Laba {hpp > 0 ? money(Math.round(dasar - hpp)) : "—"}
-                  </div>
-                </div>
+                {dirty && (
+                  <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-700">Belum disimpan</span>
+                )}
               </div>
-              <div className="grid grid-cols-2 gap-2">
-                {renderPriceInput(p, "dasar", "Harga Dasar (Offline)")}
+              {hpp > 0 && (
+                <div className="text-xs text-slate-500">
+                  HPP {money(Math.round(hpp))} • <span className={`font-semibold ${dasar - hpp >= 0 ? "text-emerald-600" : "text-rose-600"}`}>Laba offline {money(Math.round(dasar - hpp))}</span>
+                </div>
+              )}
+              <div>{renderPriceInput(p, "dasar", "Harga Dasar (Offline)")}</div>
+              <div className="grid grid-cols-3 gap-2">
                 {ONLINE_CHANNEL_IDS.map((ch) => (
                   <div key={ch}>{renderPriceInput(p, ch, UP_CHANNEL_LABELS[ch])}</div>
                 ))}
@@ -559,7 +561,7 @@ export function PusatHargaClient({
         )}
       </div>
 
-      <div className="hidden md:block bg-white rounded-xl border border-slate-200 overflow-hidden overflow-x-auto">
+      <div className="hidden lg:block bg-white rounded-xl border border-slate-200 overflow-hidden overflow-x-auto">
         <table className="w-full text-sm min-w-[980px]">
           <thead className="bg-slate-50 border-b border-slate-200 text-left text-xs font-semibold text-slate-500 uppercase">
             <tr>
@@ -619,7 +621,7 @@ export function PusatHargaClient({
       </div>
 
       {dirtyMenus.length > 0 && (
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 flex items-center gap-3 px-4 py-3 rounded-2xl bg-slate-900 text-white shadow-2xl">
+        <div className="fixed bottom-28 lg:bottom-4 left-1/2 -translate-x-1/2 z-40 flex items-center gap-3 px-4 py-3 rounded-2xl bg-slate-900 text-white shadow-2xl">
           <span className="text-sm font-semibold">{dirtyMenus.length} menu berubah</span>
           <button
             type="button"

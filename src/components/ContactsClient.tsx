@@ -43,6 +43,7 @@ function getTypeMeta(key: string) {
 export function ContactsClient({ initialContacts }: { initialContacts: ContactItem[] }) {
   const [contacts, setContacts] = useState<ContactItem[]>(initialContacts);
   const [filterType, setFilterType] = useState("all");
+  const [search, setSearch] = useState("");
   const [showModal, setShowModal] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -143,10 +144,11 @@ export function ContactsClient({ initialContacts }: { initialContacts: ContactIt
     if (res.ok) await refresh();
   }
 
-  const filtered =
-    filterType === "all"
-      ? contacts
-      : contacts.filter((c) => parseTypes(c.type).includes(filterType));
+  const q = search.trim().toLowerCase();
+  const filtered = contacts.filter((c) =>
+    (filterType === "all" || parseTypes(c.type).includes(filterType)) &&
+    (!q || [c.name, c.companyName, c.email, c.phone].some((v) => (v || "").toLowerCase().includes(q))),
+  );
 
   return (
     <div className="space-y-6">
@@ -166,6 +168,7 @@ export function ContactsClient({ initialContacts }: { initialContacts: ContactIt
         </button>
       </div>
 
+      <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari nama / perusahaan / email / telepon…" aria-label="Cari kontak" className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm focus:border-blue-600 focus:outline-none" />
       {/* Filter Tabs */}
       <div className="flex flex-wrap gap-2">
         <button

@@ -361,7 +361,8 @@ export function ChannelSettingsClient({
             />
           </div>
 
-          <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
+          <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto shadow-xs">
+            <div className="min-w-[760px]">
             {/* Header */}
             <div className="grid text-[11px] font-bold text-slate-500 uppercase tracking-wide bg-slate-50 px-4 py-2.5 border-b border-slate-200"
               style={{ gridTemplateColumns: "1fr repeat(2, 110px) repeat(3, 120px)" }}>
@@ -414,6 +415,7 @@ export function ChannelSettingsClient({
                 })}
               </div>
             ))}
+            </div>
           </div>
         </div>
       )}

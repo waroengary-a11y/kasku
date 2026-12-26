@@ -593,8 +593,16 @@ body {
 }
 
 @media (max-width: 1023px) {
+  /* Mobile samakan APK: latar #eef2ff, padding samping 12. */
+  body,
+  .kledo-app-shell {
+    background: #eef2ff;
+  }
+  .kledo-content {
+    padding: 12px 12px 32px;
+  }
   .kledo-content.employee-bottom-nav-content {
-    padding-bottom: calc(96px + env(safe-area-inset-bottom)) !important;
+    padding-bottom: calc(116px + env(safe-area-inset-bottom)) !important;
   }
 }
 

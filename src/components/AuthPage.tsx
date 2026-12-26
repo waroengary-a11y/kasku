@@ -24,6 +24,8 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
   const [name, setName] = useState("");
   const [companyName, setCompanyName] = useState("");
   const [withDemo, setWithDemo] = useState(false);
+  const [remember, setRemember] = useState(true);
+  const [forgotHint, setForgotHint] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -58,7 +60,7 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
   }
 
   return (
-    <div className="min-h-screen grid grid-cols-1 lg:grid-cols-12 bg-slate-50">
+    <div className="min-h-screen grid grid-cols-1 lg:grid-cols-12 bg-gradient-to-b from-[#2563eb] to-[#1d4ed8] lg:bg-none lg:bg-slate-50">
       {/* Left Brand Showcase Panel */}
       <div className="hidden lg:flex lg:col-span-6 xl:col-span-7 relative overflow-hidden bg-slate-950 text-white p-12 xl:p-16 flex-col justify-between">
         {/* Ambient gradient blobs */}
@@ -150,10 +152,14 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
       </div>
 
       {/* Right Auth Form Panel */}
-      <div className="lg:col-span-6 xl:col-span-5 flex items-center justify-center p-6 sm:p-10 bg-white lg:bg-slate-50">
-        <div className="w-full max-w-[420px] bg-white lg:rounded-3xl lg:shadow-xl lg:shadow-slate-200/60 lg:border lg:border-slate-200/80 p-2 sm:p-8 lg:p-9">
-          {/* Mobile Logo */}
-          <div className="flex lg:hidden items-center gap-3 mb-8">
+      <div className="lg:col-span-6 xl:col-span-5 flex items-center justify-center p-5 sm:p-10 lg:bg-slate-50">
+        <div className="w-full max-w-[420px]">
+          <div className="lg:hidden mb-6 text-center text-white">
+            <div className="text-[32px] font-extrabold leading-tight">Kasir POS</div>
+            <div className="text-sm text-blue-100">Ayam Geprek ARY</div>
+          </div>
+          <div className="bg-white rounded-3xl shadow-xl shadow-blue-950/20 lg:shadow-slate-200/60 lg:border lg:border-slate-200/80 p-6 sm:p-8 lg:p-9">
+          <div className="hidden items-center gap-3 mb-8">
             <img
               src="/icon-192x192.png"
               alt="Logo KASKU"
@@ -167,12 +173,12 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
 
           <div className="mb-7">
             <h2 className="text-2xl font-bold tracking-tight text-slate-900">
-              {mode === "login" ? "Selamat datang kembali" : "Buat akun baru"}
+              {mode === "login" ? <><span className="lg:hidden">Masuk ke Akun</span><span className="hidden lg:inline">Selamat datang kembali</span></> : "Buat akun baru"}
             </h2>
             <p className="text-sm text-slate-500 mt-1.5">
-              {mode === "login"
-                ? "Masuk untuk mengelola pembukuan perusahaan Anda."
-                : "Mulai kelola keuangan bisnis Anda secara modern."}
+              {mode === "login" ? (
+                <><span className="lg:hidden">Gunakan akun Anda untuk mengakses Kasir POS</span><span className="hidden lg:inline">Masuk untuk mengelola pembukuan perusahaan Anda.</span></>
+              ) : "Mulai kelola keuangan bisnis Anda secara modern."}
             </p>
           </div>
 
@@ -222,7 +228,7 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Alamat Email
+                <span className="lg:hidden">Username</span><span className="hidden lg:inline">Alamat Email</span>
               </label>
               <div className="relative">
                 <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -232,7 +238,7 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
                   autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="nama@perusahaan.com"
+                  placeholder="Masukkan username"
                   className="w-full pl-10 pr-3.5 py-2.5 bg-slate-50/60 border border-slate-200 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-4 focus:ring-emerald-500/10 focus:border-emerald-600 transition"
                 />
               </div>
@@ -277,16 +283,32 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
               </label>
             )}
 
+            {mode === "login" && (
+              <div className="flex items-center justify-between pt-1 lg:hidden">
+                <label className="flex items-center gap-2 text-[13px] text-slate-600 cursor-pointer select-none">
+                  <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+                  Ingat saya
+                </label>
+                <button type="button" onClick={() => setForgotHint(true)} className="text-[13px] font-semibold text-[#2563eb]">
+                  Lupa password?
+                </button>
+              </div>
+            )}
+            {forgotHint && (
+              <p className="rounded-xl bg-blue-50 px-3 py-2.5 text-xs font-medium text-blue-700 lg:hidden">
+                Hubungi owner atau admin KASKU untuk mereset password kamu.
+              </p>
+            )}
             <button
               type="submit"
               disabled={loading}
-              className="w-full mt-2 py-2.5 px-4 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-semibold rounded-xl text-sm shadow-lg shadow-emerald-600/20 flex items-center justify-center gap-2 transition-all disabled:opacity-60 cursor-pointer"
+              className="w-full mt-2 min-h-12 py-2.5 px-4 bg-[#2563eb] hover:bg-blue-700 lg:bg-gradient-to-r lg:from-emerald-600 lg:to-teal-600 lg:hover:from-emerald-500 lg:hover:to-teal-500 text-white font-extrabold lg:font-semibold rounded-xl text-[15px] lg:text-sm shadow-lg shadow-blue-600/20 lg:shadow-emerald-600/20 flex items-center justify-center gap-2 transition-all disabled:opacity-60 cursor-pointer"
             >
               <span>
                 {loading
                   ? "Memproses..."
                   : mode === "login"
-                  ? "Masuk ke Dashboard"
+                  ? "Masuk"
                   : "Buat Akun Perusahaan"}
               </span>
               {!loading && <ArrowRight className="w-4 h-4" />}
@@ -297,6 +319,11 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
               Sudah punya akun? <Link prefetch={false} href="/login" className="font-semibold text-emerald-700 hover:underline">Masuk</Link>
             </p>
           )}
+          </div>
+          <div className="lg:hidden mt-6 text-center text-xs text-blue-100">
+            <p>&copy; {new Date().getFullYear()} Ayam Geprek ARY</p>
+            <p className="mt-0.5">Kasir POS v1.0.0</p>
+          </div>
         </div>
       </div>
     </div>

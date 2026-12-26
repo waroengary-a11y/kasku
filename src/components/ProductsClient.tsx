@@ -467,7 +467,12 @@ export function ProductsClient({
               className="bg-white rounded-2xl border border-slate-100 p-4 shadow-xs space-y-2.5"
             >
               <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
+                {p.imageKey ? (
+                  <img src={`/api/products/${p.id}/image?v=${encodeURIComponent(p.imageKey)}`} alt="" className="h-12 w-12 shrink-0 rounded-xl object-cover" loading="lazy" />
+                ) : (
+                  <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-sm font-extrabold text-[#2563eb]">{p.name.slice(0, 1).toUpperCase()}</span>
+                )}
+                <div className="min-w-0 flex-1">
                   <div className="text-sm font-bold text-slate-900 truncate">
                     {p.name}
                     {!p.isSold && !p.isPurchased && (
@@ -477,7 +482,7 @@ export function ProductsClient({
                     )}
                   </div>
                   <div className="text-xs text-slate-400 font-mono mt-0.5">
-                    {p.sku} · {p.category?.name || "Tanpa Kategori"} · {p.unit}
+                    {p.sku} · {p.category?.name || "Lainnya"} · {p.unit}
                   </div>
                 </div>
                 <div className="flex items-center gap-1 flex-shrink-0">
@@ -538,7 +543,7 @@ export function ProductsClient({
           ))}
           {filtered.length === 0 && (
             <div className="bg-white rounded-2xl border border-slate-100 p-8 text-center text-sm text-slate-400">
-              Belum ada produk.
+              Belum ada produk pada kategori ini.
             </div>
           )}
         </div>
@@ -548,7 +553,7 @@ export function ProductsClient({
           type="button"
           onClick={openCreate}
           aria-label="Tambah Produk"
-          className="fixed bottom-6 right-5 w-14 h-14 rounded-full bg-blue-600 text-white shadow-xl shadow-blue-600/30 flex items-center justify-center z-30 active:scale-95 transition"
+          className="fixed bottom-28 right-5 w-14 h-14 rounded-full bg-blue-600 text-white shadow-xl shadow-blue-600/30 flex items-center justify-center z-30 active:scale-95 transition"
         >
           <Plus className="w-6 h-6" />
         </button>
@@ -766,7 +771,7 @@ export function ProductsClient({
       {/* Modal Tambah/Edit Produk */}
       {showModal && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-xl max-w-lg w-full p-6 space-y-4">
+          <div className="bg-white rounded-xl max-w-lg w-full max-h-[92dvh] overflow-y-auto p-6 space-y-4">
             <h2 className="text-lg font-bold text-slate-900">
               {editId ? "Edit Produk" : "Tambah Produk Baru"}
             </h2>

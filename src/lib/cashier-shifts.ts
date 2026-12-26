@@ -1,8 +1,8 @@
 import { prisma } from "@/lib/prisma";
 
-export async function getRecentCashierShifts(companyId: string) {
+export async function getRecentCashierShifts(companyId: string, cashierId?: string) {
   const shifts = await prisma.cashierShift.findMany({
-    where: { companyId },
+    where: { companyId, ...(cashierId ? { cashierId } : {}) },
     orderBy: { openedAt: "desc" },
     take: 100,
     select: {

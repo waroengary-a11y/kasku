@@ -19,7 +19,6 @@ import {
   Sun,
   PanelLeft,
   X,
-  SlidersHorizontal,
   Home,
   ShoppingBag,
   ShoppingCart,
@@ -1041,7 +1040,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
       {/* Main Content */}
       <div className="kledo-main-column">
         {/* Mobile Header (Royal Blue Kledo Style - Matches Screenshot 1) */}
-        <header className="lg:hidden bg-gradient-to-r from-blue-700 via-blue-700 to-blue-800 text-white px-4 py-3.5 flex items-center justify-between sticky top-0 z-30 shadow-xs print:hidden">
+        <header className="lg:hidden bg-[#1d4ed8] text-white px-3 py-3 flex items-center gap-3 sticky top-0 z-30 print:hidden">
           {isOwner ? (
             <button
               type="button"
@@ -1049,56 +1048,72 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
               className="p-1 -ml-1 rounded-lg text-white hover:bg-white/10 active:scale-95 transition"
               aria-label="Buka menu"
             >
-              <Menu size={22} />
+              <Menu size={24} />
             </button>
-          ) : <span className="w-6" aria-hidden="true" />}
-          <div className="font-bold text-white text-base tracking-tight truncate max-w-[210px] text-center">
-            {pathname === "/home" ? companyName : getBreadcrumbTrail(pathname).at(-1)?.label ?? "KASKU"}
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              className="p-1.5 rounded-lg text-white/90 hover:bg-white/10"
-              aria-label="Filter"
-            >
-              <SlidersHorizontal size={18} />
-            </button>
-            <button
-              type="button"
-              className="p-1.5 rounded-lg text-white/90 hover:bg-white/10 relative"
-              aria-label="Notifikasi"
-            >
-              <Bell size={18} />
-              <span className="absolute top-1 right-1 w-2 h-2 bg-rose-500 rounded-full" />
-            </button>
-            <div ref={mobileAccountMenuRef} className="relative">
-              <button
-                type="button"
-                onClick={() => setAccountMenuOpen((open) => !open)}
-                aria-expanded={accountMenuOpen}
-                aria-label="Menu akun"
-                className="flex h-8 w-8 items-center justify-center rounded-full border border-white/30 bg-white/15 text-xs font-bold text-white hover:bg-white/25 active:scale-95 transition"
-              >
-                {userName.slice(0, 1).toUpperCase()}
-              </button>
-              {accountMenuOpen && (
-                <div className="absolute right-0 top-full mt-2 w-60 rounded-2xl border border-slate-200 bg-white p-2 text-slate-800 shadow-xl z-50">
-                  <div className="border-b border-slate-100 px-3 py-2">
-                    <p className="truncate text-sm font-bold text-slate-900">{userName}</p>
-                    <p className="truncate text-xs text-slate-500">{companyName}</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => void handleLogout()}
-                    disabled={loggingOut}
-                    className="mt-1.5 flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-50"
-                  >
-                    <LogOut size={16} className="shrink-0" />
-                    <span className="flex-1">{loggingOut ? "Memproses…" : "Keluar / Tutup Shift"}</span>
-                  </button>
-                </div>
-              )}
+          ) : null}
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-xl font-extrabold leading-tight tracking-tight">
+              {pathname === "/home" ? companyName : getBreadcrumbTrail(pathname).at(-1)?.label ?? "KASKU"}
             </div>
+            <div className="truncate text-xs text-blue-100">{companyName}</div>
+          </div>
+          <div ref={mobileAccountMenuRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setAccountMenuOpen((open) => !open)}
+              aria-expanded={accountMenuOpen}
+              aria-label="Menu akun"
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-white/30 bg-white/15 text-sm font-bold text-white hover:bg-white/25 active:scale-95 transition"
+            >
+              {userName.slice(0, 1).toUpperCase()}
+            </button>
+            {accountMenuOpen && (
+              <div className="absolute right-0 top-full mt-2 max-h-[70vh] w-64 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-2 text-slate-800 shadow-xl z-50">
+                <div className="border-b border-slate-100 px-3 py-2">
+                  <p className="truncate text-sm font-bold text-slate-900">{userName}</p>
+                  <p className="truncate text-xs text-slate-500">{companyName}</p>
+                </div>
+                {[
+                  { label: "Kehadiran", href: "/kehadiran", Icon: UserCheck },
+                  { label: "Pengaturan", href: "/pengaturan", Icon: Settings },
+                ].map(({ label, href, Icon }) => (
+                  <Link prefetch={false} key={href} href={href} onClick={() => setAccountMenuOpen(false)} className="mt-1 flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-slate-700 hover:bg-slate-50">
+                    <Icon size={16} className="shrink-0" />
+                    <span className="flex-1">{label}</span>
+                  </Link>
+                ))}
+                {isOwner && (
+                  <>
+                    <p className="px-3 pb-1 pt-3 text-[11px] font-extrabold tracking-wide text-slate-400">MENU OWNER</p>
+                    {[
+                      { label: "Akun", href: "/akun", Icon: BookOpen },
+                      { label: "Jurnal Umum", href: "/jurnal", Icon: BookOpen },
+                      { label: "Laporan", href: "/laporan", Icon: BarChart3 },
+                      { label: "Resep Menu", href: "/resep", Icon: ChefHat },
+                      { label: "Konversi Satuan", href: "/konversi", Icon: ArrowRightLeft },
+                      { label: "Pemetaan Pembayaran", href: "/pengaturan/pemetaan-pembayaran", Icon: CreditCard },
+                      { label: "Daftar Perusahaan", href: "/perusahaan", Icon: Building2 },
+                      { label: "Penggajian", href: "/penggajian", Icon: Banknote },
+                      { label: "Pengaturan Promo", href: "/pengaturan/promo", Icon: Tag },
+                    ].map(({ label, href, Icon }) => (
+                      <Link prefetch={false} key={href} href={href} onClick={() => setAccountMenuOpen(false)} className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-slate-700 hover:bg-slate-50">
+                        <Icon size={16} className="shrink-0" />
+                        <span className="flex-1">{label}</span>
+                      </Link>
+                    ))}
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void handleLogout()}
+                  disabled={loggingOut}
+                  className="mt-1.5 flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-50"
+                >
+                  <LogOut size={16} className="shrink-0" />
+                  <span className="flex-1">{loggingOut ? "Memproses…" : "Keluar"}</span>
+                </button>
+              </div>
+            )}
           </div>
         </header>
 

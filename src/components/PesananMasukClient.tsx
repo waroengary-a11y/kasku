@@ -53,7 +53,7 @@ export function PesananMasukClient({
     <SelfOrderProvider
       pageMode
       isOwner={isOwner}
-      tunaiCashAccountId={shiftCashAccountId ?? fallbackTunaiId}
+      tunaiCashAccountId={shiftCashAccountId ?? (isOwner ? fallbackTunaiId : undefined)}
       qrisCashAccountId={qrisCashAccountId}
       receiptStore={receiptStore}
     >

@@ -410,7 +410,7 @@ export function InventoryClient({
                       </span>
                       {low && (
                         <span className="px-1.5 py-0.5 text-[10px] font-bold bg-rose-100 text-rose-700 rounded-full">
-                          {statusOf(s) === "minus" ? "Minus" : statusOf(s) === "habis" ? "Habis" : "Low Stock"}
+                          {statusOf(s) === "minus" ? "Minus" : statusOf(s) === "habis" ? "Habis" : "Menipis"}
                         </span>
                       )}
                     </div>
@@ -449,6 +449,20 @@ export function InventoryClient({
                       {money(s.qtyOnHand * s.avgCost)}
                     </span>
                   </div>
+                </div>
+                <div className="flex items-center justify-between border-t border-slate-100 pt-2 text-xs">
+                  <span className="text-slate-500">Stok minimum</span>
+                  {editingMinId === s.productId ? (
+                    <span className="inline-flex items-center gap-1">
+                      <input type="number" min="0" step="any" autoFocus value={editingMinVal} onChange={(e) => setEditingMinVal(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") saveMinStock(s.productId, editingMinVal); if (e.key === "Escape") setEditingMinId(null); }} className="w-20 rounded border border-blue-400 px-2 py-1 text-right text-xs" aria-label={`Stok minimum ${s.product.name} (${unitLabel})`} />
+                      <span className="text-slate-500">{unitLabel}</span>
+                      <button type="button" onClick={() => saveMinStock(s.productId, editingMinVal)} className="rounded bg-blue-600 px-2.5 py-1 text-[11px] font-bold text-white">Simpan</button>
+                    </span>
+                  ) : (
+                    <button type="button" onClick={() => { setEditingMinId(s.productId); setEditingMinVal(minVal > 0 ? String(minVal) : ""); }} className="font-semibold text-[#2563eb] underline decoration-dashed">
+                      {minVal > 0 ? `${minVal} ${unitLabel}` : "Atur"}
+                    </button>
+                  )}
                 </div>
               </div>
               );
@@ -689,7 +703,7 @@ export function InventoryClient({
                       <span>{s.product.name}</span>
                       {low && (
                         <span className="px-1.5 py-0.5 text-[10px] font-bold bg-rose-100 text-rose-700 rounded-full">
-                          {statusOf(s) === "minus" ? "Minus" : statusOf(s) === "habis" ? "Habis" : "Low Stock"}
+                          {statusOf(s) === "minus" ? "Minus" : statusOf(s) === "habis" ? "Habis" : "Menipis"}
                         </span>
                       )}
                     </div>

@@ -184,7 +184,7 @@ export function EmployeeNavigationProvider({ children }: { children: React.React
   const showNavigation = Boolean(
     effectiveNavigationSession &&
     pathname !== "/kasir" &&
-    (!effectiveNavigationSession.isOwner || pathname === "/pesanan-masuk") &&
+    !effectiveNavigationSession.isOwner &&
     !bottomNavHidden,
   );
 

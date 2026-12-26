@@ -283,8 +283,24 @@ export function ExpensesClient({
           </div>
         </div>
 
+        {/* Cari + tab status + rentang tanggal (sama APK) */}
+        <input value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} placeholder="Cari nomor / penerima…" className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm focus:border-blue-600 focus:outline-none" aria-label="Cari biaya" />
+        <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
+          {[["ALL", "Semua"], ["OPEN", "Belum Lunas"], ["PARTIAL", "Sebagian"], ["PAID", "Lunas"]].map(([v, label]) => (
+            <button key={v} type="button" onClick={() => { setStatusTab(v); setPage(1); }} className={`whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-bold ${statusTab === v ? "bg-[#1d4ed8] text-white" : "bg-white text-slate-600 border border-slate-200"}`}>{label}</button>
+          ))}
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="text-[11px] font-semibold text-slate-500">Dari<input type="date" value={startDate} onChange={(e) => { setStartDate(e.target.value); setPage(1); }} className="mt-0.5 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-sm text-slate-800" /></label>
+          <label className="text-[11px] font-semibold text-slate-500">Sampai<input type="date" value={endDate} onChange={(e) => { setEndDate(e.target.value); setPage(1); }} className="mt-0.5 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-sm text-slate-800" /></label>
+        </div>
+        <div className="flex items-center justify-between text-xs text-slate-500">
+          <span>Subtotal halaman: <strong className="text-slate-800">{money(pageGrandSum)}</strong></span>
+          <span>Sisa: <strong className="text-rose-600">{money(pageBalanceSum)}</strong></span>
+        </div>
+
         <div className="space-y-2.5">
-          {expenses.map((exp) => {
+          {paged.map((exp) => {
             const isSelected = selectedIds.includes(exp.id);
             const iconBoxCls =
               exp.status === "PAID"
@@ -344,24 +360,34 @@ export function ExpensesClient({
                     <Calendar className="w-3.5 h-3.5" />
                     {new Date(exp.transDate).toLocaleDateString("id-ID")}
                   </span>
-                  <StatusBadge status={exp.status} />
+                  <span className="flex items-center gap-2">
+                    {balanceOf(exp) > 0 && exp.paidAmount > 0 && <span className="font-semibold text-rose-600">Sisa {money(balanceOf(exp))}</span>}
+                    <StatusBadge status={expenseStatus(exp)} />
+                  </span>
                 </div>
               </Link>
             );
           })}
-          {expenses.length === 0 && (
+          {paged.length === 0 && (
             <div className="bg-white rounded-2xl border border-slate-100 p-8 text-center text-sm text-slate-400">
               Belum ada catatan biaya.
             </div>
           )}
         </div>
 
+        {totalPages > 1 && (
+          <div className="flex items-center justify-between">
+            <button type="button" disabled={safePage <= 1} onClick={() => setPage(safePage - 1)} className="rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-slate-700 border border-slate-200 disabled:opacity-40">Sebelumnya</button>
+            <span className="text-xs text-slate-500">{safePage} / {totalPages}</span>
+            <button type="button" disabled={safePage >= totalPages} onClick={() => setPage(safePage + 1)} className="rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-slate-700 border border-slate-200 disabled:opacity-40">Berikutnya</button>
+          </div>
+        )}
         <button
           type="button"
           onClick={openCreateForm}
           aria-label="Catat Biaya Baru"
           className={`fixed right-5 w-14 h-14 rounded-full bg-blue-600 text-white shadow-xl shadow-blue-600/30 flex items-center justify-center z-30 active:scale-95 transition-all ${
-            selectedIds.length > 0 ? "bottom-24" : "bottom-6"
+            selectedIds.length > 0 ? "bottom-40" : "bottom-28"
           }`}
         >
           <Plus className="w-6 h-6" />
