@@ -230,9 +230,10 @@ export async function GET(request: Request) {
     };
 
     if (screen === "home") {
-      // isMobileView dari UA request, persis cabang owner SSR /home
-      // (mobile/tablet = mobile, selain itu desktop). UA diteruskan
-      // apa adanya oleh proxy Pages Function.
+      // isMobileView dari UA request dipertahankan untuk klien lama.
+      // Klien Pages sekarang menentukan mobile/desktop dari lebar
+      // viewport (<1024px = gaya APK), jadi UA desktop di HP atau
+      // cache bootstrap lama tidak menahan widget desktop di HP.
       const deviceType = userAgent({ headers: request.headers }).device.type;
       return NextResponse.json({
         ...base,

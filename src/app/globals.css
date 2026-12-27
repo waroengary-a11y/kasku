@@ -598,6 +598,15 @@ body {
   .kledo-app-shell {
     background: #eef2ff;
   }
+  /* Kerangka desktop tidak boleh tampil di layar HP/tablet kecil.
+     CSS custom ini tanpa layer sehingga menimpa utility Tailwind
+     hidden lg:flex; tanpa aturan ini breadcrumb Beranda · Ringkasan
+     ikut tampil di atas Beranda mobile. */
+  .kledo-sidebar,
+  .kledo-topbar,
+  .kledo-breadcrumb {
+    display: none !important;
+  }
   .kledo-content {
     padding: 12px 12px 32px;
   }

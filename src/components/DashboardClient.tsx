@@ -26,6 +26,7 @@ import {
   GroupedBarChartSVG,
   LineChartSVG,
 } from "@/components/DashboardCharts";
+import { useIsMobileViewport } from "@/lib/viewport";
 
 export interface DashboardPayload {
   cashWidgets: Array<{
@@ -174,13 +175,17 @@ export function DashboardClient({
   data,
   companyName,
   userName = "RENDY",
-  isMobileView,
+  isMobileView: isMobileViewProp,
 }: {
   data: DashboardPayload;
   companyName?: string;
   userName?: string;
   isMobileView: boolean;
 }) {
+  // Lebar viewport menang atas prop/UA/cache: layar HP (<1024px)
+  // selalu Beranda gaya APK, desktop (>=1024px) tetap widget.
+  // Prop hanya nilai render pertama sebelum matchMedia terbaca.
+  const isMobileView = useIsMobileViewport(isMobileViewProp);
   const [search, setSearch] = useState("");
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [hiddenCards, setHiddenCards] = useState<string[]>([]);

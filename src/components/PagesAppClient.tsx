@@ -68,6 +68,12 @@ import {
   noteBootstrapFailure,
   setBootstrapCache,
 } from "@/lib/pages-bootstrap-cache";
+import {
+  homePayloadCacheKey,
+  isMobileViewportWidth,
+  useIsMobileViewport,
+  type HomePayloadView,
+} from "@/lib/viewport";
 
 type Screen =
   | "kasir"
@@ -446,35 +452,60 @@ export function PesananMasukPagesClient() {
 // Beranda: kasir memakai angka GET /api/pos/home (sumber yang sama
 // dengan Beranda APK), owner mobile GET /api/dashboard (4 widget),
 // owner desktop GET /api/dashboard?view=desktop (9 field penuh).
-// isMobileView dari UA server di bootstrap home, persis SSR.
+// Mobile/desktop ditentukan LEBAR VIEWPORT (<1024px = gaya APK),
+// bukan User-Agent bootstrap: HP mode situs desktop / UA tidak
+// dikenal tetap Beranda APK, dan cache bootstrap/payload lama
+// (isMobileView=false) tidak boleh menahan widget desktop di HP.
 interface HomeBootstrap extends BootstrapBase {
+  // Warisan dari bootstrap lama; tidak lagi menentukan tampilan.
   isMobileView?: boolean;
 }
 
+type HomePayload =
+  | { kind: "kasir"; view: "kasir"; data: CashierDashboardPayload }
+  | { kind: "owner"; view: "mobile" | "desktop"; data: DashboardPayload };
+
 export function HomePagesClient() {
   const { state, retry } = useBootstrap<HomeBootstrap>("home");
-  const [payload, setPayload] = useState<
-    | { kind: "kasir"; data: CashierDashboardPayload }
-    | { kind: "owner"; data: DashboardPayload }
-    | null
-  >(null);
+  const isMobileViewport = useIsMobileViewport(
+    typeof window !== "undefined"
+      ? isMobileViewportWidth(window.innerWidth)
+      : true
+  );
+  const [payload, setPayload] = useState<HomePayload | null>(null);
   const [payloadError, setPayloadError] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
 
   const base = state.status === "ready" ? state.data : null;
+  const payloadView: HomePayloadView = !base?.isOwner
+    ? "kasir"
+    : isMobileViewport
+      ? "mobile"
+      : "desktop";
 
   useEffect(() => {
     if (!base) return;
     let alive = true;
     // Payload Beranda ikut cache-first: kunjungan kedua render angka
     // cache segera, refresh latar hanya bila lewat TTL lunak.
-    const payloadKey = `home-payload:${base.user.userId}:${base.company.id}:${base.isOwner ? (base.isMobileView === false ? "desktop" : "mobile") : "kasir"}`;
-    const cachedPayload = getBootstrapCache<typeof payload>(payloadKey);
-    if (cachedPayload?.data) {
+    // Kunci v2 + penanda view: payload desktop cache lama tidak
+    // pernah dirender di viewport mobile (dan sebaliknya).
+    const payloadKey = homePayloadCacheKey(
+      base.user.userId,
+      base.company.id,
+      payloadView
+    );
+    const cachedPayload = getBootstrapCache<HomePayload>(payloadKey);
+    if (cachedPayload?.data && cachedPayload.data.view === payloadView) {
       setPayload(cachedPayload.data);
       if (isBootstrapCacheFresh(cachedPayload) && reloadKey === 0) return;
+    } else {
+      // View berubah (mis. jendela melewati 1024px): payload view
+      // lama jangan tampil sambil menunggu payload view baru.
+      setPayload(null);
+      setPayloadError("");
     }
-    const savePayload = (value: NonNullable<typeof payload>) => {
+    const savePayload = (value: HomePayload) => {
       setBootstrapCache(payloadKey, value);
       if (alive) setPayload(value);
     };
@@ -493,6 +524,7 @@ export function HomePagesClient() {
           const otherTotal = Number(summary.otherTotal ?? 0);
           savePayload({
             kind: "kasir",
+            view: "kasir",
             data: {
               periodLabel: data.periodLabel ?? "Hari Ini",
               shift: data.shift
@@ -534,7 +566,7 @@ export function HomePagesClient() {
               ),
             },
           });
-        } else if (base.isMobileView === false) {
+        } else if (payloadView === "desktop") {
           // Desktop: payload 9 field penuh persis SSR /home.
           const res = await fetch("/api/dashboard?view=desktop", { cache: "no-store" });
           const data = await res.json().catch(() => ({}));
@@ -544,7 +576,7 @@ export function HomePagesClient() {
             else notifyBootstrapCache("Angka Beranda mungkin belum terbaru.", true);
             return;
           }
-          savePayload({ kind: "owner", data: data as DashboardPayload });
+          savePayload({ kind: "owner", view: "desktop", data: data as DashboardPayload });
         } else {
           const res = await fetch("/api/dashboard", { cache: "no-store" });
           const data = await res.json().catch(() => ({}));
@@ -569,6 +601,7 @@ export function HomePagesClient() {
           };
           savePayload({
             kind: "owner",
+            view: "mobile",
             data: {
               cashWidgets: data.cashWidgets ?? [],
               apAging: data.apAging ?? emptyAging,
@@ -594,7 +627,7 @@ export function HomePagesClient() {
     // base berubah identitas tiap render bootstrap; kunci ulang hanya
     // saat user/company/isOwner/reload berubah.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [base?.user.userId, base?.company.id, base?.isOwner, base?.isMobileView, reloadKey]);
+  }, [base?.user.userId, base?.company.id, base?.isOwner, payloadView, reloadKey]);
 
   if (state.status === "loading") return <LoadingScreen />;
   if (state.status === "error") return <ErrorScreen message={state.message} onRetry={retry} />;
@@ -610,7 +643,7 @@ export function HomePagesClient() {
       />
     );
   }
-  if (!base || !payload) return <LoadingScreen />;
+  if (!base || !payload || payload.view !== payloadView) return <LoadingScreen />;
 
   if (payload.kind === "kasir") {
     return (
@@ -630,7 +663,7 @@ export function HomePagesClient() {
         data={payload.data}
         companyName={base.company.name}
         userName={base.user.name}
-        isMobileView={base.isMobileView !== false}
+        isMobileView={isMobileViewport}
       />
     </AppShell>
   );
