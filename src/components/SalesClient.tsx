@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   BarChart3,
   Calendar,
@@ -288,6 +288,17 @@ export function SalesClient({
     }
   }
 
+  // Cache bootstrap lama bisa tidak membawa initialSalesGroups; tanpa
+  // pengambilan ini seksi grup tampil kosong di Pages mobile. Satu
+  // request agregat saja, hanya bila data awal memang tidak ada.
+  const groupsAutoLoaded = useRef(false);
+  useEffect(() => {
+    if (initialSalesGroups || groupsAutoLoaded.current) return;
+    groupsAutoLoaded.current = true;
+    void loadSalesGroups(groupDate);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   async function toggleGroup(channelId: string) {
     if (openGroup === channelId) {
       setOpenGroup(null);
@@ -358,11 +369,28 @@ export function SalesClient({
           {groupsLoading && <span className="text-xs font-semibold text-blue-600">Memperbarui…</span>}
         </div>
         {groupsError && (
-          <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
-            {groupsError}
+          <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
+            <span>{groupsError}</span>
+            <button
+              type="button"
+              onClick={() => void loadSalesGroups(groupDate)}
+              className="shrink-0 rounded-lg bg-white px-2 py-1 font-bold text-rose-700"
+            >
+              Coba Lagi
+            </button>
           </div>
         )}
         <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
+          {!salesGroups &&
+            ["Offline", "GoFood", "GrabFood", "ShopeeFood", "Tagihan Manual"].map((label) => (
+              <div key={label} className="rounded-2xl border border-slate-200 bg-white p-3">
+                <div className="text-sm font-extrabold text-slate-900">{label}</div>
+                <div className="mt-2 h-6 w-24 animate-pulse rounded bg-slate-100" />
+                <div className="mt-1 text-xs font-semibold text-slate-400">
+                  {groupsError ? "Gagal memuat" : "Memuat…"}
+                </div>
+              </div>
+            ))}
           {(salesGroups?.groups ?? []).map((g) => (
             <button
               key={g.channelId}
