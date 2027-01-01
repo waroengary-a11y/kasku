@@ -172,7 +172,7 @@ function categoryIcon(name: string): string {
 }
 
 const CHANNEL_DISPLAY_NAME: Record<ChannelId, string> = {
-  offline: "Dine In (Makan di Tempat)",
+  offline: "Take Away (Bawa Pulang)",
   gofood: "GoFood",
   grabfood: "GrabFood",
   shopeefood: "ShopeeFood",
@@ -1235,7 +1235,6 @@ export function PosClient({
               <div className="flex gap-1 shrink-0">
                 {visibleChannels.map((cid) => {
                   const meta = CHANNEL_META[cid];
-                  const cfg = channelSettings.channels.find((c) => c.channelId === cid);
                   return (
                     <button
                       key={cid}
@@ -1249,9 +1248,6 @@ export function PosClient({
                     >
                       <ChannelLogo channelId={cid} size={16} />
                       <span>{meta.badge}</span>
-                      {cfg && cfg.commissionPct > 0 && (
-                        <span className="text-[10px] text-rose-600 font-extrabold">-{cfg.commissionPct}%</span>
-                      )}
                     </button>
                   );
                 })}
@@ -1613,12 +1609,6 @@ export function PosClient({
           <section role="dialog" aria-modal="true" aria-label="Jenis Pesanan" className="max-h-[92dvh] w-full overflow-y-auto rounded-t-3xl bg-white p-5">
             <h2 className="text-xl font-extrabold text-slate-900">Jenis Pesanan</h2>
             {visibleChannels.map((cid) => {
-              const cfg = channelSettings.channels.find((c) => c.channelId === cid);
-              const pct = cfg?.commissionPct ?? 0;
-              const fee = cfg?.fixedFeePerOrder ?? 0;
-              const note = pct > 0 || fee > 0
-                ? `${pct > 0 ? `Komisi ${pct}%` : "Tanpa komisi"}${fee > 0 ? ` + ${fmtRp(fee)}/order` : ""}`
-                : "Tanpa komisi";
               const selected = channel === cid;
               return (
                 <button
@@ -1633,7 +1623,6 @@ export function PosClient({
                   <span className="text-[22px] leading-none">{CHANNEL_META[cid].emoji}</span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[15px] font-extrabold text-slate-900">{CHANNEL_DISPLAY_NAME[cid]}</span>
-                    <span className="mt-0.5 block text-xs text-slate-500">{note}</span>
                   </span>
                   {selected && <span className="text-lg font-extrabold text-[#2563eb]">✓</span>}
                 </button>
@@ -1754,8 +1743,6 @@ export function PosClient({
             <div className="hidden lg:flex bg-blue-50 border border-blue-200 text-blue-800 text-xs px-4 py-2.5 rounded-2xl items-center justify-between">
               <span className="font-semibold">
                 Mode: <strong>{CHANNEL_META[channel].name}</strong>
-                {activeChannelCfg.commissionPct > 0 && ` · Komisi ${activeChannelCfg.commissionPct}%`}
-                {activeChannelCfg.fixedFeePerOrder > 0 && ` + Rp ${activeChannelCfg.fixedFeePerOrder.toLocaleString("id-ID")}/order`}
               </span>
               <span className="text-[11px] bg-white px-2 py-0.5 rounded-lg border border-blue-200 font-bold">Aktif</span>
             </div>
@@ -3189,7 +3176,7 @@ export function PosClient({
               <div className="flex items-start justify-between gap-2">
                 <span className="flex shrink-0 items-center gap-1.5 rounded-full bg-[#eff6ff] px-2.5 py-1.5 text-[13px] font-extrabold text-[#1d4ed8]">
                   {checkoutSuccess.channelName === "Offline / Dine In" ? <UtensilsCrossed size={14} /> : <Bike size={14} />}
-                  {checkoutSuccess.channelName === "Offline / Dine In" ? "Dine In" : checkoutSuccess.channelName}
+                  {checkoutSuccess.channelName === "Offline / Dine In" ? "Take Away" : checkoutSuccess.channelName}
                 </span>
                 <span className="min-w-0 text-right">
                   <span className="block truncate text-[13px] font-extrabold text-slate-900">

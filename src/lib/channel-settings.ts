@@ -8,7 +8,7 @@ export const CHANNEL_IDS = ["offline", "gofood", "grabfood", "shopeefood"] as co
 export type ChannelId = (typeof CHANNEL_IDS)[number];
 
 export const CHANNEL_META: Record<ChannelId, { name: string; badge: string; colorCls: string; emoji: string }> = {
-  offline:    { name: "Offline / Dine In", badge: "Dine In",    colorCls: "bg-slate-100 text-slate-800 border-slate-300",    emoji: "🏠" },
+  offline:    { name: "Offline / Take Away", badge: "Take Away",    colorCls: "bg-slate-100 text-slate-800 border-slate-300",    emoji: "🏠" },
   gofood:     { name: "GoFood",            badge: "GoFood",     colorCls: "bg-red-50 text-red-700 border-red-200",           emoji: "🛵" },
   grabfood:   { name: "GrabFood",          badge: "GrabFood",   colorCls: "bg-emerald-50 text-emerald-700 border-emerald-200", emoji: "🟢" },
   shopeefood: { name: "ShopeeFood",        badge: "ShopeeFood", colorCls: "bg-amber-50 text-amber-700 border-amber-200",     emoji: "🧡" },
