@@ -31,6 +31,7 @@ import {
   StatusPill,
   exportCsv,
   isOverdue,
+  jakartaToday,
   kledoBtn,
   kledoBtnPrimary,
 } from "@/components/list-chrome";
@@ -105,6 +106,30 @@ export function PurchasesClient({
   const [search, setSearch] = useState("");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
+  const datePresets = (() => {
+    const today = jakartaToday();
+    const d = new Date(`${today}T00:00:00Z`); d.setUTCDate(d.getUTCDate() - 1);
+    return [
+      { label: "Semua", value: "" },
+      { label: "Hari Ini", value: today },
+      { label: "Kemarin", value: d.toISOString().slice(0, 10) },
+    ];
+  })();
+  const renderDatePresets = (cls = "") => (
+    <div className={`flex gap-1.5 ${cls}`}>
+      {datePresets.map((preset) => {
+        const active = startDate === preset.value && endDate === preset.value;
+        return (
+          <button key={preset.label} type="button"
+            onClick={() => { setStartDate(preset.value); setEndDate(preset.value); setPage(1); }}
+            className={`whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${active ? "border-blue-500 bg-blue-50 text-blue-700" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}>
+            {preset.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkPayOpen, setBulkPayOpen] = useState(false);
   // Referensi stabil: array baru tiap render membuat effect
@@ -282,6 +307,11 @@ export function PurchasesClient({
           ))}
         </div>
 
+        {renderDatePresets()}
+        <div className="grid grid-cols-2 gap-2">
+          <label className="text-[11px] font-semibold text-slate-500">Dari<input type="date" value={startDate} onChange={(e) => { setStartDate(e.target.value); setPage(1); }} className="mt-0.5 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-sm text-slate-800" /></label>
+          <label className="text-[11px] font-semibold text-slate-500">Sampai<input type="date" value={endDate} onChange={(e) => { setEndDate(e.target.value); setPage(1); }} className="mt-0.5 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-sm text-slate-800" /></label>
+        </div>
         {/* Summary Strip */}
         <div className="flex items-center justify-between text-xs text-slate-500 px-1">
           <span>{filtered.length} tagihan</span>
@@ -569,6 +599,7 @@ export function PurchasesClient({
               className="w-full pl-8 pr-3 py-1.5 border border-slate-300 rounded-lg text-xs"
             />
           </div>
+          {renderDatePresets()}
           <div className="flex items-center gap-1.5 border border-slate-300 rounded-lg px-2.5 py-1 text-xs">
             <input
               type="date"

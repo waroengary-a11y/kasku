@@ -131,6 +131,30 @@ export function ExpensesClient({
   const [search, setSearch] = useState("");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
+  const datePresets = (() => {
+    const today = jakartaToday();
+    const d = new Date(`${today}T00:00:00Z`); d.setUTCDate(d.getUTCDate() - 1);
+    return [
+      { label: "Semua", value: "" },
+      { label: "Hari Ini", value: today },
+      { label: "Kemarin", value: d.toISOString().slice(0, 10) },
+    ];
+  })();
+  const renderDatePresets = (cls = "") => (
+    <div className={`flex gap-1.5 ${cls}`}>
+      {datePresets.map((preset) => {
+        const active = startDate === preset.value && endDate === preset.value;
+        return (
+          <button key={preset.label} type="button"
+            onClick={() => { setStartDate(preset.value); setEndDate(preset.value); setPage(1); }}
+            className={`whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${active ? "border-blue-500 bg-blue-50 text-blue-700" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}>
+            {preset.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+
   const [filterOpen, setFilterOpen] = useState(false);
   const [contactFilter, setContactFilter] = useState("");
   const [bulkMode, setBulkMode] = useState(false);
@@ -290,6 +314,7 @@ export function ExpensesClient({
             <button key={v} type="button" onClick={() => { setStatusTab(v); setPage(1); }} className={`whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-bold ${statusTab === v ? "bg-[#1d4ed8] text-white" : "bg-white text-slate-600 border border-slate-200"}`}>{label}</button>
           ))}
         </div>
+        {renderDatePresets()}
         <div className="grid grid-cols-2 gap-2">
           <label className="text-[11px] font-semibold text-slate-500">Dari<input type="date" value={startDate} onChange={(e) => { setStartDate(e.target.value); setPage(1); }} className="mt-0.5 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-sm text-slate-800" /></label>
           <label className="text-[11px] font-semibold text-slate-500">Sampai<input type="date" value={endDate} onChange={(e) => { setEndDate(e.target.value); setPage(1); }} className="mt-0.5 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-sm text-slate-800" /></label>
@@ -539,6 +564,7 @@ export function ExpensesClient({
                   className="w-full rounded-lg border border-slate-300 py-1.5 pl-8 pr-3 text-xs"
                 />
               </div>
+              {renderDatePresets()}
               <div className="flex items-center gap-1.5 rounded-lg border border-slate-300 px-2.5 py-1 text-xs">
                 <input type="date" value={startDate} onChange={(e) => { setStartDate(e.target.value); setPage(1); }} className="outline-none" />
                 <span className="text-slate-400">→</span>

@@ -294,6 +294,27 @@ export function SalesClient({
   const [groupRows, setGroupRows] = useState<SalesGroupDetailRow[]>([]);
   const [groupCursor, setGroupCursor] = useState<string | null>(null);
   const [groupDetailLoading, setGroupDetailLoading] = useState(false);
+  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<string | null>(null);
+  const paymentMethods = useMemo(() => {
+    const methods = new Set<string>();
+    for (const group of salesGroups?.groups ?? []) for (const m of group.methods) methods.add(m.method);
+    return [...methods].sort((a, b) => a.localeCompare(b, "id"));
+  }, [salesGroups]);
+  const visibleSalesGroups = (salesGroups?.groups ?? []).filter(
+    (g) => !selectedPaymentMethod || g.methods.some((m) => m.method === selectedPaymentMethod),
+  );
+  const paymentMethodSummary = (() => {
+    if (!selectedPaymentMethod) return { count: salesGroups?.grandCount ?? 0, total: salesGroups?.grandTotal ?? 0 };
+    let count = 0; let total = 0;
+    for (const g of salesGroups?.groups ?? []) {
+      const m = g.methods.find((item) => item.method === selectedPaymentMethod);
+      if (m) { count += m.count; total += m.total; }
+    }
+    return { count, total };
+  })();
+  const visibleGroupRows = selectedPaymentMethod
+    ? groupRows.filter((row) => row.paymentMethod.split(" + ").includes(selectedPaymentMethod))
+    : groupRows;
 
   async function loadSalesGroups(range: SalesDateRange) {
     setGroupsLoading(true);
@@ -512,7 +533,7 @@ export function SalesClient({
           </span>
           {salesGroups && (
             <span className="text-xs font-semibold text-slate-500">
-              Total {salesGroups.grandCount} transaksi · Rp {fmtNum(salesGroups.grandTotal)}
+              Total {paymentMethodSummary.count} transaksi · Rp {fmtNum(paymentMethodSummary.total)}
             </span>
           )}
           {groupsLoading && <span className="text-xs font-semibold text-blue-600">Memperbarui…</span>}
@@ -529,6 +550,23 @@ export function SalesClient({
             </button>
           </div>
         )}
+        {paymentMethods.length > 0 && (
+          <div className="mt-3">
+            <div className="mb-1.5 text-xs font-semibold text-slate-500">Metode pembayaran</div>
+            <div className="flex gap-1.5 overflow-x-auto pb-1">
+              {[null, ...paymentMethods].map((method) => {
+                const active = selectedPaymentMethod === method;
+                return (
+                  <button key={method ?? "all-methods"} type="button"
+                    onClick={() => { setSelectedPaymentMethod(method); setOpenGroup(null); setGroupRows([]); setGroupCursor(null); }}
+                    className={`whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${active ? "border-blue-500 bg-blue-50 text-blue-700" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}>
+                    {method ?? "Semua"}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
         <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
           {!salesGroups &&
             ["Offline", "GoFood", "GrabFood", "ShopeeFood", "Tagihan Manual"].map((label) => (
@@ -540,7 +578,12 @@ export function SalesClient({
                 </div>
               </div>
             ))}
-          {(salesGroups?.groups ?? []).map((g) => (
+          {visibleSalesGroups.map((g) => {
+            const chosenMethod = selectedPaymentMethod ? g.methods.find((m) => m.method === selectedPaymentMethod) : null;
+            const shownTotal = chosenMethod?.total ?? g.total;
+            const shownCount = chosenMethod?.count ?? g.count;
+            const shownMethods = selectedPaymentMethod ? g.methods.filter((m) => m.method === selectedPaymentMethod) : g.methods;
+            return (
             <button
               key={g.channelId}
               type="button"
@@ -555,11 +598,11 @@ export function SalesClient({
                 <span className="text-sm font-extrabold text-slate-900">{g.label}</span>
                 <ChevronRight className={`h-4 w-4 text-slate-400 transition ${openGroup === g.channelId ? "rotate-90" : ""}`} />
               </div>
-              <div className="mt-1 text-lg font-extrabold text-slate-900">Rp {fmtNum(g.total)}</div>
-              <div className="text-xs font-semibold text-slate-500">{g.count} transaksi</div>
-              {g.methods.length > 0 && (
+              <div className="mt-1 text-lg font-extrabold text-slate-900">Rp {fmtNum(shownTotal)}</div>
+              <div className="text-xs font-semibold text-slate-500">{shownCount} transaksi</div>
+              {shownMethods.length > 0 && (
                 <div className="mt-2 space-y-1 border-t border-slate-100 pt-2">
-                  {g.methods.map((m) => (
+                  {shownMethods.map((m) => (
                     <div key={m.method} className="flex items-center justify-between text-xs">
                       <span className="font-semibold text-slate-600">{m.method} · {m.count}x</span>
                       <span className="font-bold text-slate-800">Rp {fmtNum(m.total)}</span>
@@ -568,7 +611,8 @@ export function SalesClient({
                 </div>
               )}
             </button>
-          ))}
+            );
+          })}
         </div>
         {openGroup && (
           <div className="mt-3 rounded-2xl border border-slate-200">
@@ -577,13 +621,13 @@ export function SalesClient({
             </div>
             {groupDetailLoading && groupRows.length === 0 ? (
               <div className="px-4 py-6 text-center text-sm text-slate-400">Memuat transaksi…</div>
-            ) : groupRows.length === 0 ? (
+            ) : visibleGroupRows.length === 0 ? (
               <div className="px-4 py-6 text-center text-sm text-slate-400">
                 Tidak ada transaksi pada rentang ini.
               </div>
             ) : (
               <div className="divide-y divide-slate-100">
-                {groupRows.map((row) => {
+                {visibleGroupRows.map((row) => {
                   const inner = (
                     <>
                       <div className="min-w-0">
