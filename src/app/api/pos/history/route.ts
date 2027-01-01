@@ -3,6 +3,8 @@ import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { hasPagePermission, parseEmployeeSalesChannels } from "@/lib/permissions";
 import { CHANNEL_IDS } from "@/lib/channel-settings";
+import { getOwnActiveShift } from "@/lib/pos-shift";
+import { voidEligibility } from "@/lib/pos-void-core";
 
 export async function GET() {
   try {
@@ -44,6 +46,7 @@ export async function GET() {
       invoiceId: true,
       shiftId: true,
       cashierId: true,
+      clientMutationId: true,
       invoice: { select: { invoiceNo: true } },
       itemsJson: true,
     },
@@ -51,6 +54,11 @@ export async function GET() {
     take: 100,
   });
   const voidedIds = new Set(voidedRows.map((v: { auditableId: string }) => v.auditableId));
+  // Server memutuskan tombol Batalkan Transaksi tampil atau tidak,
+  // memakai shift aktif sebenarnya — state shift di client bisa basi
+  // sehingga tombol hilang tanpa penjelasan (screenshot 1 Jan 2027).
+  const ownShift = isOwner ? null : await getOwnActiveShift(session.companyId, session.userId);
+  const activeShiftId = ownShift?.status === "OPEN" ? ownShift.id : null;
   return NextResponse.json({ transactions: transactions.map((transaction) => {
     let items: unknown[] = [];
     try {
@@ -81,6 +89,20 @@ export async function GET() {
       cashierId: transaction.cashierId,
       invoiceNo: transaction.invoice?.invoiceNo ?? null,
       voided: voidedIds.has(transaction.id),
+      ...voidEligibility({
+        actor: {
+          userId: session.userId,
+          isOwner,
+          hasPosPermission: hasPagePermission(session.permissions, "pos"),
+        },
+        transaction: {
+          cashierId: transaction.cashierId,
+          shiftId: transaction.shiftId,
+          channelId: transaction.channelId,
+          clientMutationId: transaction.clientMutationId,
+        },
+        activeShiftId,
+      }),
       items,
     };
   }) });

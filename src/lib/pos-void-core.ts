@@ -73,6 +73,26 @@ export function assertCanVoidPosTransaction(input: {
   }
 }
 
+/** Keputusan tampil tombol Batalkan Transaksi + alasan bila tidak boleh.
+ * Server yang memutuskan (state shift di client bisa basi), client
+ * hanya merender: tombol bila canVoid, alasan singkat bila tidak. */
+export function voidEligibility(input: {
+  actor: PosVoidActor;
+  transaction: PosVoidTransaction;
+  activeShiftId: string | null;
+  selfOrderStatus?: string | null;
+}): { canVoid: boolean; reason: string | null } {
+  try {
+    assertCanVoidPosTransaction(input);
+    return { canVoid: true, reason: null };
+  } catch (err) {
+    return {
+      canVoid: false,
+      reason: err instanceof Error ? err.message : "Tidak bisa dibatalkan.",
+    };
+  }
+}
+
 export interface JournalLineLike {
   accountId: string;
   contactId?: string | null;

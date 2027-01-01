@@ -275,6 +275,8 @@ export function PosClient({
     cashierId: string | null;
     shiftId: string | null;
     voided?: boolean;
+    canVoid?: boolean;
+    reason?: string | null;
     items: { description: string; qty: number; unitPrice?: number; lineTotal?: number }[];
   }>>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -1672,7 +1674,7 @@ export function PosClient({
                   <div className="mt-2 flex items-center justify-between gap-2">
                     <span className="text-[11px] text-slate-400">{transaction.invoiceNo ? `Terkait invoice ${transaction.invoiceNo}` : ""}</span>
                     <span className="flex shrink-0 flex-wrap justify-end gap-2">
-                    {!transaction.voided && (isOwner || (transaction.cashierId === cashierId && activeShift?.status === "OPEN" && transaction.shiftId === activeShift.id)) && (
+                    {!transaction.voided && (transaction.canVoid ?? (isOwner || (transaction.cashierId === cashierId && activeShift?.status === "OPEN" && transaction.shiftId === activeShift.id))) && (
                       <VoidTransactionButton
                         compact
                         transactionId={transaction.id}
@@ -1680,6 +1682,9 @@ export function PosClient({
                         grandTotal={transaction.grandTotal}
                         onDone={() => setPosHistory((rows) => rows.map((row) => row.id === transaction.id ? { ...row, voided: true } : row))}
                       />
+                    )}
+                    {!transaction.voided && transaction.canVoid === false && transaction.reason && (
+                      <span className="max-w-56 text-right text-[11px] font-semibold text-slate-400">{transaction.reason}</span>
                     )}
                     {!transaction.voided && <button
                       type="button"

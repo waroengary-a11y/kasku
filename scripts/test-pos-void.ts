@@ -7,6 +7,7 @@ import {
   isBalanced,
   PosVoidError,
   reverseJournalLines,
+  voidEligibility,
 } from "../src/lib/pos-void-core";
 
 let passed = 0;
@@ -102,6 +103,32 @@ check("jurnal pembalik seimbang kas+QRIS kembali", () => {
       ["qris", 0, 7000],
       ["penjualan", 17000, 0],
     ],
+  );
+});
+
+check("eligibilitas riwayat: kasir sendiri shift aktif tampil, lain beralasan", () => {
+  // Screenshot 1 Jan 2027: kasir Aropi, transaksi sendiri, shift aktif.
+  assert.deepEqual(
+    voidEligibility({ actor: kasir, transaction: ownTx, activeShiftId: "shift-1" }),
+    { canVoid: true, reason: null },
+  );
+  const other = voidEligibility({
+    actor: kasir,
+    transaction: { ...ownTx, cashierId: "kasir-lain" },
+    activeShiftId: "shift-1",
+  });
+  assert.equal(other.canVoid, false);
+  assert.match(other.reason ?? "", /transaksi sendiri/);
+  const closed = voidEligibility({ actor: kasir, transaction: ownTx, activeShiftId: null });
+  assert.equal(closed.canVoid, false);
+  assert.match(closed.reason ?? "", /shift aktifnya/);
+  assert.equal(
+    voidEligibility({
+      actor: { userId: "owner-1", isOwner: true, hasPosPermission: false },
+      transaction: { ...ownTx, cashierId: "kasir-lain", shiftId: null },
+      activeShiftId: null,
+    }).canVoid,
+    true,
   );
 });
 
