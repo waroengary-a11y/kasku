@@ -2908,39 +2908,44 @@ export function PosClient({
             )}
       </div>
 
-      {/* Bar keranjang melayang mobile sama APK */}
+      {/* Bar keranjang melayang mobile sama APK: kosong bulat kecil di
+          kanan, ada isi memanjang (satu elemen supaya transisi jalan). */}
       {!mobileCartOpen && (
-        <div className={`print:hidden lg:hidden fixed inset-x-3 z-30 bottom-[calc(0.75rem+env(safe-area-inset-bottom))]`}>
-          {cart.length === 0 ? (
-            <div className="flex min-h-16 items-center justify-center gap-2 rounded-2xl bg-[#2563eb] px-3.5 py-3 opacity-75">
-              <ShoppingCart size={22} className="text-white" />
-              <span className="text-base font-extrabold text-white">Keranjang kosong</span>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={openMobileCart}
-              className="flex min-h-16 w-full items-center justify-between gap-2 rounded-2xl bg-[#2563eb] px-3.5 py-3 text-left"
-            >
-              <span className="flex min-w-0 items-center gap-2.5">
-                <span className="relative p-0.5">
-                  <ShoppingCart size={22} className="text-white" />
-                  <span className="absolute -right-2 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-[#2563eb] bg-[#ef4444] px-1 text-[11px] font-extrabold text-white">
-                    {cartQtyTotal}
+        <div className="print:hidden lg:hidden fixed inset-x-3 z-30 bottom-[calc(0.75rem+env(safe-area-inset-bottom))]">
+          <button
+            type="button"
+            disabled={cart.length === 0}
+            onClick={openMobileCart}
+            aria-label={cart.length === 0 ? "Keranjang kosong" : `Lihat pesanan, ${cartQtyTotal} item, total ${fmtRp(netTotalToReceive)}`}
+            className={`ml-auto flex origin-bottom-right items-center overflow-hidden bg-[#2563eb] shadow-lg transition-[width,min-height,border-radius,transform,padding] duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${cart.length === 0 ? "min-h-[58px] w-16 scale-[0.92] justify-center rounded-[29px] px-2.5 py-2" : "min-h-16 w-full scale-100 justify-between gap-2 rounded-2xl px-3.5 py-3 text-left"}`}
+          >
+            {cart.length === 0 ? (
+              <span className="relative flex h-10 w-10 items-center justify-center">
+                <ShoppingCart size={22} className="text-white" />
+                <span className="absolute right-0 top-0 flex h-[17px] min-w-[17px] items-center justify-center rounded-full bg-white px-[3px] text-[10px] font-extrabold text-[#2563eb]">0</span>
+              </span>
+            ) : (
+              <>
+                <span className="flex min-w-0 items-center gap-2.5">
+                  <span className="relative p-0.5">
+                    <ShoppingCart size={22} className="text-white" />
+                    <span className="absolute -right-2 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-[#2563eb] bg-[#ef4444] px-1 text-[11px] font-extrabold text-white">
+                      {cartQtyTotal}
+                    </span>
+                  </span>
+                  <span className="text-[15px] font-extrabold text-white">{cartQtyTotal} item</span>
+                  <span className="h-7 w-px bg-white/40" />
+                  <span className="min-w-0">
+                    <span className="block text-[11px] text-white/85">Total</span>
+                    <span className="block truncate text-base font-extrabold text-white">{fmtRp(netTotalToReceive)}</span>
                   </span>
                 </span>
-                <span className="text-[15px] font-extrabold text-white">{cartQtyTotal} item</span>
-                <span className="h-7 w-px bg-white/40" />
-                <span className="min-w-0">
-                  <span className="block text-[11px] text-white/85">Total</span>
-                  <span className="block truncate text-base font-extrabold text-white">{fmtRp(netTotalToReceive)}</span>
+                <span className="shrink-0 rounded-xl bg-white px-3.5 py-3 text-sm font-extrabold text-[#2563eb]">
+                  Lihat Pesanan →
                 </span>
-              </span>
-              <span className="shrink-0 rounded-xl bg-white px-3.5 py-3 text-sm font-extrabold text-[#2563eb]">
-                Lihat Pesanan →
-              </span>
-            </button>
-          )}
+              </>
+            )}
+          </button>
         </div>
       )}
 
