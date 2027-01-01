@@ -48,7 +48,7 @@ async function executeStatements(statements: SqlStatement[]): Promise<void> {
     );
     return;
   }
-  await prisma.$transaction(async (tx: { $executeRawUnsafe: (sql: string, ...values: unknown[]) => Promise<unknown> }) => {
+  await prisma.$transaction(async (tx) => {
     for (const s of statements) {
       await tx.$executeRawUnsafe(s.sql, ...s.values);
     }

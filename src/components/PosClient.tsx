@@ -1674,7 +1674,9 @@ export function PosClient({
                   <div className="mt-2 flex items-center justify-between gap-2">
                     <span className="text-[11px] text-slate-400">{transaction.invoiceNo ? `Terkait invoice ${transaction.invoiceNo}` : ""}</span>
                     <span className="flex shrink-0 flex-wrap justify-end gap-2">
-                    {!transaction.voided && (transaction.canVoid ?? (isOwner || (transaction.cashierId === cashierId && activeShift?.status === "OPEN" && transaction.shiftId === activeShift.id))) && (
+                    {/* canVoid diputuskan server; API lama tanpa canVoid tetap
+                        tampilkan tombol, server void yang menolak bila tidak berhak. */}
+                    {!transaction.voided && (transaction.canVoid ?? true) && (
                       <VoidTransactionButton
                         compact
                         transactionId={transaction.id}
