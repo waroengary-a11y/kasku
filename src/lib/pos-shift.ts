@@ -36,14 +36,29 @@ export async function getShiftCashSummary(
       // Ignore invoices that were voided or safely deleted during this shift.
       invoice: { is: { status: { not: "VOID" } } },
     },
-    select: { invoice: { select: { journalEntryId: true } } },
+    select: { id: true, invoice: { select: { journalEntryId: true } } },
   });
+  // Jurnal edit pembayaran transaksi shift ini ikut dihitung: edit
+  // Tunai→QRIS mengkredit akun kas shift, QRIS→Tunai mendebitnya,
+  // jadi cashSales neto mengikuti pembayaran terakhir.
+  const editJournals = shiftTransactions.length > 0
+    ? await prisma.journalEntry.findMany({
+        where: {
+          companyId,
+          status: "POSTED",
+          sourceType: "SALE_PAYMENT_EDIT",
+          sourceId: { in: shiftTransactions.map((t: { id: string }) => t.id) },
+        },
+        select: { id: true },
+      })
+    : [];
   const saleJournalIds = [
-    ...new Set(
-      shiftTransactions
-        .map((t) => t.invoice?.journalEntryId)
-        .filter((id): id is string => typeof id === "string" && id.length > 0),
-    ),
+    ...new Set([
+      ...shiftTransactions
+        .map((t: { invoice: { journalEntryId: string | null } | null }) => t.invoice?.journalEntryId)
+        .filter((id: string | null | undefined): id is string => typeof id === "string" && id.length > 0),
+      ...editJournals.map((j: { id: string }) => j.id),
+    ]),
   ];
   // Agregat di SQL (0 baris mentah): aggregate({_sum}) mengembalikan
   // null bila tidak ada baris yang cocok.
@@ -51,9 +66,9 @@ export async function getShiftCashSummary(
     saleJournalIds.length > 0
       ? prisma.journalLine.aggregate({
           where: { journalEntryId: { in: saleJournalIds }, accountId: cashAccountId },
-          _sum: { debit: true },
+          _sum: { debit: true, credit: true },
         })
-      : Promise.resolve({ _sum: { debit: null as number | null } }),
+      : Promise.resolve({ _sum: { debit: null as number | null, credit: null as number | null } }),
     prisma.journalLine.aggregate({
       where: {
         accountId: cashAccountId,
@@ -69,7 +84,7 @@ export async function getShiftCashSummary(
     }),
   ]);
 
-  const cashSales = Math.round(Number(cashLinesAgg._sum.debit ?? 0));
+  const cashSales = Math.round(Number(cashLinesAgg._sum.debit ?? 0) - Number(cashLinesAgg._sum.credit ?? 0));
   const cashMovement = Math.round(Number(linesAgg._sum.debit ?? 0) - Number(linesAgg._sum.credit ?? 0));
   return {
     cashSales,

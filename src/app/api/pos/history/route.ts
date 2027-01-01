@@ -5,6 +5,7 @@ import { hasPagePermission, parseEmployeeSalesChannels } from "@/lib/permissions
 import { CHANNEL_IDS } from "@/lib/channel-settings";
 import { getOwnActiveShift } from "@/lib/pos-shift";
 import { voidEligibility } from "@/lib/pos-void-core";
+import { paymentEditEligibility } from "@/lib/pos-payment-edit-core";
 
 export async function GET() {
   try {
@@ -103,6 +104,22 @@ export async function GET() {
         },
         activeShiftId,
       }),
+      ...(voidedIds.has(transaction.id)
+        ? { canEditPayment: false, editPaymentReason: "Transaksi sudah dibatalkan, pembayarannya tidak bisa diedit." }
+        : paymentEditEligibility({
+            actor: {
+              userId: session.userId,
+              isOwner,
+              hasPosPermission: hasPagePermission(session.permissions, "pos"),
+            },
+            transaction: {
+              cashierId: transaction.cashierId,
+              shiftId: transaction.shiftId,
+              channelId: transaction.channelId,
+              clientMutationId: transaction.clientMutationId,
+            },
+            activeShiftId,
+          })),
       items,
     };
   }) });

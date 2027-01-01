@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { VoidTransactionButton } from "@/components/VoidTransactionButton";
+import { EditPaymentButton } from "@/components/EditPaymentButton";
 import { markBootstrapCacheDirty } from "@/lib/pages-bootstrap-cache";
 import { ArrowRight, BarChart3, Boxes, Calculator, Calendar, ChevronRight, Clock, Coins, HandCoins, LogOut, QrCode, Receipt, ReceiptText, Settings, UserCheck, Wallet, X } from "lucide-react";
 
@@ -24,6 +25,8 @@ interface PosTxDetail {
   voided?: boolean;
   canVoid?: boolean;
   reason?: string | null;
+  canEditPayment?: boolean;
+  editPaymentReason?: string | null;
   items: Array<{ description: string; qty: number; unitPrice?: number; lineTotal?: number }>;
 }
 
@@ -343,10 +346,29 @@ export function CashierDashboardClient({
                 {detail.notes && <p className="text-xs italic text-slate-500">Catatan: {detail.notes}</p>}
                 {detail.voided ? (
                   <p className="rounded-xl bg-rose-50 px-3 py-2 text-center font-extrabold text-rose-700">Transaksi sudah dibatalkan</p>
-                ) : detail.canVoid === false && detail.reason ? (
-                  <p className="rounded-xl bg-slate-50 px-3 py-2 text-center text-xs font-semibold text-slate-500">{detail.reason}</p>
                 ) : (
-                  <div className="flex justify-end pt-1">
+                  <>
+                    {detail.canEditPayment === false && detail.editPaymentReason && (
+                      <p className="rounded-xl bg-slate-50 px-3 py-2 text-center text-xs font-semibold text-slate-500">{detail.editPaymentReason}</p>
+                    )}
+                    {detail.canVoid === false && detail.reason && detail.reason !== detail.editPaymentReason && (
+                      <p className="rounded-xl bg-slate-50 px-3 py-2 text-center text-xs font-semibold text-slate-500">{detail.reason}</p>
+                    )}
+                  <div className="flex flex-wrap justify-end gap-2 pt-1">
+                    {detail.canEditPayment !== false && (
+                      <EditPaymentButton
+                        transactionId={detail.id}
+                        transactionNo={detail.transactionNo}
+                        grandTotal={detail.grandTotal}
+                        onDone={() => {
+                          markBootstrapCacheDirty();
+                          setDetail(null);
+                          router.refresh();
+                          window.location.reload();
+                        }}
+                      />
+                    )}
+                    {detail.canVoid !== false && (
                     <VoidTransactionButton
                       transactionId={detail.id}
                       transactionNo={detail.transactionNo}
@@ -358,7 +380,9 @@ export function CashierDashboardClient({
                         window.location.reload();
                       }}
                     />
+                    )}
                   </div>
+                  </>
                 )}
               </div>
             )}
