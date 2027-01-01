@@ -36,7 +36,18 @@ import {
 } from "@/components/list-chrome";
 import { ImportCsvButton } from "@/components/ImportCsvModal";
 import { DocTypePicker } from "@/components/DocumentFlowClient";
-import type { SalesGroupsResult } from "@/lib/sales-groups-core";
+import {
+  SALES_DATE_PRESETS,
+  defaultSalesDateRange,
+  formatSalesRangeLabel,
+  isWithinSalesRange,
+  jakartaDateOnlyOfIso,
+  salesPresetRange,
+  salesRangeQuery,
+  type SalesDatePreset,
+  type SalesDateRange,
+  type SalesGroupsResult,
+} from "@/lib/sales-groups-core";
 import { InvoiceFormClient } from "@/components/InvoiceFormClient";
 import { VoidTransactionButton } from "@/components/VoidTransactionButton";
 import { markBootstrapCacheDirty } from "@/lib/pages-bootstrap-cache";
@@ -126,8 +137,21 @@ export function SalesClient({
   const pathname = usePathname();
   const [statusTab, setStatusTab] = useState<string>("ALL");
   const [search, setSearch] = useState("");
-  const [startDate, setStartDate] = useState("");
-  const [endDate, setEndDate] = useState("");
+  // SATU rentang tanggal pola Kledo menggerakkan daftar tagihan, grup
+  // channel + rincian, total/subtotal, kartu ringkasan, ekspor CSV.
+  // Bawaan 1 tahun terakhir; initial dari server/bootstrap bila ada
+  // (cache lama tanpa from/to dianggap belum ada, dimuat ulang).
+  const hasInitialRange = Boolean(initialSalesGroups && "from" in initialSalesGroups);
+  const [dateRange, setDateRange] = useState<SalesDateRange>(() =>
+    hasInitialRange
+      ? { from: initialSalesGroups!.from, to: initialSalesGroups!.to }
+      : defaultSalesDateRange(),
+  );
+  const [datePreset, setDatePreset] = useState<SalesDatePreset>("lastYear");
+  const [rangeOpen, setRangeOpen] = useState<"mobile" | "desktop" | null>(null);
+  const [draftFrom, setDraftFrom] = useState("");
+  const [draftTo, setDraftTo] = useState("");
+  const [rangeError, setRangeError] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkPayOpen, setBulkPayOpen] = useState(false);
   // Referensi stabil: array baru tiap render membuat effect
@@ -173,9 +197,7 @@ export function SalesClient({
     ) {
       return false;
     }
-    const d = inv.transDate.slice(0, 10);
-    if (startDate && d < startDate) return false;
-    if (endDate && d > endDate) return false;
+    if (!isWithinSalesRange(jakartaDateOnlyOfIso(inv.transDate), dateRange)) return false;
     return true;
   });
 
@@ -261,13 +283,10 @@ export function SalesClient({
     }
   }
 
-  // Kumpulan per channel per tanggal (konsep user 25 Des 2026): grup
-  // Offline/GoFood/GrabFood/ShopeeFood + Tagihan Manual terpisah.
-  const [groupDate, setGroupDate] = useState(
-    initialSalesGroups?.date ?? new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10),
-  );
+  // Kumpulan per channel dalam rentang terpilih (konsep user 25 Des
+  // 2026): grup Offline/GoFood/GrabFood/ShopeeFood + Tagihan Manual.
   const [salesGroups, setSalesGroups] = useState<SalesGroupsResult | null>(
-    initialSalesGroups ?? null,
+    hasInitialRange ? initialSalesGroups! : null,
   );
   const [groupsLoading, setGroupsLoading] = useState(false);
   const [groupsError, setGroupsError] = useState("");
@@ -276,14 +295,14 @@ export function SalesClient({
   const [groupCursor, setGroupCursor] = useState<string | null>(null);
   const [groupDetailLoading, setGroupDetailLoading] = useState(false);
 
-  async function loadSalesGroups(date: string) {
+  async function loadSalesGroups(range: SalesDateRange) {
     setGroupsLoading(true);
     setGroupsError("");
     setOpenGroup(null);
     setGroupRows([]);
     setGroupCursor(null);
     try {
-      const res = await fetch(`/api/sales/groups?date=${date}`, { cache: "no-store" });
+      const res = await fetch(`/api/sales/groups?${salesRangeQuery(range)}`, { cache: "no-store" });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Gagal mengambil kumpulan penjualan.");
       setSalesGroups(data as SalesGroupsResult);
@@ -299,9 +318,9 @@ export function SalesClient({
   // request agregat saja, hanya bila data awal memang tidak ada.
   const groupsAutoLoaded = useRef(false);
   useEffect(() => {
-    if (initialSalesGroups || groupsAutoLoaded.current) return;
+    if (hasInitialRange || groupsAutoLoaded.current) return;
     groupsAutoLoaded.current = true;
-    void loadSalesGroups(groupDate);
+    void loadSalesGroups(dateRange);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -317,7 +336,7 @@ export function SalesClient({
     setGroupsError("");
     try {
       const res = await fetch(
-        `/api/sales/groups?date=${groupDate}&channel=${channelId}`,
+        `/api/sales/groups?${salesRangeQuery(dateRange)}&channel=${channelId}`,
         { cache: "no-store" },
       );
       const data = await res.json().catch(() => ({}));
@@ -336,7 +355,7 @@ export function SalesClient({
     setGroupDetailLoading(true);
     try {
       const res = await fetch(
-        `/api/sales/groups?date=${groupDate}&channel=${openGroup}&cursor=${encodeURIComponent(groupCursor)}`,
+        `/api/sales/groups?${salesRangeQuery(dateRange)}&channel=${openGroup}&cursor=${encodeURIComponent(groupCursor)}`,
         { cache: "no-store" },
       );
       const data = await res.json().catch(() => ({}));
@@ -353,13 +372,13 @@ export function SalesClient({
   async function refreshGroupsAfterVoid() {
     markBootstrapCacheDirty();
     const channel = openGroup;
-    await loadSalesGroups(groupDate);
+    await loadSalesGroups(dateRange);
     if (channel) {
       setOpenGroup(channel);
       setGroupDetailLoading(true);
       try {
         const res = await fetch(
-          `/api/sales/groups?date=${groupDate}&channel=${channel}`,
+          `/api/sales/groups?${salesRangeQuery(dateRange)}&channel=${channel}`,
           { cache: "no-store" },
         );
         const data = await res.json().catch(() => ({}));
@@ -374,25 +393,123 @@ export function SalesClient({
     router.refresh();
   }
 
+  function applyRange(range: SalesDateRange, preset: SalesDatePreset) {
+    setDateRange(range);
+    setDatePreset(preset);
+    setRangeOpen(null);
+    setRangeError("");
+    setPage(1);
+    void loadSalesGroups(range);
+  }
+
+  function openRangePicker(which: "mobile" | "desktop") {
+    setDraftFrom(dateRange.from ?? "");
+    setDraftTo(dateRange.to ?? "");
+    setRangeError("");
+    setRangeOpen((v) => (v === which ? null : which));
+  }
+
+  function applyDraftRange() {
+    if (draftFrom && draftTo && draftFrom > draftTo) {
+      setRangeError("Tanggal dari tidak boleh sesudah tanggal sampai.");
+      return;
+    }
+    applyRange({ from: draftFrom || null, to: draftTo || null }, "custom");
+  }
+
+  // Kotak rentang gaya Kledo: [DD/MM/YYYY → DD/MM/YYYY ikon kalender],
+  // ketuk membuka popover preset + Dari/Sampai + Terapkan/Reset.
+  function renderRangeControl(which: "mobile" | "desktop", boxClass: string) {
+    return (
+      <div className="relative">
+        <button
+          type="button"
+          aria-label="Rentang tanggal penjualan"
+          aria-expanded={rangeOpen === which}
+          onClick={() => openRangePicker(which)}
+          className={`inline-flex items-center justify-between gap-2 border border-slate-300 bg-white px-3 text-[13px] font-medium text-slate-800 shadow-xs hover:bg-slate-50 ${boxClass}`}
+        >
+          <span className="whitespace-nowrap">{formatSalesRangeLabel(dateRange)}</span>
+          <Calendar className="h-4 w-4 shrink-0 text-slate-500" />
+        </button>
+        {rangeOpen === which && (
+          <div
+            className={`absolute z-40 mt-2 w-[min(320px,90vw)] rounded-xl border border-slate-200 bg-white p-3 shadow-xl ${
+              which === "desktop" ? "right-0" : "left-0"
+            }`}
+          >
+            <div className="grid grid-cols-2 gap-1.5">
+              {SALES_DATE_PRESETS.map((preset) => (
+                <button
+                  key={preset.key}
+                  type="button"
+                  onClick={() => applyRange(salesPresetRange(preset.key), preset.key)}
+                  className={`rounded-lg border px-2.5 py-2 text-left text-xs font-semibold transition ${
+                    datePreset === preset.key
+                      ? "border-blue-500 bg-blue-50 text-blue-700"
+                      : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <label className="text-xs font-semibold text-slate-600">
+                Dari
+                <input
+                  type="date"
+                  aria-label="Dari tanggal"
+                  value={draftFrom}
+                  onChange={(e) => { setDraftFrom(e.target.value); setRangeError(""); }}
+                  className="mt-1 block h-9 w-full rounded-lg border border-slate-300 bg-white px-2 text-[13px] font-normal text-slate-800"
+                />
+              </label>
+              <label className="text-xs font-semibold text-slate-600">
+                Sampai
+                <input
+                  type="date"
+                  aria-label="Sampai tanggal"
+                  value={draftTo}
+                  onChange={(e) => { setDraftTo(e.target.value); setRangeError(""); }}
+                  className="mt-1 block h-9 w-full rounded-lg border border-slate-300 bg-white px-2 text-[13px] font-normal text-slate-800"
+                />
+              </label>
+            </div>
+            {rangeError && (
+              <p className="mt-2 text-xs font-semibold text-rose-600">{rangeError}</p>
+            )}
+            <div className="mt-3 flex gap-2">
+              <button
+                type="button"
+                onClick={applyDraftRange}
+                className="flex-1 rounded-lg bg-blue-600 px-3 py-2 text-[13px] font-bold text-white hover:bg-blue-700"
+              >
+                Terapkan
+              </button>
+              <button
+                type="button"
+                onClick={() => applyRange(defaultSalesDateRange(), "lastYear")}
+                className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-[13px] font-bold text-slate-700 hover:bg-slate-50"
+              >
+                Reset
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div>
-      {/* Kumpulan per channel per tanggal */}
+      {/* Kumpulan per channel dalam rentang terpilih */}
       <section className="mb-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="text-base font-extrabold text-slate-900">Penjualan per Channel</h2>
-          <label className="text-xs font-bold text-slate-600" htmlFor="sales-group-date">Tanggal</label>
-          <input
-            id="sales-group-date"
-            type="date"
-            value={groupDate}
-            onChange={(e) => {
-              if (!e.target.value) return;
-              setGroupDate(e.target.value);
-              void loadSalesGroups(e.target.value);
-            }}
-            aria-label="Tanggal kumpulan penjualan"
-            className="min-h-9 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800"
-          />
+          <span className="text-xs font-bold text-slate-600">
+            {formatSalesRangeLabel(dateRange)}
+          </span>
           {salesGroups && (
             <span className="text-xs font-semibold text-slate-500">
               Total {salesGroups.grandCount} transaksi · Rp {fmtNum(salesGroups.grandTotal)}
@@ -405,7 +522,7 @@ export function SalesClient({
             <span>{groupsError}</span>
             <button
               type="button"
-              onClick={() => void loadSalesGroups(groupDate)}
+              onClick={() => void loadSalesGroups(dateRange)}
               className="shrink-0 rounded-lg bg-white px-2 py-1 font-bold text-rose-700"
             >
               Coba Lagi
@@ -456,13 +573,13 @@ export function SalesClient({
         {openGroup && (
           <div className="mt-3 rounded-2xl border border-slate-200">
             <div className="border-b border-slate-100 px-4 py-3 text-sm font-extrabold text-slate-900">
-              Rincian {salesGroups?.groups.find((g) => g.channelId === openGroup)?.label} · {groupDate}
+              Rincian {salesGroups?.groups.find((g) => g.channelId === openGroup)?.label} · {formatSalesRangeLabel(dateRange)}
             </div>
             {groupDetailLoading && groupRows.length === 0 ? (
               <div className="px-4 py-6 text-center text-sm text-slate-400">Memuat transaksi…</div>
             ) : groupRows.length === 0 ? (
               <div className="px-4 py-6 text-center text-sm text-slate-400">
-                Tidak ada transaksi pada tanggal ini.
+                Tidak ada transaksi pada rentang ini.
               </div>
             ) : (
               <div className="divide-y divide-slate-100">
@@ -552,6 +669,7 @@ export function SalesClient({
             className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-2xl text-sm shadow-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600"
           />
         </div>
+        {renderRangeControl("mobile", "h-[42px] w-full rounded-2xl")}
 
         {/* Horizontal Status Pills */}
         <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
@@ -834,7 +952,7 @@ export function SalesClient({
             type="button"
             onClick={() => setFilterOpen((v) => !v)}
             className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3.5 text-[13px] font-medium ${
-              filterOpen || contactFilter
+              filterOpen || contactFilter || datePreset !== "lastYear"
                 ? "border-blue-500 bg-blue-50 text-blue-700"
                 : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
             }`}
@@ -860,34 +978,10 @@ export function SalesClient({
                 setPage(1);
               }}
               placeholder="Cari nomor / pelanggan..."
-              className="w-full pl-8 pr-3 py-1.5 border border-slate-300 rounded-lg text-xs"
+              className="h-[38px] w-full pl-8 pr-3 border border-slate-300 rounded-lg text-xs"
             />
           </div>
-          <span className="text-xs font-bold text-slate-600">Dari tanggal</span>
-          <div className="flex items-center gap-1.5 border border-slate-300 rounded-lg px-2.5 py-1 text-xs">
-            <input
-              aria-label="Dari tanggal"
-              type="date"
-              value={startDate}
-              onChange={(e) => {
-                setStartDate(e.target.value);
-                setPage(1);
-              }}
-              className="outline-none"
-            />
-            <span className="text-slate-400">→</span>
-            <span className="font-bold text-slate-600">Sampai tanggal</span>
-            <input
-              aria-label="Sampai tanggal"
-              type="date"
-              value={endDate}
-              onChange={(e) => {
-                setEndDate(e.target.value);
-                setPage(1);
-              }}
-              className="outline-none"
-            />
-          </div>
+          {renderRangeControl("desktop", "h-[38px] rounded-lg")}
         </div>
       </div>
 
@@ -911,40 +1005,14 @@ export function SalesClient({
               ))}
             </select>
           </label>
-          <label className="text-xs font-semibold text-slate-600">
-            Tanggal dari
-            <input
-              type="date"
-              value={startDate}
-              onChange={(e) => {
-                setStartDate(e.target.value);
-                setPage(1);
-              }}
-              className="mt-1 block h-9 rounded-lg border border-slate-300 bg-white px-3 text-[13px] font-normal"
-            />
-          </label>
-          <label className="text-xs font-semibold text-slate-600">
-            Tanggal sampai
-            <input
-              type="date"
-              value={endDate}
-              onChange={(e) => {
-                setEndDate(e.target.value);
-                setPage(1);
-              }}
-              className="mt-1 block h-9 rounded-lg border border-slate-300 bg-white px-3 text-[13px] font-normal"
-            />
-          </label>
           <button
             type="button"
             className={kledoBtn}
             onClick={() => {
               setContactFilter("");
-              setStartDate("");
-              setEndDate("");
               setSearch("");
               setStatusTab("ALL");
-              setPage(1);
+              applyRange(defaultSalesDateRange(), "lastYear");
             }}
           >
             Reset Filter

@@ -1,10 +1,11 @@
 import { prisma } from "@/lib/prisma";
 import { jakartaRangeBounds } from "@/lib/cash-bank-core";
 
-// Kumpulan Penjualan per channel per tanggal (25 Des 2026, konsep
-// user): menu Penjualan menampilkan grup Offline/GoFood/GrabFood/
-// ShopeeFood berisi total + jumlah transaksi + rincian pembayaran
-// untuk satu tanggal, ketuk grup masuk rincian transaksinya.
+// Kumpulan Penjualan per channel dalam rentang tanggal (konsep user
+// 25 Des 2026; rentang pola Kledo): menu Penjualan menampilkan grup
+// Offline/GoFood/GrabFood/ShopeeFood berisi total + jumlah transaksi
+// + rincian pembayaran untuk rentang terpilih, ketuk grup masuk
+// rincian transaksinya.
 // Channel tersimpan di PosTransaction.channelId (indeks
 // companyId+channelId+transDate sudah ada); tagihan manual = invoice
 // penjualan tanpa PosTransaction, grup terpisah, tidak masuk total
@@ -13,8 +14,12 @@ import { jakartaRangeBounds } from "@/lib/cash-bank-core";
 
 export {
   buildSalesGroups,
+  defaultSalesDateRange,
+  formatSalesRangeLabel,
+  normalizeSalesDateRange,
   normalizeSalesGroupDate,
   SALES_GROUP_CHANNELS,
+  type SalesDateRange,
   type SalesGroup,
   type SalesGroupChannelId,
   type SalesGroupMethod,
@@ -25,25 +30,44 @@ import {
   type ManualAggRow,
   type PaymentAggRow,
   type PosAggRow,
+  type SalesDateRange,
   type SalesGroupChannelId,
   type SalesGroupsResult,
 } from "@/lib/sales-groups-core";
 
+function toRange(rangeOrDate: SalesDateRange | string): SalesDateRange {
+  return typeof rangeOrDate === "string"
+    ? { from: rangeOrDate, to: rangeOrDate }
+    : rangeOrDate;
+}
+
+/** Fragmen WHERE rentang transDate; batas null = tanpa batas. */
+function rangeWhere(column: string, range: SalesDateRange): { sql: string; params: string[] } {
+  const { startText, endExclusiveText } = jakartaRangeBounds(range);
+  const parts: string[] = [];
+  const params: string[] = [];
+  if (startText) { parts.push(`${column} >= ?`); params.push(startText); }
+  if (endExclusiveText) { parts.push(`${column} < ?`); params.push(endExclusiveText); }
+  return { sql: parts.length ? ` AND ${parts.join(" AND ")}` : "", params };
+}
+
 export async function getSalesGroups(
   companyId: string,
-  dateOnly: string,
+  rangeOrDate: SalesDateRange | string,
 ): Promise<SalesGroupsResult> {
-  const { startText, endExclusiveText } = jakartaRangeBounds({ from: dateOnly, to: dateOnly });
+  const range = toRange(rangeOrDate);
+  const ptRange = rangeWhere('pt."transDate"', range);
+  const siRange = rangeWhere('si."transDate"', range);
   const [posAgg, paymentAgg, manualAgg] = await Promise.all([
     prisma.$queryRawUnsafe<PosAggRow[]>(
       `SELECT pt."channelId" AS channelId, COALESCE(SUM(pt."grandTotal"),0) AS total, COUNT(*) AS count
        FROM "PosTransaction" pt
        LEFT JOIN "SalesInvoice" si ON si."id" = pt."invoiceId"
-       WHERE pt."companyId" = ? AND pt."transDate" >= ? AND pt."transDate" < ?
+       WHERE pt."companyId" = ?${ptRange.sql}
          AND (si."id" IS NULL OR si."status" <> 'VOID')
          AND NOT EXISTS (SELECT 1 FROM "AuditLog" al WHERE al."companyId"=pt."companyId" AND al."auditableType"='PosTransaction' AND al."auditableId"=pt."id" AND al."action"='VOID')
        GROUP BY pt."channelId"`,
-      companyId, startText, endExclusiveText,
+      companyId, ...ptRange.params,
     ),
     prisma.$queryRawUnsafe<PaymentAggRow[]>(
       `SELECT pt."channelId" AS channelId, p."method" AS method,
@@ -52,22 +76,21 @@ export async function getSalesGroups(
        JOIN "PaymentAllocation" pa ON pa."paymentId" = p."id"
          AND pa."targetType" = 'SALES_INVOICE'
        JOIN "PosTransaction" pt ON pt."invoiceId" = pa."targetId"
-       WHERE p."companyId" = ? AND pt."companyId" = ?
-         AND pt."transDate" >= ? AND pt."transDate" < ?
+       WHERE p."companyId" = ? AND pt."companyId" = ?${ptRange.sql}
          AND NOT EXISTS (SELECT 1 FROM "AuditLog" al WHERE al."companyId"=pt."companyId" AND al."auditableType"='PosTransaction' AND al."auditableId"=pt."id" AND al."action"='VOID')
        GROUP BY pt."channelId", p."method"`,
-      companyId, companyId, startText, endExclusiveText,
+      companyId, companyId, ...ptRange.params,
     ),
     prisma.$queryRawUnsafe<ManualAggRow[]>(
       `SELECT COALESCE(SUM(si."grandTotal"),0) AS total, COUNT(*) AS count
        FROM "SalesInvoice" si
-       WHERE si."companyId" = ? AND si."transDate" >= ? AND si."transDate" < ?
+       WHERE si."companyId" = ?${siRange.sql}
          AND si."status" <> 'VOID'
          AND NOT EXISTS (SELECT 1 FROM "PosTransaction" pt WHERE pt."invoiceId" = si."id")`,
-      companyId, startText, endExclusiveText,
+      companyId, ...siRange.params,
     ),
   ]);
-  return buildSalesGroups(dateOnly, posAgg, paymentAgg, manualAgg[0] ?? { total: 0, count: 0 });
+  return buildSalesGroups(range, posAgg, paymentAgg, manualAgg[0] ?? { total: 0, count: 0 });
 }
 
 export interface SalesGroupDetailRow {
@@ -101,14 +124,17 @@ function decodeCursor(cursor: string | null | undefined): string[] | null {
 
 export async function getSalesGroupDetail(
   companyId: string,
-  dateOnly: string,
+  rangeOrDate: SalesDateRange | string,
   channelId: SalesGroupChannelId,
   cursor?: string | null,
   limit = 50,
 ): Promise<{ rows: SalesGroupDetailRow[]; nextCursor: string | null }> {
-  const { startText, endExclusiveText } = jakartaRangeBounds({ from: dateOnly, to: dateOnly });
-  const start = new Date(startText!);
-  const end = new Date(endExclusiveText!);
+  const range = toRange(rangeOrDate);
+  const { startText, endExclusiveText } = jakartaRangeBounds(range);
+  const transDateRange = {
+    ...(startText ? { gte: new Date(startText) } : {}),
+    ...(endExclusiveText ? { lt: new Date(endExclusiveText) } : {}),
+  };
   const cur = decodeCursor(cursor);
   const take = Math.min(Math.max(limit, 1), 50) + 1;
 
@@ -116,7 +142,7 @@ export async function getSalesGroupDetail(
     const invoices = await prisma.salesInvoice.findMany({
       where: {
         companyId,
-        transDate: { gte: start, lt: end },
+        transDate: transDateRange,
         status: { not: "VOID" },
         posTransactions: { none: {} },
         ...(cur
@@ -167,7 +193,7 @@ export async function getSalesGroupDetail(
       companyId,
       channelId,
       id: { notIn: voided.map((v: { auditableId: string }) => v.auditableId) },
-      transDate: { gte: start, lt: end },
+      transDate: transDateRange,
       OR: [{ invoiceId: null }, { invoice: { status: { not: "VOID" } } }],
       ...(cur
         ? {

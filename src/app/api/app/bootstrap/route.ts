@@ -12,7 +12,7 @@ import {
   type PagePermission,
 } from "@/lib/permissions";
 import { getOwnActiveShift, getOwnOpenShiftCashAccount } from "@/lib/pos-shift";
-import { getSalesGroups, normalizeSalesGroupDate } from "@/lib/sales-groups";
+import { defaultSalesDateRange, getSalesGroups } from "@/lib/sales-groups";
 import { getOverview } from "@/lib/overview";
 import { getDocumentMeta, getMetaFormOptions } from "@/lib/document-meta";
 import { getDocumentExtras, getDocumentExtrasMap, getDocumentTags } from "@/lib/document-extras";
@@ -502,7 +502,7 @@ async function stage3Bootstrap(
 
   if (screen === "penjualan") {
     const activeShift = await getOwnActiveShift(companyId, userId);
-    const salesGroups = await getSalesGroups(companyId, normalizeSalesGroupDate(null));
+    const salesGroups = await getSalesGroups(companyId, defaultSalesDateRange());
     const invoices = await prisma.salesInvoice.findMany({
       where: { companyId },
       include: { contact: { select: { id: true, name: true } } },

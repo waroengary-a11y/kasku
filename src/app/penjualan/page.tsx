@@ -3,7 +3,7 @@ import { SalesClient } from "@/components/SalesClient";
 import { requirePageSession } from "@/lib/require-page-session";
 import { getDocumentExtrasMap } from "@/lib/document-extras";
 import { prisma } from "@/lib/prisma";
-import { getSalesGroups, normalizeSalesGroupDate } from "@/lib/sales-groups";
+import { defaultSalesDateRange, getSalesGroups } from "@/lib/sales-groups";
 import { getOwnActiveShift } from "@/lib/pos-shift";
 
 
@@ -11,7 +11,7 @@ export default async function SalesPage() {
   const { session, company, isOwner } = await requirePageSession("sales");
 
   const activeShift = await getOwnActiveShift(company.id, session.userId);
-  const salesGroups = await getSalesGroups(company.id, normalizeSalesGroupDate(null));
+  const salesGroups = await getSalesGroups(company.id, defaultSalesDateRange());
   const invoices = await prisma.salesInvoice.findMany({
     where: { companyId: company.id },
     include: { contact: { select: { id: true, name: true } } },
