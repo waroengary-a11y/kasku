@@ -14,7 +14,7 @@ export interface D1StatementResult {
 
 export interface D1BatchDatabase {
   prepare: (sql: string) => D1PreparedStatement;
-  batch: (statements: D1PreparedStatement[]) => Promise<Array<{ success?: boolean; error?: string }>>;
+  batch: (statements: D1PreparedStatement[]) => Promise<Array<D1StatementResult & { results?: Record<string, unknown>[] }>>;
 }
 
 export function getD1Database(): D1BatchDatabase | null {
@@ -48,23 +48,35 @@ export async function executeD1Statement(
   return result;
 }
 
-export async function getNextD1DocNumber(
-  db: D1BatchDatabase,
-  companyId: string,
-  docType: string,
-) {
-  const sequence = await prepareD1Statement(
+// Batas parameter berlaku per pernyataan SQL. Sisakan ruang untuk
+// filter perusahaan, gudang dan parameter yang ditambahkan Prisma.
+export async function readIdChunks<T>(ids: readonly string[], read: (part: string[]) => Promise<T[]>) {
+  const unique = [...new Set(ids)];
+  const rows: T[] = [];
+  for (let i = 0; i < unique.length; i += 80) {
+    rows.push(...await read(unique.slice(i, i + 80)));
+  }
+  return rows;
+}
+
+function reserveNumber(db: D1BatchDatabase, companyId: string, docType: string) {
+  return prepareD1Statement(
     db,
     `INSERT INTO "NumberSequence" ("id","companyId","docType","prefix","nextNumber","padding") VALUES (?,?,?,?,2,4) ON CONFLICT ("companyId","docType") DO UPDATE SET "nextNumber"="nextNumber"+1 RETURNING "prefix","nextNumber","padding"`,
     [crypto.randomUUID(), companyId, docType, `${docType}-`],
-  ).first<{ prefix: string; nextNumber: number; padding: number }>();
+  );
+}
 
-  if (!sequence) {
+function formatNumber(sequence: Record<string, unknown> | null | undefined, docType: string) {
+  if (!sequence || typeof sequence.prefix !== "string" ||
+      !Number.isSafeInteger(sequence.nextNumber) || !Number.isSafeInteger(sequence.padding)) {
     throw new Error(`Gagal membuat nomor dokumen ${docType}.`);
   }
+  return sequence.prefix + String(Number(sequence.nextNumber) - 1).padStart(Number(sequence.padding), "0");
+}
 
-  const assignedNumber = sequence.nextNumber - 1;
-  return `${sequence.prefix}${String(assignedNumber).padStart(sequence.padding, "0")}`;
+export async function getNextD1DocNumber(db: D1BatchDatabase, companyId: string, docType: string) {
+  return formatNumber(await reserveNumber(db, companyId, docType).first(), docType);
 }
 
 export async function executeD1Batch(

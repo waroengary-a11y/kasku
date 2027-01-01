@@ -1,5 +1,7 @@
 "use client";
 
+import { requestPosJson } from "@/lib/pos-request";
+
 // Panel "Pesanan Masuk" self order (pickup) di layar Kasir +
 // halaman /pesanan-masuk. Alur final:
 //   MENUNGGU_KONFIRMASI --Pesanan Diterima--> DITERIMA
@@ -423,8 +425,7 @@ export function SelfOrderProvider({
     const run = (async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/self-order/orders", { cache: "no-store" });
-      const data = await res.json().catch(() => ({}));
+      const { res, data } = await requestPosJson("/api/self-order/orders");
       if (!res.ok) {
         setLoadError(data.error || "Gagal memuat pesanan masuk.");
         return;
@@ -524,9 +525,8 @@ export function SelfOrderProvider({
     storeFetchTriedRef.current = true;
     (async () => {
       try {
-        const res = await fetch("/api/auth/session", { cache: "no-store" });
+        const { res, data } = await requestPosJson("/api/auth/session");
         if (!res.ok) return;
-        const data = await res.json().catch(() => ({}));
         const company = data.company;
         if (company && typeof company.name === "string" && company.name) {
           setFetchedStore({
@@ -593,13 +593,12 @@ export function SelfOrderProvider({
       rejectReason?: string;
     },
   ): Promise<boolean> {
-    const res = await fetch(`/api/self-order/orders/${order.id}`, {
+    const { res, data } = await requestPosJson(`/api/self-order/orders/${order.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
-    });
+    }, 45_000);
     if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
       setOrderError(
         order.id,
         data.error || "Gagal memperbarui status pesanan.",
@@ -691,7 +690,7 @@ export function SelfOrderProvider({
     setBusyId(order.id);
     setOrderError(order.id, "");
     try {
-      const res = await fetch("/api/pos/checkout", {
+      const { res, data } = await requestPosJson("/api/pos/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -718,11 +717,10 @@ export function SelfOrderProvider({
                 .join(", ") || undefined,
           })),
         }),
-      });
-      const data = await res.json().catch(() => ({}));
+      }, 45_000);
       if (!res.ok) {
         // Error server apa adanya (mis. shift belum dibuka); status pesanan tidak berubah.
-        setOrderError(order.id, data.error || "Gagal memproses transaksi kasir.");
+        setOrderError(order.id, res.status >= 500 ? "Periksa riwayat sebelum mencoba kembali pada pesanan yang sama." : data.error || "Gagal memproses transaksi kasir.");
         return;
       }
       const invoiceId: string | undefined = data.invoice?.id;
@@ -752,12 +750,11 @@ export function SelfOrderProvider({
     setBusyId(order.id);
     setOrderError(order.id, "");
     try {
-      const res = await fetch(`/api/self-order/orders/${order.id}/wa-resend`, {
+      const { res, data } = await requestPosJson(`/api/self-order/orders/${order.id}/wa-resend`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ stage }),
-      });
-      const data = await res.json().catch(() => ({}));
+      }, 45_000);
       if (!res.ok) {
         setOrderError(order.id, data.error || "Gagal mengirim ulang WhatsApp.");
       }
@@ -2042,9 +2039,8 @@ function refreshSelfOrderBadge(minIntervalMs = 2000): Promise<void> {
   if (Date.now() - badgeLastFetchAt < minIntervalMs) return Promise.resolve();
   badgeInFlight = (async () => {
     try {
-      const res = await fetch("/api/self-order/badge", { cache: "no-store" });
+      const { res, data } = await requestPosJson("/api/self-order/badge");
       if (!res.ok) return;
-      const data = await res.json().catch(() => ({}));
       const count = Number(data.count);
       if (Number.isFinite(count)) publishSelfOrderBadgeCount(Math.max(0, count));
     } catch {

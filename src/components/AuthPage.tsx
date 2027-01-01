@@ -1,5 +1,7 @@
 "use client";
 
+import { requestPosJson } from "@/lib/pos-request";
+
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -40,12 +42,11 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
           ? { email, password }
           : { name, email, password, companyName, withDemo };
 
-      const res = await fetch(endpoint, {
+      const { res, data } = await requestPosJson(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
-      });
-      const data = await res.json();
+      }, 30_000);
       if (!res.ok) {
         setError(data.error || "Terjadi kesalahan.");
         return;

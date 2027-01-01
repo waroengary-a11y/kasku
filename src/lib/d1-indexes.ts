@@ -21,6 +21,7 @@ import { prisma } from "@/lib/prisma";
 // - CompanyUser per userId (login: company milik user; unique
 //   companyId+userId tidak membantu lookup dari sisi userId).
 const INDEX_SQL = [
+  `CREATE INDEX IF NOT EXISTS "AuditLog_pos_void_idx" ON "AuditLog"("companyId","auditableType","action","auditableId")`,
   `CREATE INDEX IF NOT EXISTS "StockMovement_sourceType_warehouseId_productId_movementDate_idx" ON "StockMovement"("sourceType", "warehouseId", "productId", "movementDate", "id", "unitCost")`,
   `CREATE INDEX IF NOT EXISTS "SalesQuote_companyId_transDate_idx" ON "SalesQuote"("companyId", "transDate")`,
   `CREATE INDEX IF NOT EXISTS "PurchaseOrder_companyId_transDate_idx" ON "PurchaseOrder"("companyId", "transDate")`,
@@ -32,26 +33,27 @@ const INDEX_SQL = [
   `CREATE INDEX IF NOT EXISTS "CompanyUser_userId_idx" ON "CompanyUser"("userId")`,
 ];
 
-let ensurePromise: Promise<void> | null = null;
-
-export function ensureD1Indexes(): Promise<void> {
-  if (!ensurePromise) {
-    ensurePromise = (async () => {
-      for (const sql of INDEX_SQL) {
-        // Tabel bisa belum ada di database lama: lewati index itu saja,
-        // jangan gagalkan request pemanggil. (Index yang terlewat
-        // dicoba lagi isolate berikutnya; self_orders juga dibuat
-        // ensureSelfOrderTable, tapi index gabungan di atas hanya
-        // dari sini.)
-        await prisma.$executeRawUnsafe(sql).catch(() => undefined);
-      }
-    })().catch((err) => {
-      // Cooldown 60 dtk: DDL yang gagal tidak diulang tiap request
-      // (polling klien lama bisa jadi badai query). Promise gagal
-      // tetap ter-cache selama cooldown, lalu dicoba lagi.
-      setTimeout(() => { ensurePromise = null; }, 60_000);
-      throw err;
-    });
+// Jangan berbagi promise I/O antar-request Worker. Pada isolate baru,
+// satu pemeriksaan skema cukup jika semua indeks sudah ada.
+let nextCheck = 0;
+export async function ensureD1Indexes(): Promise<void> {
+  if (Date.now() < nextCheck) return;
+  nextCheck = Date.now() + 60_000;
+  try {
+    const objects = await prisma.$queryRaw<Array<{ name: string }>>`
+      SELECT name FROM sqlite_master WHERE type IN ('index', 'table')
+    `;
+    const names = new Set(objects.map((obj) => obj.name));
+    let complete = true;
+    for (const sql of INDEX_SQL) {
+      const match = sql.match(/EXISTS "([^"]+)" ON "([^"]+)"/);
+      if (!match || names.has(match[1])) continue;
+      if (!names.has(match[2])) { complete = false; continue; }
+      try { await prisma.$executeRawUnsafe(sql); }
+      catch { complete = false; }
+    }
+    if (complete) nextCheck = Infinity;
+  } catch {
+    // Indeks hanya optimasi. Kegagalan metadata tidak memblokir kasir.
   }
-  return ensurePromise;
 }

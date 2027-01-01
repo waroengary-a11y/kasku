@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { readIdChunks } from "@/lib/d1-batch";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { hasPagePermission, parseEmployeeSalesChannels } from "@/lib/permissions";
@@ -18,10 +19,6 @@ export async function GET() {
     return NextResponse.json({ error: "Tidak memiliki akses Kasir POS." }, { status: 403 });
   }
   const allowed = isOwner ? [...CHANNEL_IDS] : parseEmployeeSalesChannels(session.permissions);
-  const voidedRows = await prisma.auditLog.findMany({
-    where: { companyId: session.companyId, auditableType: "PosTransaction", action: "VOID" },
-    select: { auditableId: true },
-  });
   const transactions = await prisma.posTransaction.findMany({
     where: {
       companyId: session.companyId,
@@ -54,6 +51,12 @@ export async function GET() {
     orderBy: [{ transDate: "desc" }, { createdAt: "desc" }],
     take: 100,
   });
+  const voidedRows = await readIdChunks(transactions.map(t => t.id), ids =>
+    prisma.auditLog.findMany({
+      where: { companyId: session.companyId, auditableType: "PosTransaction", action: "VOID", auditableId: { in: ids } },
+      select: { auditableId: true },
+    })
+  );
   const voidedIds = new Set(voidedRows.map((v: { auditableId: string }) => v.auditableId));
   // Server memutuskan tombol Batalkan Transaksi tampil atau tidak,
   // memakai shift aktif sebenarnya — state shift di client bisa basi

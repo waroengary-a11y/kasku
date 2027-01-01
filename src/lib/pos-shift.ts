@@ -29,46 +29,28 @@ export async function getShiftCashSummary(
   // HANYA sebesar kaki Tunai (kaki QRIS mendebit akun QRIS, dst.), jadi
   // angka ini tepat untuk tunai murni, QRIS murni (0), maupun gabungan.
   // Faktur VOID tetap dikecualikan seperti sebelumnya.
-  const shiftTransactions = await prisma.posTransaction.findMany({
-    where: {
-      shiftId,
-      channelId: "offline",
-      // Ignore invoices that were voided or safely deleted during this shift.
-      invoice: { is: { status: { not: "VOID" } } },
-    },
-    select: { id: true, invoice: { select: { journalEntryId: true } } },
-  });
-  // Jurnal edit pembayaran transaksi shift ini ikut dihitung: edit
-  // Tunai→QRIS mengkredit akun kas shift, QRIS→Tunai mendebitnya,
-  // jadi cashSales neto mengikuti pembayaran terakhir.
-  const editJournals = shiftTransactions.length > 0
-    ? await prisma.journalEntry.findMany({
-        where: {
-          companyId,
-          status: "POSTED",
-          sourceType: "SALE_PAYMENT_EDIT",
-          sourceId: { in: shiftTransactions.map((t: { id: string }) => t.id) },
-        },
-        select: { id: true },
-      })
-    : [];
-  const saleJournalIds = [
-    ...new Set([
-      ...shiftTransactions
-        .map((t: { invoice: { journalEntryId: string | null } | null }) => t.invoice?.journalEntryId)
-        .filter((id: string | null | undefined): id is string => typeof id === "string" && id.length > 0),
-      ...editJournals.map((j: { id: string }) => j.id),
-    ]),
-  ];
-  // Agregat di SQL (0 baris mentah): aggregate({_sum}) mengembalikan
-  // null bila tidak ada baris yang cocok.
-  const [cashLinesAgg, linesAgg] = await Promise.all([
-    saleJournalIds.length > 0
-      ? prisma.journalLine.aggregate({
-          where: { journalEntryId: { in: saleJournalIds }, accountId: cashAccountId },
-          _sum: { debit: true, credit: true },
-        })
-      : Promise.resolve({ _sum: { debit: null as number | null, credit: null as number | null } }),
+  // UNION menjaga satu jurnal hanya dihitung sekali. Daftar transaksi
+  // tetap di SQLite, sehingga jumlah parameter tetap saat shift ramai.
+  const [saleRows, linesAgg] = await Promise.all([
+    prisma.$queryRaw<Array<{ debit: number; credit: number }>>`
+      WITH sales AS (
+        SELECT pt.id, si.journalEntryId
+        FROM PosTransaction pt
+        JOIN SalesInvoice si ON si.id = pt.invoiceId AND si.companyId = pt.companyId
+        WHERE pt.companyId = ${companyId} AND pt.shiftId = ${shiftId}
+          AND pt.channelId = 'offline' AND si.status <> 'VOID'
+      ), journals AS (
+        SELECT journalEntryId AS id FROM sales WHERE journalEntryId IS NOT NULL
+        UNION
+        SELECT je.id FROM sales s
+        JOIN JournalEntry je ON je.sourceId = s.id
+        WHERE je.companyId = ${companyId} AND je.sourceType = 'SALE_PAYMENT_EDIT'
+          AND je.status = 'POSTED'
+      )
+      SELECT COALESCE(SUM(jl.debit), 0) AS debit, COALESCE(SUM(jl.credit), 0) AS credit
+      FROM JournalLine jl
+      WHERE jl.accountId = ${cashAccountId} AND jl.journalEntryId IN (SELECT id FROM journals)
+    `,
     prisma.journalLine.aggregate({
       where: {
         accountId: cashAccountId,
@@ -84,7 +66,7 @@ export async function getShiftCashSummary(
     }),
   ]);
 
-  const cashSales = Math.round(Number(cashLinesAgg._sum.debit ?? 0) - Number(cashLinesAgg._sum.credit ?? 0));
+  const cashSales = Math.round(Number(saleRows[0]?.debit ?? 0) - Number(saleRows[0]?.credit ?? 0));
   const cashMovement = Math.round(Number(linesAgg._sum.debit ?? 0) - Number(linesAgg._sum.credit ?? 0));
   return {
     cashSales,

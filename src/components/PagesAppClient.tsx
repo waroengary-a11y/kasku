@@ -12,7 +12,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { PosClient } from "@/components/PosClient";
-import { PesananMasukClient } from "@/components/PesananMasukClient";
 import { AppShell, getBreadcrumbTrail } from "@/components/AppShell";
 import { AppLoadingContent } from "@/components/AppLoadingContent";
 import { CashierDashboardLoading } from "@/components/DashboardLoading";
@@ -22,40 +21,9 @@ import {
   CashierDashboardClient,
   type CashierDashboardPayload,
 } from "@/components/CashierDashboardClient";
-import { DashboardClient, type DashboardPayload } from "@/components/DashboardClient";
-import { PurchasesClient } from "@/components/PurchasesClient";
-import { ExpensesClient } from "@/components/ExpensesClient";
-import { SalesClient } from "@/components/SalesClient";
-import { OverviewClient } from "@/components/OverviewClient";
+import type { DashboardPayload } from "@/components/DashboardClient";
 import type { OverviewData } from "@/lib/overview-core";
-import { WorkforceModuleClient } from "@/components/WorkforceModuleClient";
-import { BillFormClient } from "@/components/BillFormClient";
-import { BillDetailClient } from "@/components/BillDetailClient";
-import { ExpenseFormClient } from "@/components/ExpenseFormClient";
-import { ExpenseDetailClient } from "@/components/ExpenseDetailClient";
-import { InvoiceFormClient } from "@/components/InvoiceFormClient";
-import { InvoiceDetailClient } from "@/components/InvoiceDetailClient";
 import type { ChannelId, ChannelSettingsPayload } from "@/lib/channel-settings";
-import { ReportsClient } from "@/components/ReportsClient";
-import { PembelianPerItemClient } from "@/components/PembelianPerItemClient";
-import { PembelianPerVendorClient } from "@/components/PembelianPerVendorClient";
-import { PenjualanPerItemClient } from "@/components/PenjualanPerItemClient";
-import { PenjualanPerPelangganClient } from "@/components/PenjualanPerPelangganClient";
-import { ProductsClient } from "@/components/ProductsClient";
-import { PusatHargaClient } from "@/components/PusatHargaClient";
-import { ResepClient } from "@/components/ResepClient";
-import { SettingsClient } from "@/components/SettingsClient";
-import { ChannelSettingsClient } from "@/components/ChannelSettingsClient";
-import { PaymentMappingClient } from "@/components/PaymentMappingClient";
-import { EmployeesClient } from "@/components/EmployeesClient";
-import { ContactsClient } from "@/components/ContactsClient";
-import { InventoryClient } from "@/components/InventoryClient";
-import { CashBankClient } from "@/components/CashBankClient";
-import { CashAccountDetailClient } from "@/components/CashAccountDetailClient";
-import { JournalsClient } from "@/components/JournalsClient";
-import { KonversiClient } from "@/components/KonversiClient";
-import { CompaniesClient } from "@/components/CompaniesClient";
-import { AccountsClient } from "@/components/AccountsClient";
 import {
   bootstrapCacheKey,
   bootstrapFailureBackoffActive,
@@ -74,6 +42,47 @@ import {
   useIsMobileViewport,
   type HomePayloadView,
 } from "@/lib/viewport";
+
+import dynamic from "next/dynamic";
+import { requestPosJson } from "@/lib/pos-request";
+
+function ChunkLoading({ error }: { error?: Error | null }) {
+  if (error) return <ErrorScreen message="Modul gagal dimuat. Periksa koneksi lalu muat ulang." onRetry={() => window.location.reload()} />;
+  return <AppLoadingContent />;
+}
+const DashboardClient = dynamic(() => import("@/components/DashboardClient").then(m => m.DashboardClient), { loading: ChunkLoading });
+const PesananMasukClient = dynamic(() => import("@/components/PesananMasukClient").then(m => m.PesananMasukClient), { loading: ChunkLoading });
+const PurchasesClient = dynamic(() => import("@/components/PurchasesClient").then(m => m.PurchasesClient), { loading: ChunkLoading });
+const ExpensesClient = dynamic(() => import("@/components/ExpensesClient").then(m => m.ExpensesClient), { loading: ChunkLoading });
+const SalesClient = dynamic(() => import("@/components/SalesClient").then(m => m.SalesClient), { loading: ChunkLoading });
+const OverviewClient = dynamic(() => import("@/components/OverviewClient").then(m => m.OverviewClient), { loading: ChunkLoading });
+const WorkforceModuleClient = dynamic(() => import("@/components/WorkforceModuleClient").then(m => m.WorkforceModuleClient), { loading: ChunkLoading });
+const BillFormClient = dynamic(() => import("@/components/BillFormClient").then(m => m.BillFormClient), { loading: ChunkLoading });
+const BillDetailClient = dynamic(() => import("@/components/BillDetailClient").then(m => m.BillDetailClient), { loading: ChunkLoading });
+const ExpenseFormClient = dynamic(() => import("@/components/ExpenseFormClient").then(m => m.ExpenseFormClient), { loading: ChunkLoading });
+const ExpenseDetailClient = dynamic(() => import("@/components/ExpenseDetailClient").then(m => m.ExpenseDetailClient), { loading: ChunkLoading });
+const InvoiceFormClient = dynamic(() => import("@/components/InvoiceFormClient").then(m => m.InvoiceFormClient), { loading: ChunkLoading });
+const InvoiceDetailClient = dynamic(() => import("@/components/InvoiceDetailClient").then(m => m.InvoiceDetailClient), { loading: ChunkLoading });
+const ReportsClient = dynamic(() => import("@/components/ReportsClient").then(m => m.ReportsClient), { loading: ChunkLoading });
+const PembelianPerItemClient = dynamic(() => import("@/components/PembelianPerItemClient").then(m => m.PembelianPerItemClient), { loading: ChunkLoading });
+const PembelianPerVendorClient = dynamic(() => import("@/components/PembelianPerVendorClient").then(m => m.PembelianPerVendorClient), { loading: ChunkLoading });
+const PenjualanPerItemClient = dynamic(() => import("@/components/PenjualanPerItemClient").then(m => m.PenjualanPerItemClient), { loading: ChunkLoading });
+const PenjualanPerPelangganClient = dynamic(() => import("@/components/PenjualanPerPelangganClient").then(m => m.PenjualanPerPelangganClient), { loading: ChunkLoading });
+const ProductsClient = dynamic(() => import("@/components/ProductsClient").then(m => m.ProductsClient), { loading: ChunkLoading });
+const PusatHargaClient = dynamic(() => import("@/components/PusatHargaClient").then(m => m.PusatHargaClient), { loading: ChunkLoading });
+const ResepClient = dynamic(() => import("@/components/ResepClient").then(m => m.ResepClient), { loading: ChunkLoading });
+const SettingsClient = dynamic(() => import("@/components/SettingsClient").then(m => m.SettingsClient), { loading: ChunkLoading });
+const ChannelSettingsClient = dynamic(() => import("@/components/ChannelSettingsClient").then(m => m.ChannelSettingsClient), { loading: ChunkLoading });
+const PaymentMappingClient = dynamic(() => import("@/components/PaymentMappingClient").then(m => m.PaymentMappingClient), { loading: ChunkLoading });
+const EmployeesClient = dynamic(() => import("@/components/EmployeesClient").then(m => m.EmployeesClient), { loading: ChunkLoading });
+const ContactsClient = dynamic(() => import("@/components/ContactsClient").then(m => m.ContactsClient), { loading: ChunkLoading });
+const InventoryClient = dynamic(() => import("@/components/InventoryClient").then(m => m.InventoryClient), { loading: ChunkLoading });
+const CashBankClient = dynamic(() => import("@/components/CashBankClient").then(m => m.CashBankClient), { loading: ChunkLoading });
+const CashAccountDetailClient = dynamic(() => import("@/components/CashAccountDetailClient").then(m => m.CashAccountDetailClient), { loading: ChunkLoading });
+const JournalsClient = dynamic(() => import("@/components/JournalsClient").then(m => m.JournalsClient), { loading: ChunkLoading });
+const KonversiClient = dynamic(() => import("@/components/KonversiClient").then(m => m.KonversiClient), { loading: ChunkLoading });
+const CompaniesClient = dynamic(() => import("@/components/CompaniesClient").then(m => m.CompaniesClient), { loading: ChunkLoading });
+const AccountsClient = dynamic(() => import("@/components/AccountsClient").then(m => m.AccountsClient), { loading: ChunkLoading });
 
 type Screen =
   | "kasir"
@@ -226,11 +235,12 @@ function useBootstrap<T extends BootstrapBase>(screen: Screen, id?: string) {
 
     lastAttemptAtRef.current = Date.now();
     dedupeBootstrapFetch(key, async () => {
-      const res = await fetch(
-        `/api/app/bootstrap?screen=${screen}${id ? `&id=${encodeURIComponent(id)}` : ""}`,
-        { cache: "no-store" }
+      const { res, data } = await requestPosJson(
+        `/api/app/bootstrap?screen=${screen}${id ? `&id=${encodeURIComponent(id)}` : ""}${screen === "kasir" ? "&cash=list" : ""}`
       );
-      const data = await res.json().catch(() => ({}));
+      if (res.ok && (!data.user?.userId || !data.company?.id || data.screen !== screen)) {
+        throw new Error("Data awal tidak lengkap.");
+      }
       return { status: res.status, ok: res.ok, data, retryAfter: res.headers.get("retry-after") };
     })
       .then(({ status, ok, data, retryAfter }) => {
@@ -387,7 +397,7 @@ interface KasirBootstrap extends BootstrapBase {
     categoryName: string;
   }>;
   categories: Array<{ id: string; name: string }>;
-  cashAccounts: Array<{ id: string; name: string; balance: number }>;
+  cashAccounts: Array<{ id: string; name: string; balance?: number }>;
   channelSettings: ChannelSettingsPayload;
   allowedSalesChannels: ChannelId[];
 }
@@ -512,8 +522,7 @@ export function HomePagesClient() {
     (async () => {
       try {
         if (!base.isOwner) {
-          const res = await fetch("/api/pos/home", { cache: "no-store" });
-          const data = await res.json().catch(() => ({}));
+          const { res, data } = await requestPosJson("/api/pos/home");
           if (!alive) return;
           if (!res.ok) {
             if (!cachedPayload?.data) setPayloadError(data.error || "Gagal memuat Beranda kasir.");
@@ -571,8 +580,7 @@ export function HomePagesClient() {
           });
         } else if (payloadView === "desktop") {
           // Desktop: payload 9 field penuh persis SSR /home.
-          const res = await fetch("/api/dashboard?view=desktop", { cache: "no-store" });
-          const data = await res.json().catch(() => ({}));
+          const { res, data } = await requestPosJson("/api/dashboard?view=desktop");
           if (!alive) return;
           if (!res.ok) {
             if (!cachedPayload?.data) setPayloadError(data.error || "Gagal memuat dashboard.");
@@ -581,8 +589,7 @@ export function HomePagesClient() {
           }
           savePayload({ kind: "owner", view: "desktop", data: data as DashboardPayload });
         } else {
-          const res = await fetch("/api/dashboard", { cache: "no-store" });
-          const data = await res.json().catch(() => ({}));
+          const { res, data } = await requestPosJson("/api/dashboard");
           if (!alive) return;
           if (!res.ok) {
             if (!cachedPayload?.data) setPayloadError(data.error || "Gagal memuat dashboard.");

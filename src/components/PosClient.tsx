@@ -1,5 +1,7 @@
 "use client";
 
+import { requestPosJson } from "@/lib/pos-request";
+
 import { useState, useMemo, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -86,7 +88,7 @@ interface CartItem {
 interface CashAccount {
   id: string;
   name: string;
-  balance: number;
+  balance?: number;
 }
 
 interface ActiveCashierShift {
@@ -252,7 +254,25 @@ export function PosClient({
   const [successDetailOpen, setSuccessDetailOpen] = useState(true);
   const [successShowAllItems, setSuccessShowAllItems] = useState(false);
   const mutationIdRef = useRef<string | null>(null);
+  const checkoutBusy = useRef(false);
+  const pendingBody = useRef<string | null>(null);
   const [cashPickerOpen, setCashPickerOpen] = useState(false);
+  const [balances, setBalances] = useState<Map<string, number> | null>(null);
+  const [balanceFailed, setBalanceFailed] = useState(false);
+  useEffect(() => {
+    if (!cashPickerOpen || !cashAccounts.some(a => a.balance == null)) return;
+    let active = true;
+    setBalances(null);
+    setBalanceFailed(false);
+    void requestPosJson("/api/app/bootstrap?screen=kasir&cash=balances")
+      .then(({ res, data }) => {
+        if (!res.ok || !Array.isArray(data.cashAccounts)) throw new Error();
+        if (active) setBalances(new Map<string, number>(data.cashAccounts.filter((a: CashAccount) => typeof a.balance === "number").map((a: CashAccount) => [a.id, a.balance])));
+      })
+      .catch(() => { if (active) setBalanceFailed(true); });
+    return () => { active = false; };
+  }, [cashPickerOpen, cashAccounts]);
+  const [historyError, setHistoryError] = useState("");
   const [historyOpen, setHistoryOpen] = useState(false);
   const [posHistory, setPosHistory] = useState<Array<{
     id: string;
@@ -284,10 +304,13 @@ export function PosClient({
   async function openPosHistory() {
     setHistoryOpen(true);
     setHistoryLoading(true);
+    setHistoryError("");
     try {
-      const response = await fetch("/api/pos/history");
-      const data = await response.json();
-      if (response.ok) setPosHistory(data.transactions ?? []);
+      const { res: response, data } = await requestPosJson("/api/pos/history");
+      if (!response.ok || !Array.isArray(data.transactions)) throw new Error();
+      setPosHistory(data.transactions);
+    } catch {
+      setHistoryError("Riwayat belum bisa dimuat.");
     } finally {
       setHistoryLoading(false);
     }
@@ -429,9 +452,8 @@ export function PosClient({
     }
   }
 
-  async function requestShiftStatus(): Promise<CashierShiftStatus> {
-    const response = await fetch("/api/pos/shift", { cache: "no-store" });
-    const data = await response.json();
+  async function requestShiftStatus(statusOnly = false): Promise<CashierShiftStatus> {
+    const { res: response, data } = await requestPosJson(statusOnly ? "/api/pos/shift?view=status" : "/api/pos/shift");
     if (!response.ok) throw new Error(data.error || "Status shift tidak dapat dimuat.");
     const status: CashierShiftStatus = {
       activeShift: (data.activeShift ?? null) as ActiveCashierShift | null,
@@ -489,12 +511,11 @@ export function PosClient({
     setShiftBusy(true);
     setShiftError("");
     try {
-      const response = await fetch("/api/pos/shift", {
+      const { res: response, data } = await requestPosJson("/api/pos/shift", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "open", cashAccountId: openingCashAccountId, openingCash: amount }),
-      });
-      const data = await response.json();
+      }, 45_000);
       if (!response.ok) throw new Error(data.error || "Shift tidak dapat dibuka.");
       setShiftStatusCache(shiftCacheKey, {
         activeShift: data.activeShift as ActiveCashierShift,
@@ -525,12 +546,11 @@ export function PosClient({
     setShiftBusy(true);
     setShiftError("");
     try {
-      const response = await fetch("/api/pos/shift", {
+      const { res: response, data } = await requestPosJson("/api/pos/shift", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "close", shiftId: activeShift.id, closingCash: amount }),
-      });
-      const data = await response.json();
+      }, 45_000);
       if (!response.ok) throw new Error(data.error || "Shift tidak dapat ditutup.");
       setShiftStatusCache(shiftCacheKey, { activeShift: null, blocked: false, canClose: false });
       setShiftSummary(data.summary as ClosedCashierShift);
@@ -612,7 +632,7 @@ export function PosClient({
 
     async function loadShift() {
       try {
-        const status = await requestShiftStatus();
+        const status = await requestShiftStatus(!pendingCloseBeforeLogout);
         if (cancelled) return;
         applyShiftStatus(status);
         setShiftError("");
@@ -848,6 +868,9 @@ export function PosClient({
   }
 
   function resetOrder() {
+    if (pendingBody.current && !window.confirm("Pembayaran belum terkonfirmasi. Sudah memeriksa Riwayat POS dan ingin menghapus keranjang ini?")) return;
+    pendingBody.current = null;
+    mutationIdRef.current = null;
     setCart([]);
     setSplitLegs(null);
     setTendered(0);
@@ -1003,7 +1026,7 @@ export function PosClient({
     .filter((x) => x.hidden.length > 0);
 
   async function handleCheckout() {
-    if (cart.length === 0) return;
+    if (checkoutBusy.current || cart.length === 0) return;
     if (hiddenVariantLines.length > 0) {
       const first = hiddenVariantLines[0];
       setError(
@@ -1012,6 +1035,7 @@ export function PosClient({
       return;
     }
     setError("");
+    checkoutBusy.current = true;
     setLoading(true);
 
     try {
@@ -1040,42 +1064,55 @@ export function PosClient({
         setLoading(false);
         return;
       }
-      const res = await fetch("/api/pos/checkout", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          cashAccountId: checkoutAccountId,
-          paymentMethod: effectivePaymentMethod,
-          ...(isSplit ? { payments: buildPaymentsPayload(splitLegs, tendered) } : {}),
-          clientMutationId: (mutationIdRef.current ??= crypto.randomUUID()),
-          ...(isOwner && !ownerDateIsToday ? { transDate: ownerTransDate } : {}),
-          tenderedAmount: channel === "offline" && !isSplit && paymentMethod === "Tunai" ? (tendered || netTotalToReceive) : netTotalToReceive,
-          channelId: channel,
-          channel: CHANNEL_META[channel].name,
-          schemeId: activeChannelCfg?.defaultSchemeId,
-          extraDiscount: Number(extraDiscountTotal) || 0,
-          deliverySubsidy: Number(deliverySubsidy) || 0,
-          notes: orderNotes.trim() || undefined,
-          items: cart.map((it) => ({
-            productId: it.product.id,
-            qty: it.qty,
-            unitPrice: it.customPrice ?? getProductPrice(it.product),
-            discountRp: it.discountRp,
-            variantOptionIds: it.variantOptionIds ?? [],
-            variantsLabel:
-              [it.variantsLabel, it.itemNote ? `Catatan: ${it.itemNote}` : undefined]
-                .filter(Boolean)
-                .join(", ") || undefined,
-          })),
-        }),
+      const body = JSON.stringify({
+        cashAccountId: checkoutAccountId,
+        paymentMethod: effectivePaymentMethod,
+        ...(isSplit ? { payments: buildPaymentsPayload(splitLegs, tendered) } : {}),
+        clientMutationId: (mutationIdRef.current ??= crypto.randomUUID()),
+        ...(isOwner && !ownerDateIsToday ? { transDate: ownerTransDate } : {}),
+        tenderedAmount: channel === "offline" && !isSplit && paymentMethod === "Tunai" ? (tendered || netTotalToReceive) : netTotalToReceive,
+        channelId: channel,
+        channel: CHANNEL_META[channel].name,
+        schemeId: activeChannelCfg?.defaultSchemeId,
+        extraDiscount: Number(extraDiscountTotal) || 0,
+        deliverySubsidy: Number(deliverySubsidy) || 0,
+        notes: orderNotes.trim() || undefined,
+        items: cart.map((it) => ({
+          productId: it.product.id,
+          qty: it.qty,
+          unitPrice: it.customPrice ?? getProductPrice(it.product),
+          discountRp: it.discountRp,
+          variantOptionIds: it.variantOptionIds ?? [],
+          variantsLabel:
+            [it.variantsLabel, it.itemNote ? `Catatan: ${it.itemNote}` : undefined]
+              .filter(Boolean)
+              .join(", ") || undefined,
+        })),
       });
-
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || "Gagal memproses transaksi kasir.");
-        setLoading(false);
+      if (pendingBody.current && pendingBody.current !== body) {
+        setError("Pesanan sebelumnya belum terkonfirmasi. Periksa Riwayat POS sebelum mengosongkan keranjang atau mengubah pesanan.");
         return;
       }
+      const wasPending = pendingBody.current !== null;
+      pendingBody.current = body;
+      const { res, data } = await requestPosJson("/api/pos/checkout", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body,
+      }, 45_000);
+      if (!res.ok) {
+        if (res.status >= 500 || res.status === 429 || res.status === 408) {
+          setError("Status pembayaran belum pasti. Cek Riwayat POS. Jika belum tercatat, coba lagi dengan pesanan yang sama.");
+        } else {
+          if (!wasPending) pendingBody.current = null;
+          setError(data.error || "Gagal memproses transaksi kasir.");
+        }
+        return;
+      }
+      if (!data.invoice?.transactionNo) throw new Error("Konfirmasi tidak lengkap.");
+      pendingBody.current = null;
+      // Replay tidak menyimpan uang diserahkan. Gunakan kembali nominal
+      // dari permintaan identik agar kembalian di struk tidak menjadi nol.
+      const replayCash = data.replayed && channel === "offline" && tendered > 0 &&
+        (isSplit ? splitLegs.some(leg => leg.method === "Tunai") : paymentMethod === "Tunai");
 
       setCheckoutSuccess({
         invoiceNo: data.invoice.invoiceNo,
@@ -1092,8 +1129,10 @@ export function PosClient({
         deliverySubsidy: Number(deliverySubsidy) || 0,
         netRevenue: data.invoice.netRevenue ?? data.invoice.grandTotal,
         grandTotal: data.invoice.grandTotal,
-        tenderedAmount: data.invoice.tenderedAmount,
-        changeAmount: data.invoice.changeAmount,
+        tenderedAmount: replayCash ? tendered : data.invoice.tenderedAmount,
+        changeAmount: replayCash
+          ? isSplit ? splitChangeAmount : Math.max(0, tendered - data.invoice.grandTotal)
+          : data.invoice.changeAmount,
         paymentMethod: data.invoice.paymentMethod ?? effectivePaymentMethod,
         payments: Array.isArray(data.invoice.payments)
           ? data.invoice.payments.map((leg: { method: string; amount: number }) => ({ method: leg.method, amount: leg.amount }))
@@ -1118,7 +1157,7 @@ export function PosClient({
         date: isOwner && !ownerDateIsToday
           ? `${formatDateOnlyId(ownerTransDate)} (tanggal transaksi pilihan Owner)`
           : new Date().toLocaleString("id-ID"),
-        dateRaw: data.invoice.transDate ?? new Date().toISOString(),
+        dateRaw: data.invoice.transDate ?? data.invoice.createdAt ?? new Date().toISOString(),
       });
       setSuccessDetailOpen(true);
       setSuccessShowAllItems(false);
@@ -1129,8 +1168,9 @@ export function PosClient({
 
       resetOrder();
     } catch {
-      setError("Terjadi kesalahan jaringan.");
+      setError("Pembayaran belum terkonfirmasi. Cek Riwayat POS sebelum mencoba lagi dengan pesanan yang sama.");
     } finally {
+      checkoutBusy.current = false;
       setLoading(false);
     }
   }
@@ -1141,7 +1181,8 @@ export function PosClient({
       qrisCashAccountId={paymentAccountMappings.QRIS}
       isOwner={isOwner}
     >
-    <div className="min-h-screen lg:h-screen lg:overflow-hidden bg-[#eef2ff] lg:bg-slate-100 flex flex-col pb-28 lg:pb-0 print:min-h-0 print:h-auto print:overflow-visible print:bg-white print:pb-0">
+    {loading && <div role="status" className="fixed inset-0 z-[9999] grid place-items-center bg-slate-900/40"><span className="rounded-xl bg-white p-4 font-semibold">Menunggu konfirmasi pembayaran…</span></div>}
+    <div inert={loading} className="min-h-screen lg:h-screen lg:overflow-hidden bg-[#eef2ff] lg:bg-slate-100 flex flex-col pb-28 lg:pb-0 print:min-h-0 print:h-auto print:overflow-visible print:bg-white print:pb-0">
       {/* Header mobile sama APK: biru flat, judul kiri, avatar kasir / hamburger owner */}
       <header className="lg:hidden bg-[#1d4ed8] text-white px-3 py-3 flex items-center gap-3 sticky top-0 z-30 print:hidden">
         <Link prefetch={false} href="/home" className="p-1.5 -ml-1.5 text-white" aria-label="Kembali ke Beranda">
@@ -1642,7 +1683,7 @@ export function PosClient({
             {cashAccounts.length === 0 ? <p className="rounded-xl bg-amber-50 p-4 text-sm text-amber-800">Belum ada akun kas/bank. Tambahkan akun melalui menu Kas &amp; Bank.</p> : <div className="space-y-2">
               {cashAccounts.filter((account) => !activeShift?.cashAccountId || account.id === activeShift.cashAccountId).map((account) => <button key={account.id} type="button" onClick={() => { setSelectedCashId(account.id); setCashPickerOpen(false); }} className={`flex min-h-16 w-full items-center justify-between gap-3 rounded-xl border p-3 text-left ${selectedCashId === account.id ? "border-blue-500 bg-blue-50 ring-1 ring-blue-500" : "border-slate-200 hover:bg-slate-50"}`}>
                 <span className="min-w-0"><span className="block truncate text-sm font-semibold text-slate-800">{account.name}</span><span className="mt-1 block text-xs text-slate-500">Saldo akun</span></span>
-                <span className="shrink-0 text-sm font-bold text-slate-800">{fmtIDR(account.balance)}</span>
+                <span className="shrink-0 text-sm font-bold text-slate-800">{account.balance != null ? fmtIDR(account.balance) : balances?.has(account.id) ? fmtIDR(balances.get(account.id)!) : balanceFailed || balances ? "Saldo tidak tersedia" : "Memuat saldo…"}</span>
               </button>)}
             </div>}
             <button type="button" onClick={() => setCashPickerOpen(false)} className="mt-4 min-h-11 w-full rounded-xl bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700">Selesai</button>
@@ -1658,7 +1699,7 @@ export function PosClient({
               <button type="button" onClick={() => setHistoryOpen(false)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="Tutup"><X size={19} /></button>
             </header>
             <div className="overflow-y-auto p-3 sm:p-5">
-              {historyLoading ? <div className="space-y-3 p-2">{[1, 2, 3, 4].map((row) => <div key={row} className="h-14 animate-pulse rounded-xl bg-slate-100" />)}</div> : posHistory.length === 0 ? <div className="px-4 py-12 text-center"><ReceiptText className="mx-auto mb-3 text-slate-300" size={30} /><p className="font-semibold text-slate-700">Belum ada penjualan POS</p><p className="mt-1 text-sm text-slate-500">Transaksi dari Kasir POS akan muncul di sini.</p></div> : <div className="space-y-2">
+              {historyLoading ? <div className="space-y-3 p-2">{[1, 2, 3, 4].map((row) => <div key={row} className="h-14 animate-pulse rounded-xl bg-slate-100" />)}</div> : historyError ? <div role="alert" className="p-6 text-center">{historyError} <button className="font-bold text-blue-700" onClick={openPosHistory}>Coba lagi</button></div> : posHistory.length === 0 ? <div className="px-4 py-12 text-center"><ReceiptText className="mx-auto mb-3 text-slate-300" size={30} /><p className="font-semibold text-slate-700">Belum ada penjualan POS</p><p className="mt-1 text-sm text-slate-500">Transaksi dari Kasir POS akan muncul di sini.</p></div> : <div className="space-y-2">
                 {posHistory.map((transaction) => <article key={transaction.id} className={`rounded-xl border p-3 ${transaction.voided ? "border-rose-200 bg-rose-50/50 opacity-80" : "border-slate-200"}`}>
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0"><p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-blue-700"><span className="truncate">{transaction.transactionNo}</span>{transaction.voided && <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-extrabold text-rose-700">Batal</span>}</p><p className="mt-1 truncate text-xs text-slate-500">{transaction.channelName} · {transaction.contactName}</p><p className="mt-1 text-[11px] text-slate-400">{new Date(transaction.transDate).toLocaleString("id-ID")} · Kasir {transaction.cashierName}</p></div>

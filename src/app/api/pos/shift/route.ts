@@ -29,7 +29,7 @@ async function getCashierAccess() {
   return { session, isOwner };
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const access = await getCashierAccess();
   if ("response" in access) return access.response;
@@ -53,6 +53,13 @@ export async function GET() {
   }
   if (!shift || shift.status === "CLOSED") return NextResponse.json({ activeShift: null, blocked: false });
 
+  if (new URL(request.url).searchParams.get("view") === "status") {
+    const { id, cashierId, cashierName, cashAccountId, cashAccountName, openedAt, status } = shift;
+    return NextResponse.json({
+      blocked: status !== "OPEN", canClose: status === "OPEN",
+      activeShift: { id, cashierId, cashierName, cashAccountId, cashAccountName, openedAt, status },
+    });
+  }
   const cashSummary = await getShiftCashSummary(session.companyId, shift.id, shift.cashAccountId, shift.openedAt);
   return NextResponse.json({
     blocked: shift.status !== "OPEN",

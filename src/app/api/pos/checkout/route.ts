@@ -5,7 +5,7 @@ import { createBalancedJournal, getNextDocNumber } from "@/lib/accounting";
 import { getChannelSettings, calculateCartNetRevenue, DEFAULT_CHANNEL_SETTINGS } from "@/lib/channel-settings-server";
 import { CHANNEL_IDS, CHANNEL_META, findHiddenVariantOptions, type ChannelId } from "@/lib/channel-settings";
 import { hasPagePermission, parseEmployeeSalesChannels } from "@/lib/permissions";
-import { executeD1Statement, getD1Database, type D1BatchDatabase } from "@/lib/d1-batch";
+import { readIdChunks, executeD1Statement, getD1Database, type D1BatchDatabase } from "@/lib/d1-batch";
 import { createPosCheckoutWithD1Batch } from "@/lib/pos-checkout-d1";
 import { getOwnActiveShift } from "@/lib/pos-shift";
 import { resolvePosTransactionDate } from "@/lib/pos-transaction-date";
@@ -402,13 +402,19 @@ export async function POST(req: Request) {
       }
     }
 
-    // 2. Ambil semua mapping akun yang dibutuhkan sekaligus
-    const mappings = await prisma.accountMapping.findMany({
-      where: {
-        companyId: session.companyId,
-        mappingKey: { in: ["default_sales", "default_cogs", "default_inventory", "default_ar", "platform_receivable"] },
-      },
-    });
+    const [mappings, dbProducts] = await Promise.all([
+      prisma.accountMapping.findMany({
+        where: {
+          companyId: session.companyId,
+          mappingKey: { in: ["default_sales", "default_cogs", "default_inventory", "default_ar", "platform_receivable"] },
+        },
+        select: { mappingKey: true, accountId: true },
+      }),
+      readIdChunks(items.map(i => i.productId), ids => prisma.product.findMany({
+        where: { id: { in: ids }, companyId: session.companyId },
+        select: { id: true, name: true, sellPrice: true, buyPrice: true, trackInventory: true },
+      })),
+    ]);
 
     const getMapping = (key: string) => mappings.find((m: { mappingKey: string; accountId: string }) => m.mappingKey === key)?.accountId;
     const salesAccountId = getMapping("default_sales");
@@ -420,11 +426,6 @@ export async function POST(req: Request) {
     // Untuk channel online: gunakan akun Piutang Platform jika ada, fallback ke akun AR default, lalu akun kas
     const platformReceivableId = getMapping("platform_receivable") ?? getMapping("default_ar") ?? cashAccountId;
 
-    // 3. Ambil data produk
-    const productIds = items.map((i) => i.productId);
-    const dbProducts = await prisma.product.findMany({
-      where: { id: { in: productIds }, companyId: session.companyId },
-    });
     const productMap = new Map(dbProducts.map((p) => [p.id, p]));
 
     // Variasi yang dikirim harus tampil di channel transaksi ini.

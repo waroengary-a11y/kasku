@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { executeD1Batch, getNextD1DocNumber, prepareD1Statement, type D1BatchDatabase, type D1PreparedStatement } from "@/lib/d1-batch";
+import { executeD1Batch, getNextD1DocNumber, readIdChunks, prepareD1Statement, type D1BatchDatabase, type D1PreparedStatement } from "@/lib/d1-batch";
 import { expandRecipeItems, resolveStockUnitCost } from "@/lib/recipe-expansion";
 import { getLatestPurchaseCosts } from "@/lib/stock-cost";
 import type { ChannelSettingsPayload } from "@/lib/channel-settings";
@@ -146,26 +146,23 @@ export async function createPosCheckoutWithD1Batch(
     }
 
     const deductionIds = [...deductions.keys()];
-    const [deductionProducts, existingStocks] = defaultWarehouse && deductionIds.length
+    const [deductionProducts, existingStocks, latestCosts] = defaultWarehouse && deductionIds.length
       ? await Promise.all([
-          prisma.product.findMany({
-            where: { id: { in: deductionIds }, companyId },
+          readIdChunks(deductionIds, ids => prisma.product.findMany({
+            where: { id: { in: ids }, companyId },
             select: { id: true, trackInventory: true, buyPrice: true },
-          }),
-          prisma.warehouseStock.findMany({
-            where: { warehouseId: defaultWarehouse.id, productId: { in: deductionIds } },
+          })),
+          readIdChunks(deductionIds, ids => prisma.warehouseStock.findMany({
+            where: { warehouseId: defaultWarehouse.id, productId: { in: ids } },
             select: { productId: true, avgCost: true },
-          }),
+          })),
+          readIdChunks(deductionIds, async ids => [...await getLatestPurchaseCosts(defaultWarehouse.id, ids)]),
         ])
-      : [[], []];
+      : [[], [], []];
 
     const deductionProductMap = new Map(deductionProducts.map((product) => [product.id, product]));
     const stockCostMap = new Map(existingStocks.map((stock) => [stock.productId, Number(stock.avgCost)]));
-    // Fallback biaya lapis kedua: harga pembelian terakhir di gudang
-    // ini (per satuan stok), sebelum master buyPrice.
-    const latestPurchaseCosts = defaultWarehouse && deductionIds.length
-      ? await getLatestPurchaseCosts(defaultWarehouse.id, deductionIds)
-      : new Map<string, number>();
+    const latestPurchaseCosts = new Map<string, number>(latestCosts);
     const stockWrites: Array<{ productId: string; qtyOut: number; unitCost: number }> = [];
     let totalCogsAmount = 0;
 

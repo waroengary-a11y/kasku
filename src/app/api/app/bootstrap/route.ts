@@ -276,30 +276,42 @@ export async function GET(request: Request) {
       });
     }
 
-    // screen === "kasir": sama persis kasir/page.tsx.
+    // POS web hanya menampilkan saldo ketika pemilih kas dibuka.
+    // Klien lama tanpa parameter tetap menerima saldo lengkap.
+    if (screen === "kasir" && url.searchParams.get("cash") === "balances") {
+      return NextResponse.json({ cashAccounts: await getCashBankAccountsWithBalance(company.id) });
+    }
     const allowedSalesChannels = isOwner
       ? [...CHANNEL_IDS]
       : parseEmployeeSalesChannels(session.permissions);
     const [products, categories, channelSettings, cashAccounts] = await Promise.all([
       prisma.product.findMany({
         where: { companyId: company.id, isSold: true },
-        include: { category: true },
+        select: { id: true, imageKey: true, sku: true, name: true, unit: true,
+          sellPrice: true, buyPrice: true, categoryId: true },
         orderBy: { name: "asc" },
       }),
       prisma.productCategory.findMany({
         where: { companyId: company.id },
+        select: { id: true, name: true },
         orderBy: { name: "asc" },
       }),
       getChannelSettings(company.id),
-      getCashBankAccountsWithBalance(company.id),
+      url.searchParams.get("cash") === "list"
+        ? prisma.account.findMany({
+            where: { companyId: company.id, isCashBank: true },
+            select: { id: true, code: true, name: true },
+            orderBy: { code: "asc" },
+          })
+        : getCashBankAccountsWithBalance(company.id),
     ]);
 
+    const categoryNames = new Map(categories.map(c => [c.id, c.name]));
     return NextResponse.json({
       ...base,
       products: products.map((p: {
         id: string; imageKey: string | null; sku: string; name: string; unit: string;
         sellPrice: unknown; buyPrice: unknown; categoryId: string | null;
-        category: { name: string } | null;
       }) => ({
         id: p.id,
         imageKey: p.imageKey,
@@ -309,7 +321,7 @@ export async function GET(request: Request) {
         sellPrice: Number(p.sellPrice),
         buyPrice: Number(p.buyPrice),
         categoryId: p.categoryId,
-        categoryName: p.category?.name || "",
+        categoryName: categoryNames.get(p.categoryId ?? "") ?? "",
       })),
       categories: categories.map((c: { id: string; name: string }) => ({ id: c.id, name: c.name })),
       cashAccounts,

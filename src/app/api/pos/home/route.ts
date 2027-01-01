@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { ensureD1Indexes } from "@/lib/d1-indexes";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@/generated/prisma/client";
@@ -53,7 +54,10 @@ export async function GET() {
     const allowed = isOwner ? [...CHANNEL_IDS] : parseEmployeeSalesChannels(session.permissions);
 
     const companyId = session.companyId;
-    const shift = await getOwnActiveShift(companyId, session.userId);
+    const [shift] = await Promise.all([
+      getOwnActiveShift(companyId, session.userId),
+      ensureD1Indexes(),
+    ]);
     const ownShift = shift && shift.status === "OPEN" ? shift : null;
 
     // Batas awal periode (lihat komentar di atas).
@@ -76,7 +80,7 @@ export async function GET() {
     type RecentRow = {
       id: string;
       transactionNo: string;
-      transDate: Date;
+      transDate: Date | string;
       paymentMethod: string;
       channelId: string;
       grandTotal: unknown;
@@ -88,78 +92,42 @@ export async function GET() {
     // grandTotal-nya TIDAK boleh masuk satu ember utuh — kaki Tunai
     // masuk ember Tunai, kaki QRIS masuk ember QRIS, dst. Kakinya
     // dibaca dari baris Payment yang teralokasi ke faktur transaksi itu.
-    const voidedRows = await prisma.auditLog.findMany({
-      where: { companyId, auditableType: "PosTransaction", action: "VOID" },
-      select: { auditableId: true },
-    });
-    const voidedIds = voidedRows.map((v: { auditableId: string }) => v.auditableId);
-    const splitTx = allowed.length === 0
-      ? []
-      : await prisma.posTransaction.findMany({
-          where: {
-            companyId,
-            channelId: { in: allowed },
-            transDate: { gte: new Date(sinceIso) },
-            cashierName: session.name,
-            id: { notIn: voidedIds },
-            paymentMethod: { contains: " + " },
-          },
-          select: { invoiceId: true },
-        });
-    const splitInvoiceIds = [
-      ...new Set(splitTx.map((t) => t.invoiceId).filter((id): id is string => typeof id === "string" && id.length > 0)),
-    ];
     type LegRow = { method: string; total: number };
-    const splitLegs = splitInvoiceIds.length === 0
-      ? []
-      : await prisma.$queryRaw<LegRow[]>`
-          SELECT p."method" AS "method", COALESCE(SUM(pa."allocatedAmount"), 0) AS "total"
-          FROM "PaymentAllocation" pa
-          JOIN "Payment" p ON p."id" = pa."paymentId"
-          WHERE pa."targetType" = 'SALES_INVOICE' AND pa."targetId" IN (${Prisma.join(splitInvoiceIds)})
-          GROUP BY p."method"
-        `;
-
-    const [grouped, recent, cashSummary] = await Promise.all([
-      allowed.length === 0
-        ? Promise.resolve([] as AggRow[])
-        : prisma.$queryRaw<AggRow[]>`
-            SELECT
-              pt."paymentMethod" AS "paymentMethod",
-              COUNT(*) AS "n",
-              COALESCE(SUM(CAST(ROUND(pt."grandTotal") AS REAL)), 0) AS "total"
-            FROM "PosTransaction" pt
-            WHERE pt."companyId" = ${companyId}
-              AND pt."channelId" IN (${Prisma.join(allowed)})
-              AND pt."transDate" >= ${sinceIso}
-              AND pt."cashierName" = ${session.name}
-              AND NOT EXISTS (SELECT 1 FROM "AuditLog" al WHERE al."companyId"=pt."companyId" AND al."auditableType"='PosTransaction' AND al."auditableId"=pt."id" AND al."action"='VOID')
-            GROUP BY pt."paymentMethod"
-          `,
-      allowed.length === 0
-        ? Promise.resolve([] as RecentRow[])
-        : prisma.posTransaction.findMany({
-            where: {
-              companyId,
-              channelId: { in: allowed },
-              transDate: { gte: new Date(sinceIso) },
-              cashierName: session.name,
-              id: { notIn: voidedIds },
-            },
-            select: {
-              id: true,
-              transactionNo: true,
-              transDate: true,
-              paymentMethod: true,
-              channelId: true,
-              grandTotal: true,
-              invoiceId: true,
-              shiftId: true,
-              cashierId: true,
-            },
-            orderBy: [{ transDate: "desc" }, { createdAt: "desc" }],
-            take: 10,
-          }),
+    // Satu filter untuk semua angka dan riwayat. Tidak memindahkan
+    // seluruh ID VOID / faktur ke parameter IN milik D1.
+    const eligible = allowed.length === 0 ? null : Prisma.sql`
+      FROM "PosTransaction" pt
+      WHERE pt."companyId" = ${companyId}
+        AND pt."channelId" IN (${Prisma.join(allowed)})
+        AND pt."transDate" >= ${sinceIso.replace("Z", "+00:00")}
+        AND pt."cashierName" = ${session.name}
+        AND NOT EXISTS (
+          SELECT 1 FROM "AuditLog" al
+          WHERE al."companyId" = pt."companyId" AND al."auditableType" = 'PosTransaction'
+            AND al."auditableId" = pt."id" AND al."action" = 'VOID'
+        )`;
+    const [grouped, recent, splitLegs, cashSummary] = await Promise.all([
+      !eligible ? [] as AggRow[] : prisma.$queryRaw<AggRow[]>`
+        SELECT pt."paymentMethod", COUNT(*) AS "n",
+               COALESCE(SUM(CAST(ROUND(pt."grandTotal") AS REAL)), 0) AS "total"
+        ${eligible}
+        GROUP BY pt."paymentMethod"
+      `,
+      !eligible ? [] as RecentRow[] : prisma.$queryRaw<RecentRow[]>`
+        SELECT pt."id", pt."transactionNo", pt."transDate", pt."paymentMethod",
+               pt."channelId", pt."grandTotal", pt."invoiceId", pt."shiftId", pt."cashierId"
+        ${eligible}
+        ORDER BY pt."transDate" DESC, pt."createdAt" DESC LIMIT 10
+      `,
+      !eligible ? [] as LegRow[] : prisma.$queryRaw<LegRow[]>`
+        SELECT p."method", COALESCE(SUM(pa."allocatedAmount"), 0) AS "total"
+        FROM "PaymentAllocation" pa JOIN "Payment" p ON p."id" = pa."paymentId"
+        WHERE pa."targetType" = 'SALES_INVOICE' AND pa."targetId" IN (
+          SELECT pt."invoiceId" ${eligible}
+          AND instr(pt."paymentMethod", ' + ') > 0 AND pt."invoiceId" <> ''
+        )
+        GROUP BY p."method"
+      `,
       ownShift
         ? getShiftCashSummary(companyId, ownShift.id, ownShift.cashAccountId, ownShift.openedAt)
         : Promise.resolve({ cashSales: 0, cashMovement: 0, otherCashMovement: 0 }),
@@ -177,7 +145,10 @@ export async function GET() {
       const total = Math.round(Number(g.total) || 0);
       // Grup split dilewati di sini: grandTotal utuhnya diganti kaki-
       // kaki dari splitLegs di bawah, supaya tidak dobel hitung.
-      if (g.paymentMethod.includes(" + ")) continue;
+      if (g.paymentMethod.includes(" + ")) {
+        otherCount += count;
+        continue;
+      }
       if (g.paymentMethod === "Tunai") {
         tunaiCount = count;
         tunaiTotal = total;
@@ -198,7 +169,6 @@ export async function GET() {
       else if (leg.method === "QRIS") qrisTotal += total;
       else otherTotal += total;
     }
-    otherCount += splitTx.length;
     const totalSales = tunaiTotal + qrisTotal + otherTotal;
     const transactionCount = tunaiCount + qrisCount + otherCount;
 
@@ -240,7 +210,7 @@ export async function GET() {
       recent: recent.map((t) => ({
         id: t.id,
         transactionNo: t.transactionNo,
-        transDate: t.transDate.toISOString(),
+        transDate: new Date(t.transDate).toISOString(),
         paymentMethod: t.paymentMethod,
         channelId: t.channelId,
         invoiceId: t.invoiceId,

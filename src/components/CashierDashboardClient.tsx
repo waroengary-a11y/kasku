@@ -1,5 +1,7 @@
 "use client";
 
+import { requestPosJson } from "@/lib/pos-request";
+
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -112,8 +114,7 @@ export function CashierDashboardClient({
     setDetailError("");
     setDetailLoading(true);
     try {
-      const res = await fetch("/api/pos/history");
-      const data = await res.json().catch(() => ({}));
+      const { res, data } = await requestPosJson("/api/pos/history");
       if (!res.ok) throw new Error(data.error || "Gagal memuat detail transaksi.");
       const found = (data.transactions as PosTxDetail[] | undefined)?.find((t) => t.id === txId);
       if (!found) throw new Error("Transaksi tidak ditemukan di riwayat terbaru.");
