@@ -380,7 +380,9 @@ export function SalesClient({
       <section className="mb-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="text-base font-extrabold text-slate-900">Penjualan per Channel</h2>
+          <label className="text-xs font-bold text-slate-600" htmlFor="sales-group-date">Tanggal</label>
           <input
+            id="sales-group-date"
             type="date"
             value={groupDate}
             onChange={(e) => {
@@ -535,9 +537,11 @@ export function SalesClient({
       {/* Mobile View */}
       <div className="block lg:hidden space-y-3 pb-20">
         {/* Search Bar */}
+        <label className="block text-xs font-bold text-slate-600" htmlFor="sales-search-mobile">Cari</label>
         <div className="relative">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
+            id="sales-search-mobile"
             type="text"
             value={search}
             onChange={(e) => {
@@ -844,9 +848,11 @@ export function SalesClient({
           <DocTypePicker value="/penjualan" />
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <label className="text-xs font-bold text-slate-600" htmlFor="sales-search-desktop">Cari</label>
           <div className="relative w-60">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
+              id="sales-search-desktop"
               type="text"
               value={search}
               onChange={(e) => {
@@ -857,8 +863,10 @@ export function SalesClient({
               className="w-full pl-8 pr-3 py-1.5 border border-slate-300 rounded-lg text-xs"
             />
           </div>
+          <span className="text-xs font-bold text-slate-600">Dari tanggal</span>
           <div className="flex items-center gap-1.5 border border-slate-300 rounded-lg px-2.5 py-1 text-xs">
             <input
+              aria-label="Dari tanggal"
               type="date"
               value={startDate}
               onChange={(e) => {
@@ -868,7 +876,9 @@ export function SalesClient({
               className="outline-none"
             />
             <span className="text-slate-400">→</span>
+            <span className="font-bold text-slate-600">Sampai tanggal</span>
             <input
+              aria-label="Sampai tanggal"
               type="date"
               value={endDate}
               onChange={(e) => {
