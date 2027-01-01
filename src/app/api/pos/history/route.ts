@@ -23,7 +23,6 @@ export async function GET() {
     where: {
       companyId: session.companyId,
       channelId: { in: allowed },
-      id: { notIn: voidedRows.map((v: { auditableId: string }) => v.auditableId) },
     },
     select: {
       id: true,
@@ -51,6 +50,7 @@ export async function GET() {
     orderBy: [{ transDate: "desc" }, { createdAt: "desc" }],
     take: 100,
   });
+  const voidedIds = new Set(voidedRows.map((v: { auditableId: string }) => v.auditableId));
   return NextResponse.json({ transactions: transactions.map((transaction) => {
     let items: unknown[] = [];
     try {
@@ -80,6 +80,7 @@ export async function GET() {
       shiftId: transaction.shiftId,
       cashierId: transaction.cashierId,
       invoiceNo: transaction.invoice?.invoiceNo ?? null,
+      voided: voidedIds.has(transaction.id),
       items,
     };
   }) });

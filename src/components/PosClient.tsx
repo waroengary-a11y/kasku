@@ -57,6 +57,7 @@ import {
 import { useEmployeeNavigation } from "@/components/EmployeeNavigationProvider";
 import { SelfOrderProvider } from "@/components/SelfOrderPanel";
 import { buildVariantCartKey, normalizeItemNote, selectionsFromOptionIds } from "@/lib/pos-cart";
+import { VoidTransactionButton } from "@/components/VoidTransactionButton";
 
 interface ProductItem {
   id: string;
@@ -271,6 +272,9 @@ export function PosClient({
     paymentMethod: string;
     cashAccountName: string | null;
     notes: string | null;
+    cashierId: string | null;
+    shiftId: string | null;
+    voided?: boolean;
     items: { description: string; qty: number; unitPrice?: number; lineTotal?: number }[];
   }>>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -1653,21 +1657,31 @@ export function PosClient({
         <div className="print:hidden fixed inset-0 z-[70] flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setHistoryOpen(false); }}>
           <section role="dialog" aria-modal="true" aria-labelledby="pos-history-title" className="flex max-h-[88vh] w-full flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:max-w-3xl sm:rounded-2xl">
             <header className="flex items-start justify-between gap-3 border-b border-slate-200 p-4 sm:p-5">
-              <div><h2 id="pos-history-title" className="text-lg font-bold text-slate-900">Riwayat Penjualan POS</h2><p className="mt-1 text-xs text-slate-500">Maksimal 100 transaksi POS terbaru.</p></div>
+              <div><h2 id="pos-history-title" className="text-lg font-bold text-slate-900">Riwayat Penjualan POS</h2><p className="mt-1 text-xs text-slate-500">Maksimal 100 transaksi POS terbaru. Total aktif {fmtIDR(posHistory.filter((t) => !t.voided).reduce((sum, t) => sum + t.grandTotal, 0))} dari {posHistory.filter((t) => !t.voided).length} transaksi.</p></div>
               <button type="button" onClick={() => setHistoryOpen(false)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="Tutup"><X size={19} /></button>
             </header>
             <div className="overflow-y-auto p-3 sm:p-5">
               {historyLoading ? <div className="space-y-3 p-2">{[1, 2, 3, 4].map((row) => <div key={row} className="h-14 animate-pulse rounded-xl bg-slate-100" />)}</div> : posHistory.length === 0 ? <div className="px-4 py-12 text-center"><ReceiptText className="mx-auto mb-3 text-slate-300" size={30} /><p className="font-semibold text-slate-700">Belum ada penjualan POS</p><p className="mt-1 text-sm text-slate-500">Transaksi dari Kasir POS akan muncul di sini.</p></div> : <div className="space-y-2">
-                {posHistory.map((transaction) => <article key={transaction.id} className="rounded-xl border border-slate-200 p-3">
+                {posHistory.map((transaction) => <article key={transaction.id} className={`rounded-xl border p-3 ${transaction.voided ? "border-rose-200 bg-rose-50/50 opacity-80" : "border-slate-200"}`}>
                   <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0"><p className="truncate text-sm font-semibold text-blue-700">{transaction.transactionNo}</p><p className="mt-1 truncate text-xs text-slate-500">{transaction.channelName} · {transaction.contactName}</p><p className="mt-1 text-[11px] text-slate-400">{new Date(transaction.transDate).toLocaleString("id-ID")} · Kasir {transaction.cashierName}</p></div>
-                    <div className="shrink-0 text-right"><p className="text-sm font-bold text-slate-800">{fmtIDR(transaction.grandTotal)}</p><p className="mt-1 text-[11px] text-slate-500">{transaction.paymentMethod}{transaction.cashAccountName ? ` · ${transaction.cashAccountName}` : ""}</p></div>
+                    <div className="min-w-0"><p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-blue-700"><span className="truncate">{transaction.transactionNo}</span>{transaction.voided && <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-extrabold text-rose-700">Batal</span>}</p><p className="mt-1 truncate text-xs text-slate-500">{transaction.channelName} · {transaction.contactName}</p><p className="mt-1 text-[11px] text-slate-400">{new Date(transaction.transDate).toLocaleString("id-ID")} · Kasir {transaction.cashierName}</p></div>
+                    <div className="shrink-0 text-right"><p className={`text-sm font-bold ${transaction.voided ? "text-rose-700 line-through" : "text-slate-800"}`}>{fmtIDR(transaction.grandTotal)}</p><p className="mt-1 text-[11px] text-slate-500">{transaction.paymentMethod}{transaction.cashAccountName ? ` · ${transaction.cashAccountName}` : ""}</p></div>
                   </div>
                   <p className="mt-2 border-t border-slate-100 pt-2 text-xs text-slate-600">{transaction.items.map((item) => `${item.qty}× ${item.description}`).join(", ")}</p>
                   {transaction.notes && <p className="mt-1 text-[11px] text-slate-500 italic">Catatan: {transaction.notes}</p>}
                   <div className="mt-2 flex items-center justify-between gap-2">
                     <span className="text-[11px] text-slate-400">{transaction.invoiceNo ? `Terkait invoice ${transaction.invoiceNo}` : ""}</span>
-                    <button
+                    <span className="flex shrink-0 flex-wrap justify-end gap-2">
+                    {!transaction.voided && (isOwner || (transaction.cashierId === cashierId && activeShift?.status === "OPEN" && transaction.shiftId === activeShift.id)) && (
+                      <VoidTransactionButton
+                        compact
+                        transactionId={transaction.id}
+                        transactionNo={transaction.transactionNo}
+                        grandTotal={transaction.grandTotal}
+                        onDone={() => setPosHistory((rows) => rows.map((row) => row.id === transaction.id ? { ...row, voided: true } : row))}
+                      />
+                    )}
+                    {!transaction.voided && <button
                       type="button"
                       onClick={() => {
                         setHistoryOpen(false);
@@ -1707,7 +1721,8 @@ export function PosClient({
                     >
                       <Printer className="h-3.5 w-3.5" />
                       Cetak Ulang Struk
-                    </button>
+                    </button>}
+                    </span>
                   </div>
                 </article>)}
               </div>}
