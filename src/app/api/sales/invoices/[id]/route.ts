@@ -11,6 +11,9 @@ import {
 } from "@/lib/payment-extras";
 import { createBalancedJournal } from "@/lib/accounting";
 import { deleteInvoicesSafely } from "@/lib/invoice-delete";
+import { voidManualSalesInvoice } from "@/lib/pos-void";
+import { PosVoidError } from "@/lib/pos-void-core";
+import { hasPagePermission } from "@/lib/permissions";
 
 // Kasir hanya boleh membuka/mengubah/menghapus faktur penjualan yang ia buat
 // sendiri; owner boleh semua. Pembelian/Biaya TIDAK punya guard seperti ini
@@ -117,17 +120,29 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (forbidden) return forbidden;
 
   if (body.action === "void") {
-    if (existing.journalEntryId) {
-      await prisma.journalEntry.update({
-        where: { id: existing.journalEntryId },
-        data: { status: "VOID" },
+    try {
+      const result = await voidManualSalesInvoice({
+        actor: {
+          companyId: session.companyId,
+          userId: session.userId,
+          name: session.name,
+          isOwner: session.roleName === "Owner",
+          hasPosPermission: hasPagePermission(session.permissions, "pos"),
+        },
+        invoiceId: id,
+        reason: body.reason,
       });
+      const updated = await prisma.salesInvoice.findFirst({
+        where: { id, companyId: session.companyId },
+      });
+      return NextResponse.json({ ok: true, ...result, invoice: updated });
+    } catch (err) {
+      const status = err instanceof PosVoidError ? err.status : 500;
+      return NextResponse.json(
+        { error: err instanceof Error ? err.message : "Gagal membatalkan tagihan." },
+        { status },
+      );
     }
-    const updated = await prisma.salesInvoice.update({
-      where: { id },
-      data: { status: "VOID" },
-    });
-    return NextResponse.json({ invoice: updated });
   }
 
   // Full Edit (diizinkan untuk OPEN, PARTIAL, maupun PAID selama belum VOID)

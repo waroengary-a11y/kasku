@@ -64,6 +64,10 @@ export default async function HomeDashboardPage() {
     const todayStart = new Date();
     todayStart.setHours(0, 0, 0, 0);
 
+    const voidedRows = await prisma.auditLog.findMany({
+      where: { companyId: company.id, auditableType: "PosTransaction", action: "VOID" },
+      select: { auditableId: true },
+    });
     const [shiftSummary, transactions] = await Promise.all([
       ownActiveShift
         ? getShiftCashSummary(company.id, ownActiveShift.id, ownActiveShift.cashAccountId, ownActiveShift.openedAt)
@@ -72,12 +76,14 @@ export default async function HomeDashboardPage() {
         where: ownActiveShift
           ? {
               shiftId: ownActiveShift.id,
+              id: { notIn: voidedRows.map((v: { auditableId: string }) => v.auditableId) },
               invoice: { is: { status: { not: "VOID" } } },
             }
           : {
               companyId: company.id,
               cashierId: session.userId,
               createdAt: { gte: todayStart },
+              id: { notIn: voidedRows.map((v: { auditableId: string }) => v.auditableId) },
               invoice: { is: { status: { not: "VOID" } } },
             },
         select: {
@@ -87,6 +93,9 @@ export default async function HomeDashboardPage() {
           paymentMethod: true,
           grandTotal: true,
           createdAt: true,
+          invoiceId: true,
+          shiftId: true,
+          cashierId: true,
         },
         orderBy: { createdAt: "desc" },
       }),
@@ -160,6 +169,9 @@ export default async function HomeDashboardPage() {
         paymentMethod: tx.paymentMethod,
         grandTotal: Math.round(Number(tx.grandTotal)),
         createdAt: tx.createdAt.toISOString(),
+        invoiceId: tx.invoiceId,
+        shiftId: tx.shiftId,
+        cashierId: tx.cashierId,
       })),
     };
 

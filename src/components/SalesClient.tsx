@@ -38,6 +38,8 @@ import { ImportCsvButton } from "@/components/ImportCsvModal";
 import { DocTypePicker } from "@/components/DocumentFlowClient";
 import type { SalesGroupsResult } from "@/lib/sales-groups-core";
 import { InvoiceFormClient } from "@/components/InvoiceFormClient";
+import { VoidTransactionButton } from "@/components/VoidTransactionButton";
+import { markBootstrapCacheDirty } from "@/lib/pages-bootstrap-cache";
 
 type Option = { id: string; name: string };
 type SalesProductOption = { id: string; sku: string; barcode: string | null; name: string; unit: string; sellPrice: number };
@@ -89,6 +91,8 @@ interface SalesGroupDetailRow {
   grandTotal: number;
   paymentMethod: string;
   cashierName: string | null;
+  cashierId?: string | null;
+  shiftId?: string | null;
   contactName: string;
   status: string | null;
   balanceDue: number | null;
@@ -97,6 +101,7 @@ interface SalesGroupDetailRow {
 export function SalesClient({
   invoices,
   initialSalesGroups,
+  viewer,
   contacts = [],
   products = [],
   terms = [],
@@ -107,6 +112,7 @@ export function SalesClient({
 }: {
   invoices: Invoice[];
   initialSalesGroups?: SalesGroupsResult;
+  viewer?: { userId: string; isOwner: boolean; activeShiftId: string | null };
   contacts?: Option[];
   products?: SalesProductOption[];
   warehouses?: unknown[];
@@ -344,6 +350,30 @@ export function SalesClient({
     }
   }
 
+  async function refreshGroupsAfterVoid() {
+    markBootstrapCacheDirty();
+    const channel = openGroup;
+    await loadSalesGroups(groupDate);
+    if (channel) {
+      setOpenGroup(channel);
+      setGroupDetailLoading(true);
+      try {
+        const res = await fetch(
+          `/api/sales/groups?date=${groupDate}&channel=${channel}`,
+          { cache: "no-store" },
+        );
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+          setGroupRows(data.rows ?? []);
+          setGroupCursor(data.nextCursor ?? null);
+        }
+      } finally {
+        setGroupDetailLoading(false);
+      }
+    }
+    router.refresh();
+  }
+
   return (
     <div>
       {/* Kumpulan per channel per tanggal */}
@@ -455,12 +485,35 @@ export function SalesClient({
                       </div>
                     </>
                   );
-                  return row.invoiceId ? (
-                    <Link prefetch={false} key={row.id} href={`/penjualan/${row.invoiceId}`} className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50">
-                      {inner}
-                    </Link>
-                  ) : (
-                    <div key={row.id} className="flex items-center justify-between gap-3 px-4 py-3">{inner}</div>
+                  const canVoid =
+                    openGroup !== "manual" &&
+                    row.status !== "VOID" &&
+                    Boolean(
+                      viewer?.isOwner ||
+                        (viewer &&
+                          row.cashierId === viewer.userId &&
+                          viewer.activeShiftId &&
+                          row.shiftId === viewer.activeShiftId),
+                    );
+                  return (
+                    <div key={row.id} className="flex items-center gap-2 px-4 py-3 hover:bg-slate-50">
+                      {row.invoiceId ? (
+                        <Link prefetch={false} href={`/penjualan/${row.invoiceId}`} className="flex min-w-0 flex-1 items-center justify-between gap-3">
+                          {inner}
+                        </Link>
+                      ) : (
+                        <div className="flex min-w-0 flex-1 items-center justify-between gap-3">{inner}</div>
+                      )}
+                      {canVoid && (
+                        <VoidTransactionButton
+                          compact
+                          transactionId={row.id}
+                          transactionNo={row.transactionNo}
+                          grandTotal={row.grandTotal}
+                          onDone={() => void refreshGroupsAfterVoid()}
+                        />
+                      )}
+                    </div>
                   );
                 })}
               </div>

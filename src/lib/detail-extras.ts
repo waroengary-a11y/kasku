@@ -6,6 +6,8 @@ import {
 } from "@/lib/document-create";
 import { getDocumentExtras } from "@/lib/document-extras";
 import { getDocumentMeta, storeDocumentMeta, type MetaDocType } from "@/lib/document-meta";
+import { voidManualSalesInvoice, type VoidActor } from "@/lib/pos-void";
+import { assertVoidReason } from "@/lib/pos-void-core";
 
 // Detail Tagihan Penjualan/Pembelian/Biaya pola Kledo: overflow
 // Jurnal/Audit/Duplikat/Void + log Pantau. Jurnal dibaca dari
@@ -225,35 +227,41 @@ export async function getDetailPantau(
 }
 
 export async function voidDocument(
-  companyId: string,
-  userId: string,
+  actor: VoidActor,
   slug: DetailSlug,
   id: string,
-): Promise<{ docNo: string }> {
+  reasonInput: unknown,
+): Promise<{ docNo: string; alreadyVoided?: boolean }> {
+  const reason = assertVoidReason(reasonInput);
+  const { companyId, userId } = actor;
+  // Penjualan selalu lewat layanan void yang sama dengan APK/Pages:
+  // transaksi POS dibalik jurnal+stok+kasnya, tagihan manual Owner.
+  if (slug === "penjualan") {
+    const result = await voidManualSalesInvoice({ actor, invoiceId: id, reason });
+    return { docNo: result.invoiceNo, alreadyVoided: result.alreadyVoided };
+  }
   const doc =
-    slug === "penjualan"
-      ? await prisma.salesInvoice.findFirst({ where: { id, companyId } })
-      : slug === "pembelian"
-        ? await prisma.purchaseInvoice.findFirst({ where: { id, companyId } })
-        : await prisma.expense.findFirst({ where: { id, companyId } });
+    slug === "pembelian"
+      ? await prisma.purchaseInvoice.findFirst({ where: { id, companyId } })
+      : await prisma.expense.findFirst({ where: { id, companyId } });
   if (!doc) throw new Error("Dokumen tidak ditemukan.");
   if (doc.status === "VOID") throw new Error("Dokumen sudah dibatalkan (VOID).");
-  const docNo =
-    "invoiceNo" in doc ? doc.invoiceNo : "billNo" in doc ? doc.billNo : doc.expenseNo;
+  const docNo = "billNo" in doc ? doc.billNo : doc.expenseNo;
   if (doc.journalEntryId) {
     await prisma.journalEntry.update({
       where: { id: doc.journalEntryId },
       data: { status: "VOID" },
     });
   }
-  if (slug === "penjualan") {
-    await prisma.salesInvoice.update({ where: { id }, data: { status: "VOID" } });
-  } else if (slug === "pembelian") {
+  if (slug === "pembelian") {
     await prisma.purchaseInvoice.update({ where: { id }, data: { status: "VOID" } });
   } else {
     await prisma.expense.update({ where: { id }, data: { status: "VOID" } });
   }
-  await writeDetailAudit(companyId, userId, slug, id, "VOID", `${docNo} dibatalkan (VOID).`);
+  await writeDetailAudit(
+    companyId, userId, slug, id, "VOID",
+    `${docNo} dibatalkan (VOID) oleh ${actor.name}. Alasan: ${reason}`,
+  );
   return { docNo };
 }
 

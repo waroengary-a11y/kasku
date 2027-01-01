@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { VoidTransactionButton } from "@/components/VoidTransactionButton";
+import { markBootstrapCacheDirty } from "@/lib/pages-bootstrap-cache";
 import { ArrowRight, BarChart3, Boxes, Calculator, Calendar, ChevronRight, Clock, Coins, HandCoins, LogOut, QrCode, Receipt, ReceiptText, Settings, UserCheck, Wallet } from "lucide-react";
 
 export interface CashierDashboardPayload {
@@ -39,6 +41,9 @@ export interface CashierDashboardPayload {
     paymentMethod: string;
     grandTotal: number;
     createdAt: string;
+    invoiceId?: string | null;
+    shiftId?: string | null;
+    cashierId?: string | null;
   }>;
 }
 
@@ -239,7 +244,21 @@ export function CashierDashboardClient({
                     <p className="text-xs text-slate-500">{formatTime(tx.createdAt)}</p>
                     <p className="text-sm font-extrabold text-slate-900">{formatRp(tx.grandTotal)}</p>
                   </div>
-                  <ChevronRight size={20} className="shrink-0 text-slate-400" />
+                  {shift && tx.shiftId === shift.id ? (
+                    <VoidTransactionButton
+                      compact
+                      transactionId={tx.id}
+                      transactionNo={tx.orderNo}
+                      grandTotal={tx.grandTotal}
+                      onDone={() => {
+                        markBootstrapCacheDirty();
+                        router.refresh();
+                        window.location.reload();
+                      }}
+                    />
+                  ) : (
+                    <ChevronRight size={20} className="shrink-0 text-slate-400" />
+                  )}
                 </li>
               ))}
             </ul>

@@ -4,11 +4,13 @@ import { requirePageSession } from "@/lib/require-page-session";
 import { getDocumentExtrasMap } from "@/lib/document-extras";
 import { prisma } from "@/lib/prisma";
 import { getSalesGroups, normalizeSalesGroupDate } from "@/lib/sales-groups";
+import { getOwnActiveShift } from "@/lib/pos-shift";
 
 
 export default async function SalesPage() {
   const { session, company, isOwner } = await requirePageSession("sales");
 
+  const activeShift = await getOwnActiveShift(company.id, session.userId);
   const salesGroups = await getSalesGroups(company.id, normalizeSalesGroupDate(null));
   const invoices = await prisma.salesInvoice.findMany({
     where: { companyId: company.id },
@@ -33,6 +35,7 @@ export default async function SalesPage() {
     <AppShell companyName={company.name} userName={session.name} isDemo={company.isDemo} isOwner={isOwner}>
       <SalesClient
         initialSalesGroups={salesGroups}
+        viewer={{ userId: session.userId, isOwner, activeShiftId: activeShift?.status === "OPEN" ? activeShift.id : null }}
         invoices={invoices.map((invoice) => ({
           id: invoice.id,
           invoiceNo: invoice.invoiceNo,

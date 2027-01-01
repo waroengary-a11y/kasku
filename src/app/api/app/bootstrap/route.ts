@@ -11,7 +11,7 @@ import {
   parseEmployeeSalesChannels,
   type PagePermission,
 } from "@/lib/permissions";
-import { getOwnOpenShiftCashAccount } from "@/lib/pos-shift";
+import { getOwnActiveShift, getOwnOpenShiftCashAccount } from "@/lib/pos-shift";
 import { getSalesGroups, normalizeSalesGroupDate } from "@/lib/sales-groups";
 import { getOverview } from "@/lib/overview";
 import { getDocumentMeta, getMetaFormOptions } from "@/lib/document-meta";
@@ -501,6 +501,7 @@ async function stage3Bootstrap(
   }
 
   if (screen === "penjualan") {
+    const activeShift = await getOwnActiveShift(companyId, userId);
     const salesGroups = await getSalesGroups(companyId, normalizeSalesGroupDate(null));
     const invoices = await prisma.salesInvoice.findMany({
       where: { companyId },
@@ -525,6 +526,7 @@ async function stage3Bootstrap(
     return NextResponse.json({
       ...base,
       initialSalesGroups: salesGroups,
+      activeShiftId: activeShift?.status === "OPEN" ? activeShift.id : null,
       invoices: invoices.map((invoice: {
         id: string; invoiceNo: string; transDate: Date; dueDate: Date; status: string;
         grandTotal: unknown; balanceDue: unknown;

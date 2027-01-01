@@ -529,7 +529,7 @@ export function HomePagesClient() {
               periodLabel: data.periodLabel ?? "Hari Ini",
               shift: data.shift
                 ? {
-                    id: "",
+                    id: String((data.shift as Record<string, unknown>).id ?? ""),
                     status: "OPEN",
                     cashierName: base.user.name,
                     cashAccountName: data.shift.cashAccountName ?? "",
@@ -562,6 +562,9 @@ export function HomePagesClient() {
                   paymentMethod: String(t.paymentMethod ?? ""),
                   grandTotal: Number(t.grandTotal ?? 0),
                   createdAt: String(t.transDate ?? ""),
+                  invoiceId: typeof t.invoiceId === "string" ? t.invoiceId : null,
+                  shiftId: typeof t.shiftId === "string" ? t.shiftId : null,
+                  cashierId: typeof t.cashierId === "string" ? t.cashierId : null,
                 })
               ),
             },
@@ -757,7 +760,9 @@ export function PenjualanOverviewPagesClient() {
 }
 
 type SalesBootstrap = BootstrapBase &
-  Pick<React.ComponentProps<typeof SalesClient>, "invoices" | "initialSalesGroups">;
+  Pick<React.ComponentProps<typeof SalesClient>, "invoices" | "initialSalesGroups"> & {
+    activeShiftId?: string | null;
+  };
 
 export function PenjualanPagesClient() {
   const { state, retry } = useBootstrap<SalesBootstrap>("penjualan");
@@ -765,7 +770,7 @@ export function PenjualanPagesClient() {
   if (state.status === "error") return <ErrorScreen message={state.message} onRetry={retry} />;
   return (
     <Shell data={state.data}>
-      <SalesClient invoices={state.data.invoices} initialSalesGroups={state.data.initialSalesGroups} />
+      <SalesClient invoices={state.data.invoices} initialSalesGroups={state.data.initialSalesGroups} viewer={{ userId: state.data.user.userId, isOwner: state.data.isOwner, activeShiftId: state.data.activeShiftId ?? null }} />
     </Shell>
   );
 }

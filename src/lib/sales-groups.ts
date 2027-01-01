@@ -41,6 +41,7 @@ export async function getSalesGroups(
        LEFT JOIN "SalesInvoice" si ON si."id" = pt."invoiceId"
        WHERE pt."companyId" = ? AND pt."transDate" >= ? AND pt."transDate" < ?
          AND (si."id" IS NULL OR si."status" <> 'VOID')
+         AND NOT EXISTS (SELECT 1 FROM "AuditLog" al WHERE al."companyId"=pt."companyId" AND al."auditableType"='PosTransaction' AND al."auditableId"=pt."id" AND al."action"='VOID')
        GROUP BY pt."channelId"`,
       companyId, startText, endExclusiveText,
     ),
@@ -53,6 +54,7 @@ export async function getSalesGroups(
        JOIN "PosTransaction" pt ON pt."invoiceId" = pa."targetId"
        WHERE p."companyId" = ? AND pt."companyId" = ?
          AND pt."transDate" >= ? AND pt."transDate" < ?
+         AND NOT EXISTS (SELECT 1 FROM "AuditLog" al WHERE al."companyId"=pt."companyId" AND al."auditableType"='PosTransaction' AND al."auditableId"=pt."id" AND al."action"='VOID')
        GROUP BY pt."channelId", p."method"`,
       companyId, companyId, startText, endExclusiveText,
     ),
@@ -77,6 +79,8 @@ export interface SalesGroupDetailRow {
   grandTotal: number;
   paymentMethod: string;
   cashierName: string | null;
+  cashierId: string | null;
+  shiftId: string | null;
   contactName: string;
   status: string | null;
   balanceDue: number | null;
@@ -141,6 +145,8 @@ export async function getSalesGroupDetail(
         grandTotal: Number(inv.grandTotal),
         paymentMethod: inv.status === "PAID" ? "Lunas" : "Belum lunas",
         cashierName: null,
+        cashierId: null,
+        shiftId: null,
         contactName: inv.contact?.name ?? "-",
         status: inv.status,
         balanceDue: Number(inv.balanceDue),
@@ -152,10 +158,15 @@ export async function getSalesGroupDetail(
     };
   }
 
+  const voided = await prisma.auditLog.findMany({
+    where: { companyId, auditableType: "PosTransaction", action: "VOID" },
+    select: { auditableId: true },
+  });
   const txs = await prisma.posTransaction.findMany({
     where: {
       companyId,
       channelId,
+      id: { notIn: voided.map((v: { auditableId: string }) => v.auditableId) },
       transDate: { gte: start, lt: end },
       OR: [{ invoiceId: null }, { invoice: { status: { not: "VOID" } } }],
       ...(cur
@@ -188,6 +199,8 @@ export async function getSalesGroupDetail(
       grandTotal: Number(tx.grandTotal),
       paymentMethod: tx.paymentMethod,
       cashierName: tx.cashierName,
+      cashierId: tx.cashierId,
+      shiftId: tx.shiftId,
       contactName: tx.contactName,
       status: tx.invoice?.status ?? null,
       balanceDue: tx.invoice ? Number(tx.invoice.balanceDue) : null,

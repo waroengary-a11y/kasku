@@ -85,6 +85,11 @@ export async function GET() {
     // grandTotal-nya TIDAK boleh masuk satu ember utuh — kaki Tunai
     // masuk ember Tunai, kaki QRIS masuk ember QRIS, dst. Kakinya
     // dibaca dari baris Payment yang teralokasi ke faktur transaksi itu.
+    const voidedRows = await prisma.auditLog.findMany({
+      where: { companyId, auditableType: "PosTransaction", action: "VOID" },
+      select: { auditableId: true },
+    });
+    const voidedIds = voidedRows.map((v: { auditableId: string }) => v.auditableId);
     const splitTx = allowed.length === 0
       ? []
       : await prisma.posTransaction.findMany({
@@ -93,6 +98,7 @@ export async function GET() {
             channelId: { in: allowed },
             transDate: { gte: new Date(sinceIso) },
             cashierName: session.name,
+            id: { notIn: voidedIds },
             paymentMethod: { contains: " + " },
           },
           select: { invoiceId: true },
@@ -124,6 +130,7 @@ export async function GET() {
               AND pt."channelId" IN (${Prisma.join(allowed)})
               AND pt."transDate" >= ${sinceIso}
               AND pt."cashierName" = ${session.name}
+              AND NOT EXISTS (SELECT 1 FROM "AuditLog" al WHERE al."companyId"=pt."companyId" AND al."auditableType"='PosTransaction' AND al."auditableId"=pt."id" AND al."action"='VOID')
             GROUP BY pt."paymentMethod"
           `,
       allowed.length === 0
@@ -134,6 +141,7 @@ export async function GET() {
               channelId: { in: allowed },
               transDate: { gte: new Date(sinceIso) },
               cashierName: session.name,
+              id: { notIn: voidedIds },
             },
             select: {
               id: true,
@@ -142,6 +150,9 @@ export async function GET() {
               paymentMethod: true,
               channelId: true,
               grandTotal: true,
+              invoiceId: true,
+              shiftId: true,
+              cashierId: true,
             },
             orderBy: [{ transDate: "desc" }, { createdAt: "desc" }],
             take: 10,
@@ -200,6 +211,7 @@ export async function GET() {
     return NextResponse.json({
       shift: ownShift
         ? {
+            id: ownShift.id,
             cashAccountName: ownShift.cashAccountName ?? "",
             openedAt: ownShift.openedAt.toISOString(),
             openingCash,
@@ -228,6 +240,9 @@ export async function GET() {
         transDate: t.transDate.toISOString(),
         paymentMethod: t.paymentMethod,
         channelId: t.channelId,
+        invoiceId: t.invoiceId,
+        shiftId: t.shiftId,
+        cashierId: t.cashierId,
         grandTotal: Math.round(Number(t.grandTotal)),
       })),
     });

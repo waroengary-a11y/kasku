@@ -3,6 +3,7 @@ import { getSession } from "@/lib/auth";
 import { hasPagePermission, type PagePermission } from "@/lib/permissions";
 import { duplicateDocument, voidDocument, type DetailSlug } from "@/lib/detail-extras";
 import { DocumentCreateError } from "@/lib/document-create";
+import { PosVoidError } from "@/lib/pos-void-core";
 
 const PERMISSION: Record<string, PagePermission> = {
   penjualan: "sales",
@@ -31,12 +32,23 @@ export async function POST(
       return NextResponse.json({ ok: true, ...created });
     }
     if (body.action === "void") {
-      const result = await voidDocument(session.companyId, session.userId, slug as DetailSlug, id);
+      const result = await voidDocument(
+        {
+          companyId: session.companyId,
+          userId: session.userId,
+          name: session.name,
+          isOwner: session.roleName === "Owner",
+          hasPosPermission: hasPagePermission(session.permissions, "pos"),
+        },
+        slug as DetailSlug,
+        id,
+        body.reason,
+      );
       return NextResponse.json({ ok: true, ...result });
     }
     return NextResponse.json({ error: "Aksi tidak dikenal." }, { status: 400 });
   } catch (err) {
-    const status = err instanceof DocumentCreateError ? err.status : 400;
+    const status = err instanceof DocumentCreateError || err instanceof PosVoidError ? err.status : 400;
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Aksi gagal." },
       { status },

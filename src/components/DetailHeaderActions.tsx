@@ -22,6 +22,7 @@ import {
   X,
 } from "lucide-react";
 import type { DocumentMeta } from "@/lib/document-meta-core";
+import { markBootstrapCacheDirty } from "@/lib/pages-bootstrap-cache";
 import { pantauHeadline, type PantauData } from "@/lib/document-detail-core";
 
 // Header detail Tagihan Penjualan/Pembelian/Biaya pola Kledo:
@@ -110,6 +111,9 @@ export function DetailShareOverflow({
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [modal, setModal] = useState<"jurnal" | "audit" | null>(null);
+  const [voidOpen, setVoidOpen] = useState(false);
+  const [voidReason, setVoidReason] = useState("");
+  const [voidError, setVoidError] = useState("");
   const [journalData, setJournalData] = useState<JournalData | null>(null);
   const [journalError, setJournalError] = useState("");
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -152,12 +156,9 @@ export function DetailShareOverflow({
 
   async function runAction(action: "duplicate" | "void") {
     setOpenMenu(null);
-    if (
-      action === "void" &&
-      !confirm(
-        `Batalkan (VOID) ${docNo}? Status dokumen dan jurnalnya menjadi VOID. Pembayaran yang sudah tercatat tidak dihapus otomatis.`,
-      )
-    ) {
+    if (action === "void") {
+      setVoidError("");
+      setVoidOpen(true);
       return;
     }
     setBusy(true);
@@ -172,10 +173,44 @@ export function DetailShareOverflow({
         alert(data.error || "Aksi gagal.");
         return;
       }
-      if (action === "duplicate" && data.id) {
-        router.push(`/${slug}/${data.id}`);
-      }
+      if (data.id) router.push(`/${slug}/${data.id}`);
       router.refresh();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitVoid() {
+    if (voidReason.trim().length < 3) {
+      setVoidError("Alasan pembatalan wajib diisi.");
+      return;
+    }
+    setBusy(true);
+    setVoidError("");
+    try {
+      const res = await fetch(`/api/documents/meta/${slug}/${id}/action`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "void", reason: voidReason.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Gagal membatalkan dokumen.");
+      setVoidOpen(false);
+      setVoidReason("");
+      markBootstrapCacheDirty();
+      alert(
+        data.alreadyVoided
+          ? `${docNo} sudah dibatalkan sebelumnya.`
+          : slug === "penjualan"
+            ? `${docNo} dibatalkan. Stok dan kas/piutang sudah dikembalikan.`
+            : `${docNo} dibatalkan (VOID).`,
+      );
+      router.refresh();
+      // Pages statis: router.refresh tidak menjalankan ulang bootstrap,
+      // muat ulang halaman agar status VOID tampil.
+      if (window.location.hostname.endsWith(".pages.dev")) window.location.reload();
+    } catch (e) {
+      setVoidError(e instanceof Error ? e.message : "Gagal membatalkan dokumen.");
     } finally {
       setBusy(false);
     }
@@ -251,7 +286,7 @@ export function DetailShareOverflow({
                 disabled={busy}
                 onClick={() => runAction("void")}
               >
-                <Ban className="h-4 w-4" /> Void
+                <Ban className="h-4 w-4" /> {slug === "penjualan" ? "Batalkan Transaksi" : "Void"}
               </button>
             )}
             {onDelete && (
@@ -270,6 +305,41 @@ export function DetailShareOverflow({
         )}
       </div>
 
+      {voidOpen && (
+        <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/40 sm:items-center sm:p-4" onClick={() => !busy && setVoidOpen(false)}>
+          <div className="w-full max-w-md rounded-t-3xl bg-white p-5 sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
+            <h2 className="text-base font-extrabold text-slate-900">
+              {slug === "penjualan" ? `Batalkan Transaksi ${docNo}?` : `Void ${docNo}?`}
+            </h2>
+            <p className="mt-1 text-sm text-slate-500">
+              {slug === "penjualan"
+                ? "Jurnal pembalik dibuat, stok dan kas/piutang dikembalikan, tercatat di log. Kasir hanya transaksi sendiri pada shift aktif; tagihan manual hanya Owner."
+                : "Dokumen dan jurnalnya menjadi VOID, tercatat di log."}
+            </p>
+            <label className="mt-4 block text-sm font-bold text-slate-800" htmlFor="detail-void-reason">
+              Alasan pembatalan (wajib)
+            </label>
+            <textarea
+              id="detail-void-reason"
+              value={voidReason}
+              onChange={(e) => setVoidReason(e.target.value)}
+              rows={3}
+              maxLength={300}
+              placeholder="Contoh: salah input / pelanggan batal"
+              className="mt-2 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-rose-500 focus:ring-2 focus:ring-rose-500/20"
+            />
+            {voidError && <p className="mt-2 text-sm font-semibold text-rose-700">{voidError}</p>}
+            <div className="mt-4 grid grid-cols-2 gap-2">
+              <button type="button" disabled={busy} onClick={() => setVoidOpen(false)} className="rounded-xl border border-slate-300 px-4 py-3 text-sm font-extrabold text-slate-700 disabled:opacity-50">
+                Kembali
+              </button>
+              <button type="button" disabled={busy || voidReason.trim().length < 3} onClick={() => void submitVoid()} className="rounded-xl bg-rose-600 px-4 py-3 text-sm font-extrabold text-white disabled:opacity-50">
+                {busy ? "Membatalkan…" : slug === "penjualan" ? "Ya, Batalkan" : "Ya, Void"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {modal && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4">
           <div className="max-h-[88vh] w-full max-w-2xl overflow-y-auto rounded-t-2xl bg-white p-5 sm:rounded-2xl">

@@ -15,8 +15,16 @@ export async function GET() {
     return NextResponse.json({ error: "Tidak memiliki akses Kasir POS." }, { status: 403 });
   }
   const allowed = isOwner ? [...CHANNEL_IDS] : parseEmployeeSalesChannels(session.permissions);
+  const voidedRows = await prisma.auditLog.findMany({
+    where: { companyId: session.companyId, auditableType: "PosTransaction", action: "VOID" },
+    select: { auditableId: true },
+  });
   const transactions = await prisma.posTransaction.findMany({
-    where: { companyId: session.companyId, channelId: { in: allowed } },
+    where: {
+      companyId: session.companyId,
+      channelId: { in: allowed },
+      id: { notIn: voidedRows.map((v: { auditableId: string }) => v.auditableId) },
+    },
     select: {
       id: true,
       transactionNo: true,
@@ -34,6 +42,9 @@ export async function GET() {
       paymentMethod: true,
       cashAccountName: true,
       notes: true,
+      invoiceId: true,
+      shiftId: true,
+      cashierId: true,
       invoice: { select: { invoiceNo: true } },
       itemsJson: true,
     },
@@ -65,6 +76,9 @@ export async function GET() {
       paymentMethod: transaction.paymentMethod,
       cashAccountName: transaction.cashAccountName,
       notes: transaction.notes,
+      invoiceId: transaction.invoiceId,
+      shiftId: transaction.shiftId,
+      cashierId: transaction.cashierId,
       invoiceNo: transaction.invoice?.invoiceNo ?? null,
       items,
     };
