@@ -80,6 +80,9 @@ export async function GET() {
       paymentMethod: string;
       channelId: string;
       grandTotal: unknown;
+      invoiceId: string | null;
+      shiftId: string | null;
+      cashierId: string | null;
     };
     // Transaksi pembayaran gabungan (paymentMethod "Tunai + QRIS"):
     // grandTotal-nya TIDAK boleh masuk satu ember utuh — kaki Tunai

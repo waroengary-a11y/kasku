@@ -5,7 +5,27 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { VoidTransactionButton } from "@/components/VoidTransactionButton";
 import { markBootstrapCacheDirty } from "@/lib/pages-bootstrap-cache";
-import { ArrowRight, BarChart3, Boxes, Calculator, Calendar, ChevronRight, Clock, Coins, HandCoins, LogOut, QrCode, Receipt, ReceiptText, Settings, UserCheck, Wallet } from "lucide-react";
+import { ArrowRight, BarChart3, Boxes, Calculator, Calendar, ChevronRight, Clock, Coins, HandCoins, LogOut, QrCode, Receipt, ReceiptText, Settings, UserCheck, Wallet, X } from "lucide-react";
+
+interface PosTxDetail {
+  id: string;
+  transactionNo: string;
+  transDate: string;
+  subtotal: number;
+  discountTotal: number;
+  grandTotal: number;
+  channelName: string;
+  cashierName: string;
+  contactName: string;
+  paymentMethod: string;
+  cashAccountName?: string | null;
+  notes?: string | null;
+  invoiceNo?: string | null;
+  voided?: boolean;
+  canVoid?: boolean;
+  reason?: string | null;
+  items: Array<{ description: string; qty: number; unitPrice?: number; lineTotal?: number }>;
+}
 
 export interface CashierDashboardPayload {
   periodLabel: string;
@@ -81,6 +101,26 @@ export function CashierDashboardClient({
   const { shift, summary, recentTransactions } = data;
   const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [detail, setDetail] = useState<PosTxDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState("");
+  async function openDetail(txId: string) {
+    setDetail(null);
+    setDetailError("");
+    setDetailLoading(true);
+    try {
+      const res = await fetch("/api/pos/history");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Gagal memuat detail transaksi.");
+      const found = (data.transactions as PosTxDetail[] | undefined)?.find((t) => t.id === txId);
+      if (!found) throw new Error("Transaksi tidak ditemukan di riwayat terbaru.");
+      setDetail(found);
+    } catch (e) {
+      setDetailError(e instanceof Error ? e.message : "Gagal memuat detail transaksi.");
+    } finally {
+      setDetailLoading(false);
+    }
+  }
   const [loggingOut, setLoggingOut] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -232,7 +272,7 @@ export function CashierDashboardClient({
           ) : (
             <ul>
               {recentTransactions.map((tx) => (
-                <li key={tx.id} className="flex items-center gap-3 border-t border-slate-100 py-3">
+                <li key={tx.id} role="button" tabIndex={0} aria-label={`Lihat detail transaksi ${tx.orderNo}`} onClick={() => void openDetail(tx.id)} onKeyDown={(e) => { if (e.key === "Enter") void openDetail(tx.id); }} className="flex cursor-pointer items-center gap-3 border-t border-slate-100 py-3 active:bg-slate-50">
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#dbeafe] text-[#2563eb]">
                     {tx.paymentMethod === "QRIS" ? <QrCode size={20} /> : tx.paymentMethod === "Tunai" ? <Wallet size={20} /> : <Receipt size={20} />}
                   </span>
@@ -244,21 +284,7 @@ export function CashierDashboardClient({
                     <p className="text-xs text-slate-500">{formatTime(tx.createdAt)}</p>
                     <p className="text-sm font-extrabold text-slate-900">{formatRp(tx.grandTotal)}</p>
                   </div>
-                  {shift && tx.shiftId === shift.id ? (
-                    <VoidTransactionButton
-                      compact
-                      transactionId={tx.id}
-                      transactionNo={tx.orderNo}
-                      grandTotal={tx.grandTotal}
-                      onDone={() => {
-                        markBootstrapCacheDirty();
-                        router.refresh();
-                        window.location.reload();
-                      }}
-                    />
-                  ) : (
-                    <ChevronRight size={20} className="shrink-0 text-slate-400" />
-                  )}
+                  <ChevronRight size={20} className="shrink-0 text-slate-400" />
                 </li>
               ))}
             </ul>
@@ -285,6 +311,60 @@ export function CashierDashboardClient({
           <span className="mt-2.5 block text-xs text-slate-500">Setor uang kas ke Kas Tunai Owner</span>
         </Link>
       </div>
+
+      {(detailLoading || detail || detailError) && (
+        <div className="fixed inset-0 z-[70] flex items-end justify-center bg-slate-950/50 sm:items-center sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) { setDetail(null); setDetailError(""); } }}>
+          <section role="dialog" aria-modal="true" aria-label="Detail transaksi" className="max-h-[88vh] w-full overflow-y-auto rounded-t-3xl bg-white p-5 shadow-2xl sm:max-w-lg sm:rounded-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-extrabold text-slate-900">Detail Transaksi {detail?.transactionNo ?? ""}</h2>
+                {detail && <p className="mt-1 text-xs text-slate-500">{new Date(detail.transDate).toLocaleString("id-ID")} · Kasir {detail.cashierName}</p>}
+              </div>
+              <button type="button" aria-label="Tutup" onClick={() => { setDetail(null); setDetailError(""); }} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><X size={19} /></button>
+            </div>
+            {detailLoading && <p className="py-8 text-center text-sm text-slate-500">Memuat detail…</p>}
+            {detailError && <p className="py-8 text-center text-sm font-semibold text-rose-600">{detailError}</p>}
+            {detail && (
+              <div className="mt-4 space-y-3 text-sm">
+                <div className="flex justify-between"><span className="text-slate-500">Channel</span><strong>{detail.channelName}</strong></div>
+                <div className="flex justify-between"><span className="text-slate-500">Pelanggan</span><strong>{detail.contactName}</strong></div>
+                <div className="flex justify-between"><span className="text-slate-500">Pembayaran</span><strong>{detail.paymentMethod}{detail.cashAccountName ? ` · ${detail.cashAccountName}` : ""}</strong></div>
+                {detail.invoiceNo && <div className="flex justify-between"><span className="text-slate-500">Invoice</span><strong>{detail.invoiceNo}</strong></div>}
+                <div className="border-t border-slate-100 pt-3">
+                  {detail.items.map((item, i) => (
+                    <div key={i} className="flex justify-between gap-3 py-1">
+                      <span>{item.qty}× {item.description}</span>
+                      {typeof item.lineTotal === "number" && <strong>{formatRp(item.lineTotal)}</strong>}
+                    </div>
+                  ))}
+                </div>
+                {detail.discountTotal > 0 && <div className="flex justify-between"><span className="text-slate-500">Diskon</span><strong>-{formatRp(detail.discountTotal)}</strong></div>}
+                <div className="flex justify-between border-t border-slate-100 pt-3 text-base"><span className="font-bold">Total</span><strong className={detail.voided ? "text-rose-700 line-through" : ""}>{formatRp(detail.grandTotal)}</strong></div>
+                {detail.notes && <p className="text-xs italic text-slate-500">Catatan: {detail.notes}</p>}
+                {detail.voided ? (
+                  <p className="rounded-xl bg-rose-50 px-3 py-2 text-center font-extrabold text-rose-700">Transaksi sudah dibatalkan</p>
+                ) : detail.canVoid === false && detail.reason ? (
+                  <p className="rounded-xl bg-slate-50 px-3 py-2 text-center text-xs font-semibold text-slate-500">{detail.reason}</p>
+                ) : (
+                  <div className="flex justify-end pt-1">
+                    <VoidTransactionButton
+                      transactionId={detail.id}
+                      transactionNo={detail.transactionNo}
+                      grandTotal={detail.grandTotal}
+                      onDone={() => {
+                        markBootstrapCacheDirty();
+                        setDetail(null);
+                        router.refresh();
+                        window.location.reload();
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
     </div>
   );
 }
