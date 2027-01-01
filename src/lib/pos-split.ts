@@ -1,7 +1,7 @@
 // Pembayaran gabungan (split) Kasir — perilaku sama APK:
-// mode tunggal ketuk metode lain -> gabungan 2 kaki nominal 0;
-// mode gabungan ketuk kartu aktif -> kaki dihapus (sisa 1 = tunggal lagi),
-// ketuk kartu nonaktif -> tambah kaki nominal 0. Satu metode satu kaki.
+// mode tunggal ketuk metode lain -> hanya mengganti metode tunggal;
+// gabungan baru mulai dari tombol "Tambah metode pembayaran" (1 kaki),
+// lalu "Tambah metode" menambah kaki nominal 0. Satu metode satu kaki.
 
 export interface PayLeg {
   method: string;
@@ -20,14 +20,7 @@ export function togglePayMethod(
   method: string,
 ): ToggleResult {
   if (!legs) {
-    if (method === singleMethod) return { legs: null, singleMethod };
-    return {
-      legs: [
-        { method: singleMethod, amount: 0 },
-        { method, amount: 0 },
-      ],
-      singleMethod,
-    };
+    return { legs: null, singleMethod: method };
   }
   if (legs.some((leg) => leg.method === method)) {
     const rest = legs.filter((leg) => leg.method !== method);
@@ -37,6 +30,17 @@ export function togglePayMethod(
     return { legs: rest, singleMethod };
   }
   return { legs: [...legs, { method, amount: 0 }], singleMethod };
+}
+
+/** Mulai gabungan: satu kaki metode tunggal saat ini, nominal 0. */
+export function startSplitLegs(singleMethod: string): PayLeg[] {
+  return [{ method: singleMethod, amount: 0 }];
+}
+
+/** Tambah kaki metode baru nominal 0; metode yang sudah ada tidak didobel. */
+export function addPayLeg(legs: PayLeg[], method: string): PayLeg[] {
+  if (legs.some((leg) => leg.method === method)) return legs;
+  return [...legs, { method, amount: 0 }];
 }
 
 export function removePayLeg(legs: PayLeg[], method: string, singleMethod: string): ToggleResult {

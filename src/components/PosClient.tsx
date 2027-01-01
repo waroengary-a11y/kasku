@@ -52,7 +52,7 @@ import {
 import { ChannelLogo } from "@/components/ChannelLogo";
 import {
   buildPaymentsPayload, fillLegRemaining, isSplitValid, removePayLeg,
-  splitChange, splitRemaining, togglePayMethod, type PayLeg,
+  addPayLeg, splitChange, splitRemaining, startSplitLegs, togglePayMethod, type PayLeg,
 } from "@/lib/pos-split";
 import { useEmployeeNavigation } from "@/components/EmployeeNavigationProvider";
 import { SelfOrderProvider } from "@/components/SelfOrderPanel";
@@ -942,9 +942,15 @@ export function PosClient({
       (splitCashLeg !== undefined && !selectedPaymentAccountId));
 
   function handleToggleMethod(method: string) {
+    if (!splitLegs && method !== paymentMethod) setTendered(0);
     const result = togglePayMethod(splitLegs, paymentMethod, method);
     setSplitLegs(result.legs);
     setPaymentMethod(result.singleMethod);
+  }
+
+  function startSplitPayment() {
+    setSplitLegs(startSplitLegs(paymentMethod));
+    setTendered(0);
   }
 
   function updateLegAmount(method: string, amount: number) {
@@ -2300,6 +2306,7 @@ export function PosClient({
                   <h3 className="mx-3 mb-2 mt-4 text-base font-extrabold text-slate-900">
                     {isSplit ? "Pembayaran Gabungan" : "Metode Pembayaran"}
                   </h3>
+                  {!isSplit && (
                   <div className="mx-3 flex gap-2">
                     {availableMethods.map((method) => {
                       const active = isSplit
@@ -2329,6 +2336,7 @@ export function PosClient({
                       );
                     })}
                   </div>
+                  )}
 
                   {isSplit ? (
                     <>
@@ -2361,6 +2369,7 @@ export function PosClient({
                           >
                             Sisa
                           </button>
+                          {splitLegs.length > 1 && (
                           <button
                             type="button"
                             aria-label={`Hapus kaki ${leg.method}`}
@@ -2369,8 +2378,17 @@ export function PosClient({
                           >
                             <Trash2 size={18} />
                           </button>
+                          )}
                         </div>
                       ))}
+                      <button
+                        type="button"
+                        onClick={() => setLegMethodPicker("__add__")}
+                        className="mx-3 mt-2 flex w-[calc(100%-24px)] items-center justify-center gap-1.5 rounded-[10px] border border-dashed border-[#bfdbfe] bg-white py-2.5 text-[13px] font-bold text-[#1d4ed8]"
+                      >
+                        <Plus size={16} className="text-[#2563eb]" />
+                        Tambah metode
+                      </button>
                       {(() => {
                         const remaining = splitRemaining(splitLegs, grandTotal);
                         return (
@@ -2392,6 +2410,14 @@ export function PosClient({
                     </>
                   ) : (
                     <>
+                      <button
+                        type="button"
+                        onClick={startSplitPayment}
+                        className="mx-3 mt-2 flex w-[calc(100%-24px)] items-center justify-center gap-1.5 rounded-[10px] border border-dashed border-[#bfdbfe] bg-white py-2.5 text-[13px] font-bold text-[#1d4ed8]"
+                      >
+                        <Plus size={16} className="text-[#2563eb]" />
+                        Tambah metode pembayaran
+                      </button>
                       {isOwner && paymentMethod === "Tunai" && (
                         <button
                           type="button"
@@ -2924,13 +2950,21 @@ export function PosClient({
           <section role="dialog" aria-modal="true" aria-label="Pilih Metode" className="max-h-[92dvh] w-full overflow-y-auto rounded-t-3xl bg-white p-5">
             <h2 className="text-xl font-extrabold text-slate-900">Pilih Metode</h2>
             {availableMethods.map((method) => {
-              const usedByOther = splitLegs.some((leg) => leg.method === method && leg.method !== legMethodPicker);
+              const adding = legMethodPicker === "__add__";
+              const usedByOther = splitLegs.some((leg) => leg.method === method && (adding || leg.method !== legMethodPicker));
               return (
                 <button
                   key={method}
                   type="button"
                   disabled={usedByOther}
-                  onClick={() => changeLegMethod(legMethodPicker, method)}
+                  onClick={() => {
+                    if (adding) {
+                      setSplitLegs(addPayLeg(splitLegs, method));
+                      setLegMethodPicker(null);
+                    } else {
+                      changeLegMethod(legMethodPicker, method);
+                    }
+                  }}
                   className={`my-1 flex w-full items-center justify-between rounded-xl border border-slate-200 p-3 text-left ${usedByOther ? "opacity-40" : ""}`}
                 >
                   <span className="text-sm font-bold text-slate-900">{method === "Tunai" ? "Tunai / Cash" : method}</span>
