@@ -73,7 +73,8 @@ export function ChannelSettingsClient({
 
   // Simulator state
   const [simChannel, setSimChannel] = useState<ChannelId>("gofood");
-  const [simSchemeId, setSimSchemeId] = useState(DEFAULT_SCHEMES[0].id);
+  const [simOverride, setSimSchemeId] = useState("");
+  const simSchemeId = simOverride || settings.channels.find(c => c.channelId === simChannel)?.defaultSchemeId || DEFAULT_SCHEMES[0].id;
   const [simGross, setSimGross] = useState(16000);
   const [simMerchantDisc, setSimMerchantDisc] = useState(2000);
   const [simPlatformDisc, setSimPlatformDisc] = useState(0);
@@ -140,8 +141,15 @@ export function ChannelSettingsClient({
   }
 
   function deleteScheme(id: string) {
-    if (!confirm("Hapus skema ini?")) return;
-    setSettings({ ...settings, schemes: settings.schemes.filter((s) => s.id !== id) });
+    const schemes = settings.schemes.filter(s => s.id !== id);
+    if (!schemes.length) return alert("Pertahankan minimal satu skema.");
+    if (!confirm("Hapus skema ini? Channel yang menggunakannya akan beralih ke " + schemes[0].name + ".")) return;
+    const channels = settings.channels.map(ch =>
+      ch.defaultSchemeId === id ? { ...ch, defaultSchemeId: schemes[0].id } : ch
+    );
+    setSettings({ ...settings, schemes, channels });
+    if (simOverride === id) setSimSchemeId("");
+    setExpandedScheme(null);
   }
 
   function addStep(schemeId: string, type: PromoStepType) {
@@ -580,7 +588,7 @@ export function ChannelSettingsClient({
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div>
                 <label className="block font-semibold text-slate-600 mb-1">Channel</label>
-                <select value={simChannel} onChange={(e) => setSimChannel(e.target.value as ChannelId)}
+                <select value={simChannel} onChange={(e) => { setSimChannel(e.target.value as ChannelId); setSimSchemeId(""); }}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg font-semibold text-sm">
                   {CHANNEL_IDS.map((cid) => <option key={cid} value={cid}>{CHANNEL_META[cid].name}</option>)}
                 </select>
@@ -589,6 +597,7 @@ export function ChannelSettingsClient({
                 <label className="block font-semibold text-slate-600 mb-1">Skema Perhitungan</label>
                 <select value={simSchemeId} onChange={(e) => setSimSchemeId(e.target.value)}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg font-semibold text-sm">
+                  {!settings.schemes.some(s => s.id === simSchemeId) && <option value={simSchemeId}>{DEFAULT_SCHEMES[0].name}</option>}
                   {settings.schemes.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                 </select>
               </div>

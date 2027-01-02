@@ -194,8 +194,8 @@ export async function rebuildWarehouseStockAvgCosts(
   ]);
 
   const states = replayStockAvgCosts(allMovements);
-  const stockByKey = new Map(
-    stockRows.map((row) => [stockCostKey(row.warehouseId, row.productId), row]),
+  const stockByKey = new Map<string, { qtyOnHand: unknown; avgCost: unknown }>(
+    stockRows.map((row) => [stockCostKey(row.warehouseId, row.productId), row] as const),
   );
 
   for (const group of uniqueGroups) {
@@ -214,7 +214,7 @@ export async function rebuildWarehouseStockAvgCosts(
     // Tulis hanya bila berubah (hemat rows-written D1): rebuild
     // sesudah edit faktur sering menghasilkan avgCost yang sama
     // persis untuk sebagian kelompok gudang+produk.
-    if (Number((currentStock as { avgCost: unknown }).avgCost) === avgCost) continue;
+    if (Number(currentStock.avgCost) === avgCost) continue;
     await prisma.warehouseStock.updateMany({
       where: { warehouseId: group.warehouseId, productId: group.productId },
       data: { avgCost },

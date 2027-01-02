@@ -898,7 +898,6 @@ export function PosClient({
   const activeScheme = useMemo(
     () =>
       channelSettings.schemes.find((s) => s.id === activeChannelCfg?.defaultSchemeId) ??
-      channelSettings.schemes[0] ??
       DEFAULT_SCHEMES[0],
     [channelSettings.schemes, activeChannelCfg]
   );
