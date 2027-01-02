@@ -55,12 +55,17 @@ export async function getDocumentExtrasMap(
   if (ids.length === 0) return map;
   const existing = await tableColumns(table);
   if (!existing.has("reference") || !existing.has("tag")) return map;
-  const placeholders = ids.map(() => "?").join(",");
-  const rows = (await prisma.$queryRawUnsafe(
-    `SELECT "id", "reference", "tag" FROM "${table}" WHERE "id" IN (${placeholders})`,
-    ...ids,
-  )) as Array<{ id: string; reference: string | null; tag: string | null }>;
-  for (const row of rows) map.set(row.id, { reference: row.reference, tag: row.tag });
+  // D1 membatasi jumlah parameter terikat per query; potong 50 ID
+  // supaya daftar 100 dokumen tidak menabrak batas itu.
+  for (let i = 0; i < ids.length; i += 50) {
+    const chunk = ids.slice(i, i + 50);
+    const placeholders = chunk.map(() => "?").join(",");
+    const rows = (await prisma.$queryRawUnsafe(
+      `SELECT "id", "reference", "tag" FROM "${table}" WHERE "id" IN (${placeholders})`,
+      ...chunk,
+    )) as Array<{ id: string; reference: string | null; tag: string | null }>;
+    for (const row of rows) map.set(row.id, { reference: row.reference, tag: row.tag });
+  }
   return map;
 }
 

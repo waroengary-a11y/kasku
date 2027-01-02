@@ -330,7 +330,11 @@ export async function GET(request: Request) {
     });
   } catch (err) {
     console.error("[GET /api/app/bootstrap]", err);
-    return NextResponse.json({ error: "Gagal memuat data awal." }, { status: 500 });
+    const detail = err instanceof Error ? err.message.slice(0, 300) : "";
+    return NextResponse.json(
+      { error: detail ? `Gagal memuat data awal: ${detail}` : "Gagal memuat data awal." },
+      { status: 500 }
+    );
   }
 }
 
@@ -513,35 +517,53 @@ async function stage3Bootstrap(
   }
 
   if (screen === "penjualan") {
-    // Paralel + grup channel tidak boleh menjatuhkan daftar tagihan:
-    // bila agregat grup gagal, klien mengambil ulang /api/sales/groups.
+    // Setiap query non-esensial ditangkap sendiri-sendiri: kegagalan
+    // shift aktif / grup channel / hitungan item / extras tidak boleh
+    // menjatuhkan daftar tagihan jadi layar error. Select eksplisit
+    // supaya kolom skema yang belum ada di D1 tidak ikut terbaca.
     const [activeShift, salesGroups, invoices] = await Promise.all([
-      getOwnActiveShift(companyId, userId),
+      getOwnActiveShift(companyId, userId).catch((err) => {
+        console.error("[bootstrap penjualan activeShift]", err);
+        return null;
+      }),
       getSalesGroups(companyId, defaultSalesDateRange()).catch((err) => {
         console.error("[bootstrap penjualan salesGroups]", err);
         return null;
       }),
       prisma.salesInvoice.findMany({
         where: { companyId },
-        include: { contact: { select: { id: true, name: true } } },
+        select: {
+          id: true, invoiceNo: true, transDate: true, dueDate: true,
+          status: true, grandTotal: true, balanceDue: true,
+          contact: { select: { id: true, name: true } },
+        },
         orderBy: [{ transDate: "desc" }, { createdAt: "desc" }],
         take: 100,
       }),
     ]);
-    const itemCounts = invoices.length
-      ? await prisma.salesInvoiceItem.groupBy({
-          by: ["salesInvoiceId"],
-          where: { salesInvoiceId: { in: invoices.map((i: { id: string }) => i.id) } },
-          _count: { _all: true },
-        })
-      : [];
+    const invoiceIds = invoices.map((i: { id: string }) => i.id);
+    const [itemCounts, docExtras] = await Promise.all([
+      invoiceIds.length
+        ? prisma.salesInvoiceItem.groupBy({
+            by: ["salesInvoiceId"],
+            where: { salesInvoiceId: { in: invoiceIds } },
+            _count: { _all: true },
+          }).catch((err) => {
+            console.error("[bootstrap penjualan itemCounts]", err);
+            return [];
+          })
+        : Promise.resolve([]),
+      getDocumentExtrasMap("SalesInvoice", invoiceIds).catch((err) => {
+        console.error("[bootstrap penjualan docExtras]", err);
+        return new Map();
+      }),
+    ]);
     const itemCountById = new Map(
       itemCounts.map((r: { salesInvoiceId: string; _count: { _all: number } }) => [
         r.salesInvoiceId,
         r._count._all,
       ])
     );
-    const docExtras = await getDocumentExtrasMap("SalesInvoice", invoices.map((i: { id: string }) => i.id));
     return NextResponse.json({
       ...base,
       initialSalesGroups: salesGroups,
