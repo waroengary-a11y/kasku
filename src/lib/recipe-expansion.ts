@@ -129,3 +129,32 @@ export function estimateProductCost(
   }
   return total;
 }
+
+// Satu fungsi estimasi untuk Produk, Resep dan Pusat Harga.
+// Indeks bahan dibuat sekali per perubahan data, bukan per baris menu.
+export function catalogCostResolver(
+  products: ReadonlyArray<{ id: string; buyPrice: number }>,
+  recipes: RecipeMap,
+  conversions: Record<string, { conversionFactor: number }>,
+  stockAvgCosts: Record<string, number>,
+  latestPurchaseCosts: Record<string, number>,
+  scale: Record<string, number> = {},
+) {
+  const master = new Map(products.map(p => [p.id, p.buyPrice] as const));
+  const cache = new Map<string, number>();
+  function leaf(id: string) {
+    return resolveStockUnitCost({
+      avgCost: (stockAvgCosts[id] ?? 0) * (scale[id] ?? 1),
+      latestPurchaseCost: (latestPurchaseCosts[id] ?? 0) * (scale[id] ?? 1),
+      buyPrice: master.get(id),
+      conversionFactor: conversions[id]?.conversionFactor,
+    });
+  }
+  return (id: string) => {
+    const cached = cache.get(id);
+    if (cached !== undefined) return cached;
+    const cost = estimateProductCost(id, recipes, leaf);
+    cache.set(id, cost);
+    return cost;
+  };
+}

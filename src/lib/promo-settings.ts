@@ -30,20 +30,3 @@ export async function getCompanyPromoSettings(companyId: string): Promise<PromoS
     return DEFAULT_PROMO_SETTINGS;
   }
 }
-
-export async function saveCompanyPromoSettings(companyId: string, settings: PromoSettingsPayload) {
-  const jsonStr = JSON.stringify(settings);
-  // Tulis hanya bila berubah (hemat rows-written D1), pola sama
-  // saveChannelSettings.
-  const updated = await prisma.company.updateMany({
-    where: { id: companyId, planTier: { not: jsonStr } },
-    data: { planTier: jsonStr },
-  });
-  if (updated.count === 0) {
-    const exists = await prisma.company.findUnique({
-      where: { id: companyId },
-      select: { id: true },
-    });
-    if (!exists) throw new Error(`Company ${companyId} tidak ditemukan.`);
-  }
-}

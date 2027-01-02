@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
-import { getCompanyPromoSettings, saveCompanyPromoSettings, PromoSettingsPayload, DEFAULT_PROMO_SETTINGS } from "@/lib/promo-settings";
+import { getCompanyPromoSettings, DEFAULT_PROMO_SETTINGS } from "@/lib/promo-settings";
 
 export async function GET() {
   try {
@@ -15,18 +15,12 @@ export async function GET() {
   }
 }
 
-export async function POST(req: Request) {
+// Jangan izinkan klien lama menimpa blob ch_v2 dengan JSON promo.
+export async function POST() {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
-  try {
-    const body = (await req.json()) as PromoSettingsPayload;
-    await saveCompanyPromoSettings(session.companyId, body);
-    return NextResponse.json({ ok: true });
-  } catch (err: unknown) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Gagal menyimpan pengaturan promo." },
-      { status: 400 }
-    );
-  }
+  return NextResponse.json(
+    { error: "Penyimpanan promo lama dinonaktifkan. Buka Harga & Promo." },
+    { status: 410 }
+  );
 }

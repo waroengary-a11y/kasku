@@ -1,5 +1,6 @@
 "use client";
 
+import { catalogCostResolver } from "@/lib/recipe-expansion";
 import { useState, useMemo } from "react";
 import { ChefHat, Plus, Trash2, Search, ChevronDown, ChevronUp, Save, Info } from "lucide-react";
 import type { ProductUnitConversion, RecipeIngredient } from "@/lib/channel-settings";
@@ -89,35 +90,10 @@ export function ResepClient({
     return ing?.unit || conv?.stockUnit?.trim() || "unit";
   }
 
-  function getRecipeHpp(menuId: string, seen: Set<string>): number {
-    if (seen.has(menuId)) return 0;
-    const recipe = recipes[menuId];
-    if (!recipe || recipe.length === 0) return 0;
-    const nextSeen = new Set(seen).add(menuId);
-    return recipe.reduce(
-      (s, r) => s + getIngredientUnitCost(r.ingredientProductId, nextSeen) * (Number(r.qtyPerPortion) || 0),
-      0
-    );
-  }
-
-  function getIngredientUnitCost(ingId: string, seen: Set<string> = new Set()): number {
-    if (hasSavedRecipe(ingId)) return getRecipeHpp(ingId, seen);
-    const ing = initialProducts.find((p) => p.id === ingId);
-    if (!ing) return 0;
-    const conv = unitConversions[ingId];
-    if (conv && conv.conversionFactor > 0) {
-      // buyPrice is stored in the purchase unit. Always convert it here so
-      // recipes remain correct even when the conversion was added later.
-      return ing.buyPrice / conv.conversionFactor;
-    }
-    // Without a conversion, prefer the actual weighted stock cost and then
-    // the latest purchase cost before falling back to the product master.
-    const avg = stockAvgCosts[ingId] ?? 0;
-    if (avg > 0) return avg;
-    const latestPurchase = latestPurchaseCosts[ingId] ?? 0;
-    if (latestPurchase > 0) return latestPurchase;
-    return ing.buyPrice;
-  }
+  const getIngredientUnitCost = useMemo(
+    () => catalogCostResolver(initialProducts, recipes, unitConversions, stockAvgCosts, latestPurchaseCosts),
+    [initialProducts, recipes, unitConversions, stockAvgCosts, latestPurchaseCosts],
+  );
 
   function getDraft(menuId: string): RecipeIngredient[] {
     if (drafts[menuId]) return drafts[menuId];
@@ -154,9 +130,9 @@ export function ResepClient({
       const res = await fetch("/api/channel-settings", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ recipes: nextRecipes }),
+        body: JSON.stringify({ recipes: nextRecipes, _expected: { recipes } }),
       });
-      if (!res.ok) throw new Error("Gagal menyimpan");
+      if (!res.ok) throw new Error((await res.json()).error || "Gagal menyimpan");
       setRecipes(nextRecipes);
       setDrafts((prev) => { const n = { ...prev }; delete n[menuId]; return n; });
       setSavedMsg(menuId);

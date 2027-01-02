@@ -3,41 +3,22 @@ import { PusatHargaClient } from "@/components/PusatHargaClient";
 import { requirePageSession } from "@/lib/require-page-session";
 import { prisma } from "@/lib/prisma";
 import { getChannelSettings } from "@/lib/channel-settings-server";
+import { getCatalogCosts } from "@/lib/stock-cost";
+import { hasPagePermission } from "@/lib/permissions";
 
 export default async function PusatHargaPage() {
-  const { session, company } = await requirePageSession("products");
+  const { session, company, isOwner, permissions } = await requirePageSession("products");
 
-  const [products, channelSettings, stocks, latestPurchases] = await Promise.all([
+  const [products, channelSettings, costs] = await Promise.all([
     prisma.product.findMany({
       where: { companyId: company.id },
       orderBy: { name: "asc" },
     }),
     getChannelSettings(company.id),
-    prisma.warehouseStock.findMany({
-      where: { warehouse: { companyId: company.id } },
-      select: { productId: true, avgCost: true, qtyOnHand: true },
-    }),
-    prisma.stockMovement.findMany({
-      where: { sourceType: "PURCHASE", product: { companyId: company.id } },
-      orderBy: { movementDate: "desc" },
-      select: { productId: true, unitCost: true },
-    }),
+    getCatalogCosts(company.id),
   ]);
 
-  const stockAvgCosts: Record<string, number> = {};
-  for (const s of stocks) {
-    const avg = Number(s.avgCost);
-    if (avg > 0 && (!stockAvgCosts[s.productId] || Number(s.qtyOnHand) > 0)) {
-      stockAvgCosts[s.productId] = avg;
-    }
-  }
-
-  const latestPurchaseCosts: Record<string, number> = {};
-  for (const movement of latestPurchases) {
-    if (!(movement.productId in latestPurchaseCosts)) {
-      latestPurchaseCosts[movement.productId] = Number(movement.unitCost);
-    }
-  }
+  const { stockAvgCosts, latestPurchaseCosts } = costs;
 
   return (
     <AppShell companyName={company.name} userName={session.name} isDemo={company.isDemo}>
@@ -58,6 +39,8 @@ export default async function PusatHargaPage() {
         initialUnitConversions={channelSettings.unitConversions ?? {}}
         initialUpPrices={channelSettings.upPrices ?? {}}
         initialProductChannelVisibility={channelSettings.productChannelVisibility ?? {}}
+        canEditFees={isOwner || hasPagePermission(permissions, "channelSettings")}
+        initialFees={channelSettings.productPrices}
         initialStrikePromos={channelSettings.strikePromos ?? {}}
         stockAvgCosts={stockAvgCosts}
         latestPurchaseCosts={latestPurchaseCosts}

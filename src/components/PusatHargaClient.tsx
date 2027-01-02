@@ -1,5 +1,7 @@
 "use client";
 
+import { catalogCostResolver } from "@/lib/recipe-expansion";
+import type { ProductChannelPrice } from "@/lib/channel-settings";
 import { useMemo, useState } from "react";
 import { Search, Save, Tag, Info } from "lucide-react";
 import { CurrencyInput } from "@/components/CurrencyInput";
@@ -51,6 +53,8 @@ interface PusatHargaClientProps {
   initialUpPrices: Record<string, UpPriceEntry>;
   initialProductChannelVisibility?: ProductChannelVisibility;
   initialStrikePromos?: Record<string, number>;
+  canEditFees?: boolean;
+  initialFees?: ProductChannelPrice[];
   stockAvgCosts?: Record<string, number>;
   latestPurchaseCosts?: Record<string, number>;
 }
@@ -71,12 +75,50 @@ export function PusatHargaClient({
   initialUpPrices,
   initialProductChannelVisibility = {},
   initialStrikePromos = {},
+  initialFees = [],
+  canEditFees = false,
   stockAvgCosts = {},
   latestPurchaseCosts = {},
 }: PusatHargaClientProps) {
   const [products, setProducts] = useState<ProductItem[]>(initialProducts);
   const [upPrices, setUpPrices] = useState<Record<string, UpPriceEntry>>(initialUpPrices);
   const [strikePromos, setStrikePromos] = useState<Record<string, number>>(initialStrikePromos);
+  const [fees, setFees] = useState(initialFees);
+  const [savedFees, setSavedFees] = useState(initialFees);
+  const feeMap = (rows: ProductChannelPrice[]) => new Map(rows.map(row =>
+    [row.productId + ":" + row.channelId, row.fixedCommissionRp ?? 0] as const
+  ));
+  const amounts = useMemo(() => feeMap(fees), [fees]);
+  const originals = useMemo(() => feeMap(savedFees), [savedFees]);
+  function feeChanged(id: string) {
+    return CHANNEL_IDS.some(ch => (amounts.get(id + ":" + ch) || 0) !== (originals.get(id + ":" + ch) || 0));
+  }
+  function renderFees(id: string) {
+    if (!canEditFees) return null;
+    const active = CHANNEL_IDS.some(ch => amounts.get(id + ":" + ch));
+    return (
+      <details className="mt-2 text-xs font-medium text-slate-600">
+        <summary className="cursor-pointer text-blue-700">Potongan per porsi{active ? " • aktif" : ""}</summary>
+        <p className="my-2">Isi untuk menggantikan komisi %. Kosongkan untuk mengikuti skema.</p>
+        {CHANNEL_IDS.map(ch => (
+          <label key={ch} className="mb-2 block">
+            {VISIBILITY_CHANNEL_TITLES[ch]} (Rp)
+            <CurrencyInput className="mt-1 w-full rounded border border-slate-300 p-2"
+              placeholder="Ikuti skema" value={String(amounts.get(id + ":" + ch) || "")}
+              onValueChange={value => setFees(prev => {
+                const matches = (row: ProductChannelPrice) => row.productId === id && row.channelId === ch;
+                const price = prev.find(matches)?.price ?? 0;
+                const others = prev.filter(row => !matches(row));
+                const fixedCommissionRp = Number(value) || 0;
+                return price || fixedCommissionRp
+                  ? [...others, { productId: id, channelId: ch, price, fixedCommissionRp }]
+                  : others;
+              })} />
+          </label>
+        ))}
+      </details>
+    );
+  }
   const [showMigration, setShowMigration] = useState(false);
   const [migrating, setMigrating] = useState(false);
   const [migrationMsg, setMigrationMsg] = useState<string | null>(null);
@@ -93,33 +135,12 @@ export function PusatHargaClient({
 
   // Estimasi HPP dari resep (bertumpuk untuk sub-resep) — sama seperti
   // halaman Resep Menu, hanya untuk patokan saat menentukan harga.
-  function hasSavedRecipe(id: string): boolean {
-    return (recipes[id]?.length ?? 0) > 0;
-  }
-  function getRecipeHpp(menuId: string, seen: Set<string>): number {
-    if (seen.has(menuId)) return 0;
-    const recipe = recipes[menuId];
-    if (!recipe || recipe.length === 0) return 0;
-    const nextSeen = new Set(seen).add(menuId);
-    return recipe.reduce(
-      (s, r) => s + getIngredientUnitCost(r.ingredientProductId, nextSeen) * (Number(r.qtyPerPortion) || 0),
-      0
-    );
-  }
-  function getIngredientUnitCost(ingId: string, seen: Set<string> = new Set()): number {
-    if (hasSavedRecipe(ingId)) return getRecipeHpp(ingId, seen);
-    const ing = products.find((p) => p.id === ingId);
-    if (!ing) return 0;
-    const conv = unitConversions[ingId];
-    if (conv && conv.conversionFactor > 0) return ing.buyPrice / conv.conversionFactor;
-    const avg = stockAvgCosts[ingId] ?? 0;
-    if (avg > 0) return avg;
-    const latestPurchase = latestPurchaseCosts[ingId] ?? 0;
-    if (latestPurchase > 0) return latestPurchase;
-    return ing.buyPrice;
-  }
+  const getIngredientUnitCost = useMemo(
+    () => catalogCostResolver(products, recipes, unitConversions, stockAvgCosts, latestPurchaseCosts),
+    [products, recipes, unitConversions, stockAvgCosts, latestPurchaseCosts],
+  );
   function menuHpp(menuId: string): number {
-    return hasSavedRecipe(menuId) ? getRecipeHpp(menuId, new Set()) : 0;
+    return getIngredientUnitCost(menuId);
   }
 
   const menus = useMemo(
@@ -163,7 +184,7 @@ export function PusatHargaClient({
     return CHANNEL_IDS.some((ch) => draft[ch] !== (saved[ch] !== false));
   }
   function isDirty(p: ProductItem) {
-    if (isVisibilityDirty(p)) return true;
+    if (isVisibilityDirty(p) || feeChanged(p.id)) return true;
     const d = drafts[p.id];
     if (!d) return false;
     const per = normalizeUpPriceEntry(upPrices[p.id]);
@@ -199,34 +220,12 @@ export function PusatHargaClient({
   }, [products, strikePromos, upPrices]);
 
   async function migrateStrikePromos() {
-    if (migrating || migrationPlan.eligible.length === 0) return;
+    if (migrating || saving || dirtyMenus.length || !canEditFees || !migrationPlan.eligible.length) return;
     setMigrating(true);
     setError("");
     setMigrationMsg(null);
-    const succeeded: { product: ProductItem; coret: number }[] = [];
-    const failed: string[] = [];
+    const succeeded = migrationPlan.eligible;
     try {
-      // 1) Harga Dasar per menu dulu; coret menu yang gagal tidak disentuh.
-      for (const item of migrationPlan.eligible) {
-        try {
-          const res = await fetch(`/api/products/${item.product.id}`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ sellPrice: item.coret }),
-          });
-          if (!res.ok) {
-            const data = await res.json().catch(() => ({}));
-            throw new Error(data.error || "gagal menyimpan Harga Dasar");
-          }
-          succeeded.push(item);
-        } catch (e) {
-          failed.push(`${item.product.name} (${e instanceof Error ? e.message : "gagal"})`);
-        }
-      }
-      if (succeeded.length === 0) {
-        throw new Error(`Migrasi gagal semua: ${failed.join(", ")}`);
-      }
-      // 2) Harga UP = harga normal lama.
       const nextUpPrices: Record<string, UpPriceEntry> = { ...upPrices };
       for (const item of succeeded) {
         nextUpPrices[item.product.id] = {
@@ -235,33 +234,21 @@ export function PusatHargaClient({
           shopeefood: item.product.sellPrice,
         };
       }
-      let res = await fetch("/api/channel-settings", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ upPrices: nextUpPrices }),
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(
-          (data.error || "Gagal menyimpan Harga UP.") +
-            " Harga Dasar sudah berubah; harga coret belum dikosongkan, coba migrasi lagi."
-        );
-      }
-      // 3) Baru kosongkan harga coret menu yang berhasil (kirim map lengkap).
       const nextStrikePromos = { ...strikePromos };
       for (const item of succeeded) delete nextStrikePromos[item.product.id];
-      res = await fetch("/api/channel-settings", {
+      const res = await fetch("/api/catalog-prices", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ strikePromos: nextStrikePromos }),
+        body: JSON.stringify({
+          _expected: { upPrices, strikePromos },
+          _prices: succeeded.map(({ product, coret }) => ({
+            id: product.id, before: product.sellPrice, after: coret,
+          })),
+          upPrices: nextUpPrices,
+          strikePromos: nextStrikePromos,
+        }),
       });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(
-          (data.error || "Gagal mengosongkan harga coret.") +
-            " Dasar/UP sudah tersimpan; kosongkan harga coret manual di Diskon & Promo."
-        );
-      }
+      if (!res.ok) throw new Error((await res.json()).error || "Migrasi dibatalkan.");
       setProducts((prev) =>
         prev.map((p) => {
           const hit = succeeded.find((x) => x.product.id === p.id);
@@ -275,10 +262,7 @@ export function PusatHargaClient({
       const skippedText = migrationPlan.skipped.length
         ? ` Dilewati: ${migrationPlan.skipped.map((x) => `${x.name} (${x.reason})`).join(", ")}.`
         : "";
-      const failedText = failed.length ? ` Gagal: ${failed.join(", ")}.` : "";
-      setMigrationMsg(
-        `Migrasi selesai: ${succeeded.length} menu dipindah dari harga coret ke Pusat Harga.${skippedText}${failedText}`
-      );
+      setMigrationMsg(`Migrasi selesai untuk ${succeeded.length} menu.${skippedText}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Migrasi harga coret gagal.");
     } finally {
@@ -288,27 +272,20 @@ export function PusatHargaClient({
 
 
   async function saveAll() {
-    if (dirtyMenus.length === 0 || saving) return;
+    if (dirtyMenus.length === 0 || saving || migrating) return;
     setSaving(true);
     setError("");
     setSavedMsg(null);
     try {
       const nextUpPrices: Record<string, UpPriceEntry> = { ...upPrices };
       const nextVisibility: ProductChannelVisibility = { ...visibility };
+      const changes: { id: string; before: number; after: number }[] = [];
       const nextProducts = [...products];
       for (const p of dirtyMenus) {
         const d = draftOf(p);
         const dasar = Number(d.dasar || 0);
         if (dasar !== p.sellPrice) {
-          const res = await fetch(`/api/products/${p.id}`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ sellPrice: dasar }),
-          });
-          if (!res.ok) {
-            const data = await res.json().catch(() => ({}));
-            throw new Error(data.error || `Gagal menyimpan Harga Dasar ${p.name}.`);
-          }
+          changes.push({ id: p.id, before: p.sellPrice, after: dasar });
           const idx = nextProducts.findIndex((x) => x.id === p.id);
           if (idx >= 0) nextProducts[idx] = { ...nextProducts[idx], sellPrice: dasar };
         }
@@ -329,15 +306,22 @@ export function PusatHargaClient({
         if (Object.keys(hidden).length > 0) nextVisibility[p.id] = hidden;
         else delete nextVisibility[p.id];
       }
-      const res = await fetch("/api/channel-settings", {
+      const changedFees = canEditFees && dirtyMenus.some(p => feeChanged(p.id));
+      const res = await fetch("/api/catalog-prices", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ upPrices: nextUpPrices, productChannelVisibility: nextVisibility }),
+        body: JSON.stringify({
+          _prices: changes,
+          _expected: { upPrices, productChannelVisibility: visibility, ...(changedFees && { productPrices: savedFees }) },
+          upPrices: nextUpPrices, productChannelVisibility: nextVisibility,
+          ...(changedFees && { productPrices: fees }),
+        }),
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         throw new Error(data.error || "Gagal menyimpan Harga UP / visibilitas menu.");
       }
+      if (changedFees) setSavedFees(fees);
       setProducts(nextProducts);
       setUpPrices(nextUpPrices);
       setVisibility(nextVisibility);
@@ -403,7 +387,7 @@ export function PusatHargaClient({
   }
 
   return (
-    <div className="space-y-4 pb-24">
+    <fieldset disabled={saving || migrating} className="min-w-0 space-y-4 pb-24">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
@@ -411,10 +395,8 @@ export function PusatHargaClient({
           </h1>
           <p className="text-sm text-slate-500 mt-0.5 max-w-2xl">
             Atur <b>Harga Dasar</b> dan <b>Harga UP per channel</b> semua menu yang dijual dari satu tempat.
-            Offline tampil UP tertinggi dengan coret/diskon otomatis ke Harga Dasar; GoFood/GrabFood/ShopeeFood
-            harga fix sesuai UP masing-masing (UP kosong = ikut Harga Dasar).
-            Toggle kecil di samping harga mengatur menu tampil/sembunyi per channel di kasir
-            (Offline juga berlaku untuk self order); harga redup berarti sembunyi di channel itu.
+            Harga dasar berlaku di kasir dan self order. Isi UP per platform untuk harga online.
+            Gunakan sakelar untuk mengatur ketersediaan menu.
           </p>
         </div>
         <button
@@ -440,13 +422,19 @@ export function PusatHargaClient({
         <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-sm text-emerald-700">{migrationMsg}</div>
       )}
 
-      {migrationPlan.eligible.length > 0 && (
+      {migrationPlan.skipped.length > 0 && (
+        <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+          Promo lama tetap berlaku untuk {migrationPlan.skipped.map(x => x.name + " (" + x.reason + ")").join(", ")}.
+          Tinjau di Diskon &amp; Promo sebelum mengubah harga.
+        </p>
+      )}
+      {canEditFees && migrationPlan.eligible.length > 0 && (
         <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-amber-900">
               <b>{migrationPlan.eligible.length} menu</b> masih memakai harga coret lama. Selama coret aktif,
               Harga UP menu itu tidak kepakai. Pindahkan ke Pusat Harga: Harga Dasar jadi harga coret,
-              Harga UP jadi harga normal lama.
+              Harga online akan berubah menjadi harga normal lama. Simpan suntingan sebelum migrasi.
             </p>
             <button
               type="button"
@@ -489,7 +477,7 @@ export function PusatHargaClient({
                 <button
                   type="button"
                   onClick={migrateStrikePromos}
-                  disabled={migrating}
+                disabled={migrating || saving || dirtyMenus.length > 0}
                   className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-600 text-white text-sm font-bold hover:bg-amber-700 disabled:opacity-50"
                 >
                   {migrating ? "Memigrasi..." : `Ya, migrasi ${migrationPlan.eligible.length} menu sekarang`}
@@ -540,6 +528,7 @@ export function PusatHargaClient({
                   <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-700">Belum disimpan</span>
                 )}
               </div>
+              {renderFees(p.id)}
               {hpp > 0 && (
                 <div className="text-xs text-slate-500">
                   HPP {money(Math.round(hpp))} • <span className={`font-semibold ${dasar - hpp >= 0 ? "text-emerald-600" : "text-rose-600"}`}>Laba offline {money(Math.round(dasar - hpp))}</span>
@@ -585,6 +574,7 @@ export function PusatHargaClient({
                   <td className="px-4 py-3">
                     <div className="font-semibold text-slate-900">{p.name}</div>
                     <div className="text-xs text-slate-400 font-mono">{p.sku}</div>
+                    {renderFees(p.id)}
                   </td>
                   <td className="px-4 py-3 text-right text-slate-600">
                     {hpp > 0 ? money(Math.round(hpp)) : <span className="text-slate-300">—</span>}
@@ -633,6 +623,6 @@ export function PusatHargaClient({
           </button>
         </div>
       )}
-    </div>
+    </fieldset>
   );
 }

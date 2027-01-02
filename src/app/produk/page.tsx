@@ -3,11 +3,13 @@ import { ProductsClient } from "@/components/ProductsClient";
 import { requirePageSession } from "@/lib/require-page-session";
 import { prisma } from "@/lib/prisma";
 import { getChannelSettings } from "@/lib/channel-settings-server";
+import { getCatalogCosts } from "@/lib/stock-cost";
+import { hasPagePermission } from "@/lib/permissions";
 
 export default async function ProductsPage() {
-  const { session, company } = await requirePageSession("products");
+  const { session, company, isOwner, permissions } = await requirePageSession("products");
 
-  const [products, categories, accounts, channelSettings] = await Promise.all([
+  const [products, categories, accounts, channelSettings, costs] = await Promise.all([
     prisma.product.findMany({
       where: { companyId: company.id },
       include: { category: true },
@@ -23,11 +25,17 @@ export default async function ProductsPage() {
       orderBy: { code: "asc" },
     }),
     getChannelSettings(company.id),
+    getCatalogCosts(company.id),
   ]);
 
   return (
     <AppShell companyName={company.name} userName={session.name} isDemo={company.isDemo}>
       <ProductsClient
+        {...costs}
+        canEditRecipes={isOwner || hasPagePermission(permissions, "recipes")}
+        canEditConversions={isOwner || hasPagePermission(permissions, "conversions")}
+        canEditMinimum={isOwner || hasPagePermission(permissions, "inventory")}
+        initialMinStocks={channelSettings.minStocks ?? {}}
         initialProducts={products.map((p) => ({
           id: p.id,
           imageKey: p.imageKey,

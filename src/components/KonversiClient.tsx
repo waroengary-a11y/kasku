@@ -113,9 +113,9 @@ export function KonversiClient({
       const res = await fetch("/api/channel-settings", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ unitConversions: nextConversions }),
+        body: JSON.stringify({ unitConversions: nextConversions, _expected: { unitConversions: conversions } }),
       });
-      if (!res.ok) throw new Error("Gagal menyimpan");
+      if (!res.ok) throw new Error((await res.json()).error || "Gagal menyimpan");
 
       setConversions(nextConversions);
       setDrafts((prev) => {
@@ -141,9 +141,9 @@ export function KonversiClient({
       const res = await fetch("/api/channel-settings", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ unitConversions: nextConversions }),
+        body: JSON.stringify({ unitConversions: nextConversions, _expected: { unitConversions: conversions } }),
       });
-      if (!res.ok) throw new Error("Gagal");
+      if (!res.ok) throw new Error((await res.json()).error || "Gagal menyimpan");
       setConversions(nextConversions);
       setDrafts((prev) => {
         const n = { ...prev };

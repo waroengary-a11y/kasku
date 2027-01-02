@@ -1,10 +1,12 @@
+import { AppShell } from "@/components/AppShell";
+import { hasPagePermission } from "@/lib/permissions";
 import { requirePageSession } from "@/lib/require-page-session";
 import { prisma } from "@/lib/prisma";
 import { getChannelSettings } from "@/lib/channel-settings-server";
 import { ChannelSettingsClient } from "@/components/ChannelSettingsClient";
 
 export default async function PengaturanPromoPage() {
-  const { company } = await requirePageSession("channelSettings");
+  const { company, session, isOwner, permissions } = await requirePageSession("channelSettings");
 
   const [products, settings] = await Promise.all([
     prisma.product.findMany({
@@ -16,7 +18,9 @@ export default async function PengaturanPromoPage() {
   ]);
 
   return (
+    <AppShell companyName={company.name} userName={session.name} isDemo={company.isDemo} isOwner={isOwner}>
     <ChannelSettingsClient
+      canEditProducts={isOwner || hasPagePermission(permissions, "products")}
       initialSettings={settings}
       products={products.map((p) => ({
         id: p.id,
@@ -28,5 +32,6 @@ export default async function PengaturanPromoPage() {
         categoryName: p.category?.name ?? "Lainnya",
       }))}
     />
+    </AppShell>
   );
 }

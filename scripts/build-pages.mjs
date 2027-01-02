@@ -145,6 +145,7 @@ const required = [
   "laporan/penjualan-per-item/index.html",
   "laporan/penjualan-per-pelanggan/index.html",
   "produk/index.html",
+  "produk/variasi/index.html",
   "pusat-harga/index.html",
   "resep/index.html",
   "pengaturan/index.html",

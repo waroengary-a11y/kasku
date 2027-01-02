@@ -13,6 +13,7 @@ export function PaymentMappingClient({
   initialMappings: Record<string, string>;
 }) {
   const [mappings, setMappings] = useState<Record<string, string>>(initialMappings);
+  const [saved, setSaved] = useState(initialMappings);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -25,10 +26,11 @@ export function PaymentMappingClient({
       const response = await fetch("/api/channel-settings", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ paymentAccountMappings: mappings }),
+        body: JSON.stringify({ paymentAccountMappings: mappings, _expected: { paymentAccountMappings: saved } }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Gagal menyimpan pemetaan.");
+      setSaved(mappings);
       setMessage("Pemetaan akun pembayaran berhasil disimpan.");
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : "Gagal menyimpan pemetaan.");

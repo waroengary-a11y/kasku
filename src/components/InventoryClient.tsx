@@ -212,13 +212,18 @@ export function InventoryClient({
     } else {
       delete next[productId];
     }
-    setMinStocks(next);
-    setEditingMinId(null);
-    await fetch("/api/channel-settings", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ minStocks: next }),
-    });
+    try {
+      const result = await fetch("/api/channel-settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ minStocks: next, _expected: { minStocks } }),
+      });
+      if (!result.ok) throw new Error((await result.json()).error || "Gagal menyimpan stok minimum.");
+      setMinStocks(next);
+      setEditingMinId(null);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Gagal menyimpan stok minimum.");
+    }
   }
 
   const summary = summarizeStocks(

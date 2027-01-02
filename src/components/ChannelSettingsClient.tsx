@@ -1,16 +1,16 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
+import { usePathname } from "next/navigation";
 import {
-  ArrowLeft, Check, ChevronDown, ChevronRight, GripVertical, Info, Layers,
-  Percent, Plus, Save, Search, Settings2, Sparkles, Tag, Trash2, TrendingDown, Zap,
+  Check, ChevronDown, ChevronRight, GripVertical, Info,
+  Percent, Plus, Save, Search, Sparkles, Tag, Trash2, TrendingDown, Zap,
 } from "lucide-react";
-import Link from "next/link";
 import {
   ChannelSettingsPayload, ChannelCommission, CalcScheme, PromoStep,
   PromoStepType, ChannelId, CHANNEL_IDS, CHANNEL_META, MenuVariantGroup,
   calculateNetRevenue, DEFAULT_CHANNEL_SETTINGS, DEFAULT_SCHEMES,
-  formatUpPriceSummary, getUpPriceForChannel, hasUpPrice,
+  formatUpPriceSummary, hasUpPrice,
   stripVariantOptionChannelVisibility,
 } from "@/lib/channel-settings";
 import { ChannelLogo } from "@/components/ChannelLogo";
@@ -26,7 +26,6 @@ const fmtIDR = (n: number) =>
 const STEP_TYPE_OPTIONS: { value: PromoStepType; label: string; desc: string }[] = [
   { value: "diskon_merchant",  label: "Diskon Merchant",    desc: "Diskon ditanggung merchant, mengurangi penerimaan" },
   { value: "diskon_platform",  label: "Diskon Platform",    desc: "Ditanggung platform, TIDAK mengurangi penerimaan merchant" },
-  { value: "diskon_bersama",   label: "Diskon Bersama",     desc: "Sebagian ditanggung merchant, sebagian platform" },
   { value: "komisi_pct",       label: "Komisi Aplikasi (%)", desc: "Potongan persentase komisi platform" },
   { value: "biaya_tetap",      label: "Biaya Tetap (Rp)",   desc: "Biaya tetap per transaksi (Rp)" },
   { value: "subsidi_ongkir",   label: "Subsidi Ongkir",     desc: "Subsidi ongkir yang ditanggung merchant" },
@@ -39,14 +38,33 @@ function nanoid6() {
 export function ChannelSettingsClient({
   initialSettings,
   products,
+  canEditProducts = false,
 }: {
   initialSettings: ChannelSettingsPayload;
   products: ProductRow[];
+  canEditProducts?: boolean;
 }) {
   const [settings, setSettings] = useState<ChannelSettingsPayload>(initialSettings);
   const [savedSettings, setSavedSettings] = useState<ChannelSettingsPayload>(initialSettings);
   const settingsDirty = JSON.stringify(settings) !== JSON.stringify(savedSettings);
-  const [activeTab, setActiveTab] = useState<"channels" | "prices" | "variants" | "schemes" | "promo" | "simulator">("channels");
+  const variantsOnly = usePathname()?.replace(/\/+$/, "") === "/produk/variasi";
+  const [section, setSection] = useState<"channels" | "promo" | "simulator">("promo");
+  const activeTab = variantsOnly ? "variants" : section;
+  useEffect(() => {
+    const sync = () => {
+      const id = window.location.hash.slice(1);
+      setSection(id === "channels" || id === "simulator" ? id : "promo");
+    };
+    sync();
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+  }, []);
+  useEffect(() => {
+    if (!settingsDirty) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [settingsDirty]);
   const [saving, setSaving] = useState(false);
   const [savedOk, setSavedOk] = useState(false);
   const [error, setError] = useState("");
@@ -66,16 +84,20 @@ export function ChannelSettingsClient({
     if (!settingsDirty) return; // simpan hanya bila berubah (hemat D1)
     setSaving(true); setError(""); setSavedOk(false);
     try {
-      // Tampil per channel cukup di grup: channelVisibility lama
-      // per opsi dibersihkan dari data yang disimpan.
-      const payload = {
-        ...settings,
-        variantGroups: stripVariantOptionChannelVisibility(settings.variantGroups),
-      };
+      const keys = [
+        "channels", "schemes", "productPrices", "strikePromos", "variantGroups", "productVariants"] as const;
+      const changed = keys.filter(k => JSON.stringify(settings[k]) !== JSON.stringify(savedSettings[k]));
+      const payload = { ...settings };
+      if (changed.includes("variantGroups")) {
+        payload.variantGroups = stripVariantOptionChannelVisibility(settings.variantGroups);
+      }
       const res = await fetch("/api/channel-settings", {
-        method: "POST",
+        method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          ...Object.fromEntries(changed.map(k => [k, payload[k]])),
+          _expected: Object.fromEntries(changed.map(k => [k, savedSettings[k]])),
+        }),
       });
       if (!res.ok) {
         const d = await res.json().catch(() => ({}));
@@ -198,30 +220,35 @@ export function ChannelSettingsClient({
     );
   }, [products, searchProduct]);
 
-  const TABS = [
-    { id: "channels",  label: "Komisi Channel",    icon: <Settings2 className="w-4 h-4" /> },
-    { id: "prices",    label: "Harga & Pot. Tetap", icon: <Tag className="w-4 h-4" /> },
-    { id: "variants",  label: "Variasi Menu",      icon: <Layers className="w-4 h-4" /> },
-    { id: "schemes",   label: "Skema Perhitungan", icon: <Zap className="w-4 h-4" /> },
-    { id: "promo",     label: "Diskon & Promo",    icon: <Sparkles className="w-4 h-4" /> },
-    { id: "simulator", label: "Simulator",         icon: <TrendingDown className="w-4 h-4" /> },
+  const tabs = [
+    { id: "promo", label: "Diskon & Promo" },
+    { id: "channels", label: "Komisi Platform" },
+    { id: "simulator", label: "Simulator" },
   ] as const;
 
   return (
-    <div className="space-y-5 max-w-5xl mx-auto pb-20">
+    <fieldset disabled={saving} className="min-w-0 space-y-5 pb-20">
+      {!variantsOnly && !canEditProducts && (
+        <a className="text-sm font-semibold text-blue-700" href="/produk/variasi">Variasi Menu →</a>
+      )}
+      {!variantsOnly && (
+        <nav aria-label="Harga dan promo" className="flex gap-1 overflow-x-auto rounded-xl bg-slate-100 p-1">
+          {canEditProducts && (
+            <a href="/pusat-harga" className="whitespace-nowrap rounded-lg px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-white/60">Pusat Harga</a>
+          )}
+          {tabs.map(t => (
+            <a key={t.id} href={"#" + t.id} aria-current={activeTab === t.id ? "page" : undefined}
+              className={`whitespace-nowrap rounded-lg px-3 py-2 text-xs font-semibold ${activeTab === t.id ? "bg-white text-blue-700 shadow-sm" : "text-slate-600 hover:bg-white/60"}`}>
+              {t.label}
+            </a>
+          ))}
+        </nav>
+      )}
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <Link prefetch={false} href="/pengaturan" className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition">
-              <ArrowLeft className="w-5 h-5" />
-            </Link>
-            <h1 className="text-2xl font-bold text-slate-900">Pengaturan Penjualan & Channel</h1>
-          </div>
-          <p className="text-sm text-slate-500 mt-1 ml-8">
-            Komisi platform, skema perhitungan, program promo, dan simulasi keuntungan. Harga Dasar & Harga UP diatur di Pusat Harga.
-          </p>
-        </div>
+        <h1 className="text-xl font-bold text-slate-900">
+          {variantsOnly ? "Variasi Menu" : tabs.find(t => t.id === activeTab)?.label}
+        </h1>
         <button
           type="button" onClick={handleSave} disabled={saving || !settingsDirty}
           className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 text-white font-semibold text-sm hover:bg-blue-700 shadow-md active:scale-95 transition disabled:opacity-50"
@@ -232,24 +259,6 @@ export function ChannelSettingsClient({
 
       {error && <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm">{error}</div>}
 
-      {/* Tabs */}
-      <div className="flex gap-1 p-1 bg-slate-100 rounded-xl overflow-x-auto">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            onClick={() => setActiveTab(t.id as typeof activeTab)}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition ${
-              activeTab === t.id ? "bg-white text-blue-700 shadow-sm" : "text-slate-600 hover:text-slate-900 hover:bg-white/60"
-            }`}
-          >
-            {t.icon}{t.label}
-          </button>
-        ))}
-      </div>
-
-      {/* ═══════════════════════════════════════════════════════════
-          TAB 1: KOMISI & MARKUP PER CHANNEL
-      ═══════════════════════════════════════════════════════════ */}
       {activeTab === "channels" && (
         <div className="space-y-4">
           {settings.channels.map((ch, idx) => {
@@ -287,26 +296,9 @@ export function ChannelSettingsClient({
                       className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-bold"
                     />
                   </div>
-                  {/* Harga online: Pusat Harga */}
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">Harga Online</label>
-                    <div className="px-3 py-2 border border-dashed border-slate-300 rounded-lg text-xs text-slate-500 bg-slate-50">
-                      Diatur di <Link prefetch={false} href="/pusat-harga" className="font-bold text-blue-600 hover:underline">Pusat Harga</Link> (Harga UP)
-                    </div>
-                    <span className="text-[10px] text-slate-400">Markup % lama tidak lagi dipakai</span>
-                  </div>
-                  {/* Dasar Komisi */}
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">Dasar Pengenaan Komisi</label>
-                    <select
-                      value={ch.commissionBase}
-                      onChange={(e) => updateChannel(idx, { commissionBase: e.target.value as "after_discount" | "before_discount" })}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-semibold"
-                    >
-                      <option value="after_discount">Harga setelah diskon</option>
-                      <option value="before_discount">Harga sebelum diskon</option>
-                    </select>
-                  </div>
+                  <p className="col-span-full text-xs text-slate-500">
+                    Dasar komisi mengikuti urutan diskon dan komisi pada skema yang dipilih.
+                  </p>
                 </div>
 
                 {/* Skema Default */}
@@ -321,32 +313,23 @@ export function ChannelSettingsClient({
                   </select>
                 </div>
 
-                {/* Preview net revenue */}
-                {ch.commissionPct > 0 && (
-                  <div className="bg-slate-50 rounded-xl p-3 text-xs text-slate-600 border border-slate-200">
-                    <span className="font-semibold">Contoh:</span> Harga jual Rp 20.000 →{" "}
-                    Komisi {ch.commissionPct}% = {fmtIDR(Math.round(20000 * ch.commissionPct / 100))}{" "}
-                    + Biaya tetap {fmtIDR(ch.fixedFeePerOrder)} →{" "}
-                    <span className="font-bold text-emerald-700">Net ~{fmtIDR(20000 - Math.round(20000 * ch.commissionPct / 100) - ch.fixedFeePerOrder)}</span>
-                  </div>
-                )}
               </div>
             );
           })}
         </div>
       )}
 
-      {/* ═══════════════════════════════════════════════════════════
-          TAB 2: HARGA DASAR/UP (read-only) + POTONGAN TETAP PER PORSI
-      ═══════════════════════════════════════════════════════════ */}
-      {activeTab === "prices" && (
+      {activeTab === "channels" && canEditProducts && (
+        <a href="/pusat-harga" className="inline-block text-sm font-semibold text-blue-700">
+          Atur potongan tetap per porsi di Pusat Harga →
+        </a>
+      )}
+      {activeTab === "channels" && !canEditProducts && (
         <div className="space-y-4">
           <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 flex gap-2 text-xs text-blue-700">
             <Info className="w-4 h-4 flex-shrink-0 mt-0.5" />
             <span>
-              <strong>Harga Dasar & Harga UP</strong> diatur di{" "}
-              <Link prefetch={false} href="/pusat-harga" className="font-bold underline">Pusat Harga</Link> — offline pelanggan
-              membayar Harga Dasar (UP didiskon otomatis), di GoFood/GrabFood/ShopeeFood berlaku Harga UP penuh.{" "}
+              Harga dasar dan harga online ditampilkan sebagai referensi.{" "}
               <strong>Pot. Tetap (Rp):</strong> isi jika produk ini memiliki potongan tetap per porsi (misal Rp 2.000) yang menggantikan komisi % global channel.
             </span>
           </div>
@@ -420,11 +403,9 @@ export function ChannelSettingsClient({
         </div>
       )}
 
-      {/* ═══════════════════════════════════════════════════════════
-          TAB 3: SKEMA PERHITUNGAN
-      ═══════════════════════════════════════════════════════════ */}
-      {activeTab === "schemes" && (
-        <div className="space-y-4">
+      {activeTab === "channels" && (
+        <details className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+          <summary className="cursor-pointer text-sm font-bold text-slate-800">Lanjutan · Skema perhitungan</summary>
           <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex gap-2 text-xs text-amber-700">
             <Info className="w-4 h-4 flex-shrink-0 mt-0.5" />
             <span>Skema menentukan <strong>urutan potongan</strong>. Urutan berbeda menghasilkan penerimaan bersih yang berbeda. Diskon yang ditanggung <em>platform</em> tidak mengurangi pendapatan merchant.</span>
@@ -478,6 +459,9 @@ export function ChannelSettingsClient({
                             }}
                             className="text-sm font-semibold text-slate-700 bg-transparent border-0 focus:outline-none w-full"
                           >
+                            {step.type === "diskon_bersama" && (
+                              <option value="diskon_bersama" disabled>Diskon bersama (tidak aktif)</option>
+                            )}
                             {STEP_TYPE_OPTIONS.map((o) => (
                               <option key={o.value} value={o.value}>{o.label}</option>
                             ))}
@@ -519,7 +503,7 @@ export function ChannelSettingsClient({
           >
             <Plus className="w-4 h-4" /> Tambah Skema Perhitungan Baru
           </button>
-        </div>
+        </details>
       )}
 
       {/* ═══════════════════════════════════════════════════════════
@@ -532,7 +516,7 @@ export function ChannelSettingsClient({
               <Tag className="w-5 h-5 text-rose-500" />
               <div>
                 <h2 className="font-bold text-slate-900">Harga Coret Per Produk</h2>
-                <p className="text-xs text-slate-500">Harga promo yang ditampilkan di kasir (semua channel). Harga coret menang atas Harga UP — menu yang punya keduanya UP-nya tidak jalan.</p>
+                <p className="text-xs text-amber-800">Harga promo berlaku di semua channel dan menggantikan harga UP sampai dikosongkan. Tinjau harga online sebelum menyimpan.</p>
               </div>
               <span className="ml-auto text-xs font-semibold bg-rose-50 text-rose-700 px-3 py-1 rounded-full border border-rose-200">
                 {Object.keys(settings.strikePromos).length} aktif
@@ -980,6 +964,6 @@ export function ChannelSettingsClient({
           </div>
         );
       })()}
-    </div>
+    </fieldset>
   );
 }

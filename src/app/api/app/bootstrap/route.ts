@@ -24,7 +24,7 @@ import {
 } from "@/lib/payment-extras";
 import { getRecentCashierShifts } from "@/lib/cashier-shifts";
 import { getTrialBalance } from "@/lib/accounting";
-import { getLatestPurchaseCostsByProduct, getLatestPurchaseCostsByStock, stockCostKey } from "@/lib/stock-cost";
+import { getCatalogCosts, getLatestPurchaseCostsByStock, stockCostKey } from "@/lib/stock-cost";
 import { resolveStockUnitCost } from "@/lib/recipe-expansion";
 import {
   DEFAULT_EMPLOYEE_PERMISSIONS,
@@ -1032,19 +1032,6 @@ async function stage3Bootstrap(
 // cache saldo (sama seperti SSR) — bukan tulisan bisnis.
 // ---------------------------------------------------------------------
 
-type StockRow = { productId: string; avgCost: unknown; qtyOnHand: unknown };
-
-function stockAvgCostsOf(stocks: StockRow[]) {
-  const stockAvgCosts: Record<string, number> = {};
-  for (const s of stocks) {
-    const avg = Number(s.avgCost);
-    if (avg > 0 && (!stockAvgCosts[s.productId] || Number(s.qtyOnHand) > 0)) {
-      stockAvgCosts[s.productId] = avg;
-    }
-  }
-  return stockAvgCosts;
-}
-
 async function stage4Bootstrap(
   screen: Screen,
   id: string,
@@ -1109,7 +1096,7 @@ async function stage4Bootstrap(
   }
 
   if (screen === "produk") {
-    const [products, categories, accounts, channelSettings] = await Promise.all([
+    const [products, categories, accounts, channelSettings, costs] = await Promise.all([
       prisma.product.findMany({ where: { companyId }, include: { category: true }, orderBy: { name: "asc" } }),
       prisma.productCategory.findMany({ where: { companyId }, orderBy: { name: "asc" } }),
       prisma.account.findMany({
@@ -1118,6 +1105,7 @@ async function stage4Bootstrap(
         orderBy: { code: "asc" },
       }),
       getChannelSettings(companyId),
+      getCatalogCosts(companyId),
     ]);
     return NextResponse.json({
       ...base,
@@ -1136,6 +1124,11 @@ async function stage4Bootstrap(
       })),
       initialCategories: categories,
       accounts,
+      ...costs,
+      canEditRecipes: base.isOwner || hasPagePermission(base.permissions, "recipes"),
+      canEditConversions: base.isOwner || hasPagePermission(base.permissions, "conversions"),
+      canEditMinimum: base.isOwner || hasPagePermission(base.permissions, "inventory"),
+      initialMinStocks: channelSettings.minStocks ?? {},
       initialUnitConversions: channelSettings.unitConversions ?? {},
       initialRecipes: channelSettings.recipes ?? {},
       initialUpPrices: channelSettings.upPrices ?? {},
@@ -1143,33 +1136,12 @@ async function stage4Bootstrap(
   }
 
   if (screen === "pusat-harga" || screen === "resep" || screen === "konversi") {
-    const [products, channelSettings, stocks, latestPurchases] = await Promise.all([
+    const [products, channelSettings, costs] = await Promise.all([
       prisma.product.findMany({ where: { companyId }, orderBy: { name: "asc" } }),
       getChannelSettings(companyId),
-      prisma.warehouseStock.findMany({
-        where: { warehouse: { companyId } },
-        select: { productId: true, avgCost: true, qtyOnHand: true },
-      }),
-      screen === "pusat-harga"
-        ? prisma.stockMovement.findMany({
-            where: { sourceType: "PURCHASE", product: { companyId } },
-            orderBy: { movementDate: "desc" },
-            select: { productId: true, unitCost: true },
-          })
-        : getLatestPurchaseCostsByProduct(companyId),
+      getCatalogCosts(companyId),
     ]);
-    const stockAvgCosts = stockAvgCostsOf(stocks);
-    let latestPurchaseCosts: Record<string, number>;
-    if (screen === "pusat-harga") {
-      latestPurchaseCosts = {};
-      for (const movement of latestPurchases as Array<{ productId: string; unitCost: unknown }>) {
-        if (!(movement.productId in latestPurchaseCosts)) {
-          latestPurchaseCosts[movement.productId] = Number(movement.unitCost);
-        }
-      }
-    } else {
-      latestPurchaseCosts = Object.fromEntries(latestPurchases as Map<string, number>);
-    }
+    const { stockAvgCosts, latestPurchaseCosts } = costs;
     type P = {
       id: string; name: string; sku: string; unit: string; buyPrice: unknown;
       sellPrice: unknown; isPurchased: boolean; isSold: boolean;
@@ -1188,6 +1160,8 @@ async function stage4Bootstrap(
         initialUnitConversions: channelSettings.unitConversions ?? {},
         initialUpPrices: channelSettings.upPrices ?? {},
         initialProductChannelVisibility: channelSettings.productChannelVisibility ?? {},
+        canEditFees: base.isOwner || hasPagePermission(base.permissions, "channelSettings"),
+        initialFees: channelSettings.productPrices,
         initialStrikePromos: channelSettings.strikePromos ?? {},
         stockAvgCosts,
         latestPurchaseCosts,
@@ -1273,10 +1247,9 @@ async function stage4Bootstrap(
       }),
       getChannelSettings(companyId),
     ]);
-    // initialSettings WAJIB payload penuh: client menyimpan POST
-    // seluruh objek; irisan akan menghapus recipes/konversi/dll.
     return NextResponse.json({
       ...base,
+      canEditProducts: base.isOwner || hasPagePermission(base.permissions, "products"),
       initialSettings: settings,
       products: products.map((p: {
         id: string; sku: string; name: string; unit: string;

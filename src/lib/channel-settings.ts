@@ -313,80 +313,28 @@ export function calculateNetRevenue(
   channel: ChannelCommission,
   scheme: CalcScheme
 ): CalcOutput {
-  let running = input.grossPrice;
-  const stepLog: Array<{ label: string; amount: number; running: number }> = [
-    { label: "Total harga produk", amount: input.grossPrice, running },
-  ];
-
-  let commissionAmount = 0;
-  let commissionBase = input.grossPrice;
-  let subsidyApplied = false;
-
-  for (const step of scheme.steps) {
-    if (step.type === "diskon_merchant" && input.merchantDiscount > 0) {
-      running -= input.merchantDiscount;
-      stepLog.push({ label: "Dikurangi diskon merchant", amount: -input.merchantDiscount, running });
-    } else if (step.type === "komisi_pct") {
-      // Dasar komisi berdasarkan konfigurasi channel
-      commissionBase = running;
-      commissionAmount = Math.round((running * channel.commissionPct) / 100);
-      running -= commissionAmount;
-      stepLog.push({ label: `Komisi aplikasi (${channel.commissionPct}%)`, amount: -commissionAmount, running });
-    } else if (step.type === "biaya_tetap" && channel.fixedFeePerOrder > 0) {
-      running -= channel.fixedFeePerOrder;
-      stepLog.push({ label: "Biaya tetap per order", amount: -channel.fixedFeePerOrder, running });
-    } else if (step.type === "subsidi_ongkir" && input.deliverySubsidy > 0) {
-      running -= input.deliverySubsidy;
-      subsidyApplied = true;
-      stepLog.push({ label: "Subsidi ongkir merchant", amount: -input.deliverySubsidy, running });
-    }
-    // diskon_platform & diskon_bersama ditanggung platform, tidak mengurangi running
-  }
-
-  if (!subsidyApplied && input.deliverySubsidy > 0) {
-    running -= input.deliverySubsidy;
-    stepLog.push({ label: "Subsidi ongkir merchant", amount: -input.deliverySubsidy, running });
-  }
-
-  const netRevenue = running;
-  const profit = netRevenue - input.hpp;
-  const marginPct = input.grossPrice > 0 ? (profit / input.grossPrice) * 100 : 0;
-
-  stepLog.push({ label: "Penerimaan bersih", amount: netRevenue, running: netRevenue });
-
+  const result = calculateCartNetRevenue(
+    [{ productId: "", qty: 1, lineNet: input.grossPrice }],
+    input.merchantDiscount, input.deliverySubsidy, channel, scheme, DEFAULT_CHANNEL_SETTINGS
+  );
+  const profit = result.netRevenue - input.hpp;
   return {
-    grossPrice: input.grossPrice,
-    merchantDiscount: input.merchantDiscount,
+    ...result,
     platformDiscount: input.platformDiscount,
-    commissionBase,
-    commissionAmount,
-    fixedFee: channel.fixedFeePerOrder,
-    deliverySubsidy: input.deliverySubsidy,
-    netRevenue,
     hpp: input.hpp,
     profit,
-    marginPct,
-    steps: stepLog,
+    marginPct: input.grossPrice > 0 ? profit / input.grossPrice * 100 : 0,
   };
 }
 
-/** Ambil harga produk di channel tertentu (custom atau markup global) */
+/** Harga bayar mengikuti aturan Pusat Harga, termasuk promo lama yang masih aktif. */
 export function getProductPriceForChannel(
   basePrice: number,
   productId: string,
   channelId: ChannelId,
   settings: ChannelSettingsPayload
 ): number {
-  const custom = settings.productPrices.find(
-    (pp) => pp.productId === productId && pp.channelId === channelId && pp.price > 0
-  );
-  if (custom) return custom.price;
-
-  const ch = settings.channels.find((c) => c.channelId === channelId);
-  if (ch && ch.markupPct > 0) {
-    return Math.round(basePrice * (1 + ch.markupPct / 100));
-  }
-  return basePrice;
+  return resolveChannelPrice(basePrice, productId, channelId, settings).payPrice;
 }
 
 /**

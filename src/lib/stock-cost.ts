@@ -253,3 +253,30 @@ export async function getLatestPurchaseCostsByProduct(
   `;
   return new Map(rows.map((r: { productId: string; unitCost: number }) => [r.productId, Number(r.unitCost) || 0]));
 }
+
+// Katalog menampilkan estimasi gabungan semua gudang. Checkout tetap
+// menghitung biaya aktual dari gudang tempat stok dikeluarkan.
+export async function getCatalogCosts(companyId: string) {
+  const [rows, latest] = await Promise.all([
+    prisma.warehouseStock.findMany({
+      where: { warehouse: { companyId } },
+      select: { productId: true, avgCost: true, qtyOnHand: true },
+      orderBy: { warehouseId: "asc" },
+    }),
+    getLatestPurchaseCostsByProduct(companyId),
+  ]);
+  const stockAvgCosts: Record<string, number> = {};
+  const quantities: Record<string, number> = {};
+  for (const row of rows) {
+    const cost = Number(row.avgCost);
+    if (!(cost > 0)) continue;
+    const id = row.productId;
+    const qty = Math.max(0, Number(row.qtyOnHand));
+    const total = quantities[id] || 0;
+    if (qty > 0) {
+      stockAvgCosts[id] = ((stockAvgCosts[id] || 0) * total + cost * qty) / (total + qty);
+      quantities[id] = total + qty;
+    } else if (!stockAvgCosts[id]) stockAvgCosts[id] = cost;
+  }
+  return { stockAvgCosts, latestPurchaseCosts: Object.fromEntries(latest) };
+}

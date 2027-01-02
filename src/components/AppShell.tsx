@@ -72,12 +72,12 @@ const navItems = [
   { href: "/penggajian", label: "Penggajian", Icon: Banknote, permission: "payroll" },
   { href: "/riwayat-shift", label: "Riwayat Shift", Icon: History, permission: "shifts" },
   { href: "/biaya", label: "Biaya", Icon: IconBiaya, permission: "expenses" },
-  { href: "/produk", label: "Produk", Icon: IconProduk, permission: "products" },
+  { href: "/produk", label: "Produk & Resep", Icon: IconProduk, permission: "products" },
   { href: "/inventori", label: "Inventori", Icon: IconInventori, permission: "inventory" },
   { href: "/resep", label: "Resep Menu", Icon: IconProduk, permission: "recipes" },
-  { href: "/pusat-harga", label: "Pusat Harga", Icon: Tag, permission: "products" },
+  { href: "/pusat-harga", label: "Harga & Promo", Icon: Tag, permission: "products" },
   { href: "/konversi", label: "Konversi Satuan", Icon: IconInventori, permission: "conversions" },
-  { href: "/pengaturan/promo", label: "Pengaturan Promo", Icon: IconPromo, permission: "channelSettings" },
+  { href: "/pengaturan/promo", label: "Harga & Promo", Icon: IconPromo, permission: "channelSettings" },
   { href: "/laporan", label: "Laporan", Icon: IconLaporan, permission: "reports" },
   { href: "/kas-bank", label: "Kas & Bank", Icon: IconKasBank, permission: "cashBank" },
   { href: "/akun", label: "Akun", Icon: IconAkun, permission: "accounts" },
@@ -164,7 +164,8 @@ export function getBreadcrumbTrail(pathname: string): BreadcrumbItem[] {
   if (pathname.startsWith("/kehadiran")) return [{ label: "Kehadiran" }];
   if (pathname.startsWith("/penggajian")) return [{ label: "Penggajian" }];
   if (pathname.startsWith("/riwayat-shift")) return [{ label: "Riwayat Shift" }];
-  if (pathname.startsWith("/produk")) return [{ label: "Produk" }];
+  if (pathname === "/produk/variasi") return [{ label: "Produk & Resep" }, { label: "Variasi" }];
+  if (pathname === "/produk") return [{ label: "Produk & Resep" }];
   if (pathname.startsWith("/inventori")) return [{ label: "Inventori" }];
   if (pathname.startsWith("/resep")) return [{ label: "Resep Menu" }];
   if (pathname.startsWith("/pusat-harga")) return [{ label: "Pusat Harga" }];
@@ -173,7 +174,7 @@ export function getBreadcrumbTrail(pathname: string): BreadcrumbItem[] {
   if (pathname.startsWith("/jurnal")) return [{ label: "Jurnal Umum" }];
   if (pathname.startsWith("/kontak")) return [{ label: "Kontak" }];
   if (pathname.startsWith("/laporan")) return [{ label: "Laporan" }];
-  if (pathname.startsWith("/pengaturan/promo")) return [{ label: "Pengaturan Promo" }];
+  if (pathname.startsWith("/pengaturan/promo")) return [{ label: "Harga & Promo" }];
   if (pathname.startsWith("/pengaturan/pemetaan-pembayaran")) return [{ label: "Pemetaan Pembayaran POS" }];
   if (pathname.startsWith("/pengaturan")) return [{ label: "Pengaturan" }];
   return [{ label: "KASKU" }];
@@ -366,7 +367,31 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
   );
 
   const q = menuQuery.trim().toLowerCase();
-  const filteredNav = navItems.filter((item) => !HIDDEN_NAV_HREFS.has(item.href) && canAccess(item.permission as PagePermission) && (!q || item.label.toLowerCase().includes(q)));
+  // Hak akses tetap per halaman. Jika Produk tidak diizinkan, pertahankan
+  // pintu masuk langsung ke bagian yang boleh diakses karyawan.
+  const grouped = canAccess("products");
+  const isCatalog = ["/produk", "/produk/variasi", "/resep", "/konversi"].includes(pathname);
+  const isPricing = pathname === "/pusat-harga" || pathname === "/pengaturan/promo";
+  const filteredNav = navItems.filter(item => {
+    if (!canAccess(item.permission as PagePermission)) return false;
+    if (grouped && ["/resep", "/konversi", "/pengaturan/promo"].includes(item.href)) return false;
+    if (item.href !== "/konversi" && HIDDEN_NAV_HREFS.has(item.href)) return false;
+    const aliases = item.href === "/produk" ? " bahan konversi variasi" : item.href === "/pusat-harga" ? " komisi diskon simulator" : "";
+    return !q || (item.label.toLowerCase() + aliases).includes(q);
+  });
+  const catalogTabs = [
+    { href: "/produk", label: "Produk & Bahan", show: grouped },
+    { href: "/resep", label: "Resep Menu & HPP", show: canAccess("recipes") },
+    { href: "/produk/variasi", label: "Variasi", show: canAccess("channelSettings") },
+    { href: "/konversi", label: "Konversi Satuan", show: canAccess("conversions") && (!grouped || pathname === "/konversi") },
+  ];
+  const priceTabs = [
+    { href: "/pusat-harga", label: "Pusat Harga", show: grouped },
+    { href: "/pengaturan/promo#promo", label: "Diskon & Promo", show: canAccess("channelSettings") },
+    { href: "/pengaturan/promo#channels", label: "Komisi Platform", show: canAccess("channelSettings") },
+    { href: "/pengaturan/promo#simulator", label: "Simulator", show: canAccess("channelSettings") },
+  ];
+  const sectionTabs = (isCatalog ? catalogTabs : pathname === "/pusat-harga" ? priceTabs : []).filter(t => t.show);
   const showSales = canAccess("sales") && (!q || "penjualan".includes(q) || visibleSalesItems.some((s) => s.label.toLowerCase().includes(q)));
   const showPurchases = canAccess("purchases") && (!q || "pembelian".includes(q) || visiblePurchaseItems.some((s) => s.label.toLowerCase().includes(q)));
 
@@ -623,13 +648,13 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
                 href="/produk"
                 onClick={() => setMobileOpen(false)}
                 className={`${canAccess("products") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
-                  pathname.startsWith("/produk")
+                  isCatalog
                     ? "text-yellow-300 font-bold"
                     : "text-white/90 hover:text-white hover:bg-white/10"
                 }`}
               >
-                <Package size={19} className={pathname.startsWith("/produk") ? "text-yellow-300" : "text-white"} />
-                <span>Produk</span>
+                <Package size={19} className={isCatalog ? "text-yellow-300" : "text-white"} />
+                <span>Produk &amp; Resep</span>
               </Link>
 
               {/* Inventori */}
@@ -650,7 +675,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
               <Link prefetch={false}
                 href="/resep"
                 onClick={() => setMobileOpen(false)}
-                className={`${canAccess("recipes") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
+                className={`${!grouped && canAccess("recipes") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
                   pathname.startsWith("/resep")
                     ? "text-yellow-300 font-bold"
                     : "text-white/90 hover:text-white hover:bg-white/10"
@@ -665,20 +690,20 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
                 href="/pusat-harga"
                 onClick={() => setMobileOpen(false)}
                 className={`${canAccess("products") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
-                  pathname.startsWith("/pusat-harga")
+                  isPricing
                     ? "text-yellow-300 font-bold"
                     : "text-white/90 hover:text-white hover:bg-white/10"
                 }`}
               >
-                <Tag size={19} className={pathname.startsWith("/pusat-harga") ? "text-yellow-300" : "text-white"} />
-                <span>Pusat Harga</span>
+                <Tag size={19} className={isPricing ? "text-yellow-300" : "text-white"} />
+                <span>Harga &amp; Promo</span>
               </Link>
 
               {/* Konversi Satuan */}
               <Link prefetch={false}
                 href="/konversi"
                 onClick={() => setMobileOpen(false)}
-                className={`${canAccess("conversions") && !HIDDEN_NAV_HREFS.has("/konversi") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
+                className={`${!grouped && canAccess("conversions") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
                   pathname.startsWith("/konversi")
                     ? "text-yellow-300 font-bold"
                     : "text-white/90 hover:text-white hover:bg-white/10"
@@ -762,14 +787,14 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
               <Link prefetch={false}
                 href="/pengaturan/promo"
                 onClick={() => setMobileOpen(false)}
-                className={`${canAccess("channelSettings") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
+                className={`${!grouped && canAccess("channelSettings") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
                   pathname.startsWith("/pengaturan/promo")
                     ? "text-yellow-300 font-bold"
                     : "text-white/90 hover:text-white hover:bg-white/10"
                 }`}
               >
                 <Tag size={19} className={pathname.startsWith("/pengaturan/promo") ? "text-yellow-300" : "text-white"} />
-                <span>Pengaturan Promo</span>
+                <span>Harga &amp; Promo</span>
               </Link>
 
               <Link prefetch={false}
@@ -982,7 +1007,7 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
               key={href}
               href={href}
               title={collapsed ? label : undefined}
-              className={`kledo-nav-item ${pathname.startsWith(href) ? "kledo-nav-item-active" : ""}`}
+              className={`kledo-nav-item ${(href === "/produk" ? isCatalog : href === "/pusat-harga" ? isPricing : pathname.startsWith(href)) ? "kledo-nav-item-active" : ""}`}
             >
               <Icon />
               {!collapsed && <span>{label}</span>}
@@ -1095,12 +1120,11 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
                       { label: "Akun", href: "/akun", Icon: BookOpen },
                       { label: "Jurnal Umum", href: "/jurnal", Icon: BookOpen },
                       { label: "Laporan", href: "/laporan", Icon: BarChart3 },
-                      { label: "Resep Menu", href: "/resep", Icon: ChefHat },
-                      { label: "Konversi Satuan", href: "/konversi", Icon: ArrowRightLeft },
+                      { label: "Produk & Resep", href: "/produk", Icon: ChefHat },
                       { label: "Pemetaan Pembayaran", href: "/pengaturan/pemetaan-pembayaran", Icon: CreditCard },
                       { label: "Daftar Perusahaan", href: "/perusahaan", Icon: Building2 },
                       { label: "Penggajian", href: "/penggajian", Icon: Banknote },
-                      { label: "Pengaturan Promo", href: "/pengaturan/promo", Icon: Tag },
+                      { label: "Harga & Promo", href: "/pusat-harga", Icon: Tag },
                     ].map(({ label, href, Icon }) => (
                       <Link prefetch={false} key={href} href={href} onClick={() => setAccountMenuOpen(false)} className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-slate-700 hover:bg-slate-50">
                         <Icon size={16} className="shrink-0" />
@@ -1276,6 +1300,18 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
                 </Link>
               )}
             </div>
+          )}
+          {sectionTabs.length > 1 && (
+            <nav aria-label={isCatalog ? "Produk dan resep" : "Harga dan promo"}
+              className="mb-4 flex gap-1 overflow-x-auto rounded-xl bg-slate-100 p-1">
+              {sectionTabs.map(tab => (
+                <Link prefetch={false} key={tab.href} href={tab.href}
+                  aria-current={pathname === tab.href ? "page" : undefined}
+                  className={`whitespace-nowrap rounded-lg px-3 py-2 text-xs font-semibold ${pathname === tab.href ? "bg-white text-blue-700 shadow-sm" : "text-slate-600 hover:bg-white/60"}`}>
+                  {tab.label}
+                </Link>
+              ))}
+            </nav>
           )}
           {children}
         </main>

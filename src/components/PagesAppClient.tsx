@@ -1073,6 +1073,12 @@ export function ProdukPagesClient() {
     <Stage4Shell<ProdukBootstrap> screen="produk">
       {(data) => (
         <ProductsClient
+          stockAvgCosts={data.stockAvgCosts}
+          latestPurchaseCosts={data.latestPurchaseCosts}
+          canEditRecipes={data.canEditRecipes}
+          canEditConversions={data.canEditConversions}
+          canEditMinimum={data.canEditMinimum}
+          initialMinStocks={data.initialMinStocks}
           initialProducts={data.initialProducts}
           initialCategories={data.initialCategories}
           accounts={data.accounts}
@@ -1097,6 +1103,8 @@ export function PusatHargaPagesClient() {
           initialUnitConversions={data.initialUnitConversions}
           initialUpPrices={data.initialUpPrices}
           initialProductChannelVisibility={data.initialProductChannelVisibility}
+          canEditFees={data.canEditFees}
+          initialFees={data.initialFees}
           initialStrikePromos={data.initialStrikePromos}
           stockAvgCosts={data.stockAvgCosts}
           latestPurchaseCosts={data.latestPurchaseCosts}
@@ -1165,13 +1173,13 @@ export function PengaturanPagesClient() {
 
 type PromoBootstrap = BootstrapBase & React.ComponentProps<typeof ChannelSettingsClient>;
 
-// Tanpa AppShell, persis halaman Worker pengaturan/promo.
 export function PengaturanPromoPagesClient() {
-  const { state, retry } = useBootstrap<PromoBootstrap>("pengaturan-promo");
-  if (state.status === "loading") return <LoadingScreen />;
-  if (state.status === "error") return <ErrorScreen message={state.message} onRetry={retry} />;
   return (
-    <ChannelSettingsClient initialSettings={state.data.initialSettings} products={state.data.products} />
+    <Stage4Shell<PromoBootstrap> screen="pengaturan-promo">
+      {(data) => (
+        <ChannelSettingsClient initialSettings={data.initialSettings} products={data.products} canEditProducts={data.canEditProducts} />
+      )}
+    </Stage4Shell>
   );
 }
 

@@ -891,13 +891,8 @@ export function PosClient({
     }, 0);
   }, [cart, activeChannelCfg]);
 
-  // Otomatis diskon total belanja jika promo bill aktif
-  const autoBillDiscount = useMemo(() => {
-    return 0; // Bill promo kini dikelola dari program promo di channel settings
-  }, [rawSubtotal]);
-
   // Grand Total setelah diskon otomatis & diskon manual
-  const grandTotal = Math.max(0, rawSubtotal - autoBillDiscount - (Number(extraDiscountTotal) || 0));
+  const grandTotal = Math.max(0, rawSubtotal - (Number(extraDiscountTotal) || 0));
 
   // Hitung estimasi potongan platform & penerimaan bersih untuk channel online
   const activeScheme = useMemo(
@@ -918,13 +913,13 @@ export function PosClient({
     });
     return calculateCartNetRevenue(
       calcItems,
-      autoBillDiscount + (Number(extraDiscountTotal) || 0),
+      (Number(extraDiscountTotal) || 0),
       Number(deliverySubsidy) || 0,
       activeChannelCfg,
       activeScheme,
       channelSettings
     );
-  }, [cart, autoBillDiscount, extraDiscountTotal, deliverySubsidy, activeChannelCfg, activeScheme, channelSettings]);
+  }, [cart, extraDiscountTotal, deliverySubsidy, activeChannelCfg, activeScheme, channelSettings]);
 
   const netTotalToReceive = channel !== "offline" ? posCalcResult.netRevenue : grandTotal;
 
@@ -935,8 +930,8 @@ export function PosClient({
       const lineRaw = price * item.qty;
       itemDiscounts += Math.min(item.discountRp * item.qty, lineRaw);
     }
-    return itemDiscounts + autoBillDiscount + (Number(extraDiscountTotal) || 0);
-  }, [cart, autoBillDiscount, extraDiscountTotal, activeChannelCfg]);
+    return itemDiscounts + (Number(extraDiscountTotal) || 0);
+  }, [cart, extraDiscountTotal, activeChannelCfg]);
 
   const change = Math.max(0, (tendered || 0) - grandTotal);
   // Tunai: kasir memakai akun kas shiftnya; owner tanpa shift memakai akun
@@ -2769,14 +2764,6 @@ export function PosClient({
                   <span className="truncate">Pembayaran {CHANNEL_META[channel].name}</span>
                 </span>
                 <span className="shrink-0 rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-blue-700">Otomatis</span>
-              </div>
-            )}
-
-            {/* Diskon Otomatis Total Belanja jika aktif */}
-            {autoBillDiscount > 0 && (
-              <div className="flex items-center justify-between p-2.5 bg-amber-50 rounded-xl border border-amber-200 text-xs text-amber-800">
-                <span className="font-semibold">Promo Min. Belanja</span>
-                <span className="font-extrabold">- {fmtIDR(autoBillDiscount)}</span>
               </div>
             )}
 

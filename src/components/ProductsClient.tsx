@@ -1,5 +1,6 @@
 "use client";
 
+import { catalogCostResolver } from "@/lib/recipe-expansion";
 import { useEffect, useMemo, useState } from "react";
 import { Plus, Pencil, Search, Trash2, Tag, UtensilsCrossed, Image as ImageIcon } from "lucide-react";
 import { CurrencyInput } from "@/components/CurrencyInput";
@@ -60,6 +61,8 @@ export function ProductsClient({
   initialUnitConversions = {},
   initialRecipes = {},
   initialUpPrices = {},
+  stockAvgCosts = {}, latestPurchaseCosts = {}, initialMinStocks = {},
+  canEditRecipes = false, canEditConversions = false, canEditMinimum = false,
 }: {
   initialProducts: ProductItem[];
   initialCategories: Category[];
@@ -67,6 +70,12 @@ export function ProductsClient({
   initialUnitConversions?: Record<string, ProductUnitConversion>;
   initialRecipes?: Record<string, RecipeIngredient[]>;
   initialUpPrices?: Record<string, UpPriceEntry>;
+  stockAvgCosts?: Record<string, number>;
+  latestPurchaseCosts?: Record<string, number>;
+  initialMinStocks?: Record<string, number>;
+  canEditRecipes?: boolean;
+  canEditConversions?: boolean;
+  canEditMinimum?: boolean;
 }) {
   const [products, setProducts] = useState<ProductItem[]>(initialProducts);
   const [categories, setCategories] = useState<Category[]>(initialCategories);
@@ -107,6 +116,9 @@ export function ProductsClient({
   const [trackInventory, setTrackInventory] = useState(true);
   const [purchaseUnit, setPurchaseUnit] = useState("");
   const [conversionFactor, setConversionFactor] = useState("");
+  const [minimums, setMinimums] = useState(initialMinStocks);
+  const [minimum, setMinimum] = useState("");
+  const [costScale, setCostScale] = useState<Record<string, number>>({});
   const [imageKey, setImageKey] = useState<string | null>(null);
   const [imageFile, setImageFile] = useState<File | null>(null);
   const imagePreview = useMemo(() => imageFile ? URL.createObjectURL(imageFile) : null, [imageFile]);
@@ -143,6 +155,7 @@ export function ProductsClient({
     setSalesAccountId("");
     setCategoryId("");
     setTrackInventory(filterGroup !== "base");
+    setMinimum("");
     setPurchaseUnit("");
     setConversionFactor("");
     setImageKey(null);
@@ -166,6 +179,7 @@ export function ProductsClient({
     setSalesAccountId(p.salesAccountId || "");
     setCategoryId(p.categoryId || "");
     setTrackInventory(p.trackInventory);
+    setMinimum(String(minimums[p.id] || ""));
     const conv = unitConversions[p.id];
     setPurchaseUnit(conv?.purchaseUnit || "");
     setConversionFactor(conv?.conversionFactor ? String(conv.conversionFactor) : "");
@@ -178,6 +192,11 @@ export function ProductsClient({
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
     setError("");
+    if (canEditConversions && isPurchased && (purchaseUnit.trim() || conversionFactor) &&
+        (!purchaseUnit.trim() || !(Number(conversionFactor) > 0) || !Number.isFinite(Number(conversionFactor)))) {
+      setError("Lengkapi satuan beli dan faktor positif, atau kosongkan keduanya untuk menghapus konversi.");
+      return;
+    }
     // Keduanya mati boleh: itu resep dasar (tidak dibeli, tidak dijual,
     // hanya jadi bahan sub-resep, mis. AYAM GEPREK POLOS).
     const payload = {
@@ -223,24 +242,49 @@ export function ProductsClient({
       setImageFile(null);
     }
     if (savedId) {
-      const factor = Number(conversionFactor) || 0;
-      const pUnit = purchaseUnit.trim();
-      const nextConversions = { ...unitConversions };
-      if (isPurchased && pUnit && factor > 0 && factor !== 1) {
-        nextConversions[savedId] = {
-          purchaseUnit: pUnit,
-          conversionFactor: factor,
-          stockUnit: unit.trim() || unitConversions[savedId]?.stockUnit || undefined,
-        };
-      } else {
-        delete nextConversions[savedId];
+      const next = { ...unitConversions };
+      const before = next[savedId]?.conversionFactor ?? 1;
+      if (canEditConversions) {
+        if (isPurchased && purchaseUnit.trim()) {
+          next[savedId] = {
+            purchaseUnit: purchaseUnit.trim(), conversionFactor: Number(conversionFactor),
+            stockUnit: unit.trim() || unitConversions[savedId]?.stockUnit || undefined,
+          };
+        } else delete next[savedId];
       }
-      setUnitConversions(nextConversions);
-      await fetch("/api/channel-settings", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ unitConversions: nextConversions }),
-      });
+      const limits = { ...minimums };
+      if (canEditMinimum && isPurchased && trackInventory) {
+        if (Number(minimum) > 0) limits[savedId] = Number(minimum);
+        else delete limits[savedId];
+      }
+      const changed = JSON.stringify(next[savedId]) !== JSON.stringify(unitConversions[savedId]);
+      const changedLimit = limits[savedId] !== minimums[savedId];
+      if (changed || changedLimit) {
+        try {
+          const response = await fetch("/api/channel-settings", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              ...(changed && { unitConversions: next }),
+              ...(changedLimit && { minStocks: limits }),
+              _expected: {
+                ...(changed && { unitConversions }),
+                ...(changedLimit && { minStocks: minimums }),
+              },
+            }),
+          });
+          if (!response.ok) throw new Error((await response.json()).error || "Coba lagi.");
+          const after = next[savedId]?.conversionFactor ?? 1;
+          setCostScale(prev => ({ ...prev, [savedId]: (prev[savedId] ?? 1) * before / after }));
+          setUnitConversions(next);
+          setMinimums(limits);
+        } catch (err) {
+          setEditId(savedId);
+          setError("Produk tersimpan. Konversi atau stok minimum gagal disimpan. " +
+            (err instanceof Error ? err.message : "Coba lagi."));
+          return;
+        }
+      }
     }
 
     setShowModal(false);
@@ -279,27 +323,10 @@ export function ProductsClient({
     return false;
   }
 
-  function getRecipeHpp(menuId: string, seen: Set<string>): number {
-    if (seen.has(menuId)) return 0;
-    const recipe = recipes[menuId];
-    if (!recipe || recipe.length === 0) return 0;
-    const nextSeen = new Set(seen).add(menuId);
-    return recipe.reduce(
-      (s, r) => s + getIngredientUnitCost(r.ingredientProductId, nextSeen) * (Number(r.qtyPerPortion) || 0),
-      0
-    );
-  }
-
-  function getIngredientUnitCost(ingId: string, seen: Set<string> = new Set()): number {
-    if (hasRecipe(ingId)) return getRecipeHpp(ingId, seen);
-    const ing = products.find((p) => p.id === ingId);
-    if (!ing) return 0;
-    const conv = unitConversions[ingId];
-    if (conv && conv.conversionFactor > 0) {
-      return ing.buyPrice / conv.conversionFactor;
-    }
-    return ing.buyPrice;
-  }
+  const getIngredientUnitCost = useMemo(
+    () => catalogCostResolver(products, recipes, unitConversions, stockAvgCosts, latestPurchaseCosts, costScale),
+    [products, recipes, unitConversions, stockAvgCosts, latestPurchaseCosts, costScale],
+  );
 
   function openRecipeModal(p: ProductItem) {
     setRecipeModalProduct(p);
@@ -320,12 +347,14 @@ export function ProductsClient({
       const res = await fetch("/api/channel-settings", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ recipes: nextRecipes }),
+        body: JSON.stringify({ recipes: nextRecipes, _expected: { recipes } }),
       });
       if (res.ok) {
         setRecipes(nextRecipes);
         setRecipeModalProduct(null);
-      }
+      } else alert((await res.json()).error || "Gagal menyimpan resep.");
+    } catch {
+      alert("Gagal menyimpan resep. Periksa koneksi.");
     } finally {
       setSavingRecipe(false);
     }
@@ -486,7 +515,7 @@ export function ProductsClient({
                   </div>
                 </div>
                 <div className="flex items-center gap-1 flex-shrink-0">
-                  {(p.isSold || !p.isPurchased) && (
+                  {canEditRecipes && (p.isSold || !p.isPurchased) && (
                     <button
                       type="button"
                       onClick={() => openRecipeModal(p)}
@@ -724,7 +753,7 @@ export function ProductsClient({
                   )}
                 </td>
                 <td className="px-4 py-3 text-right space-x-1 whitespace-nowrap">
-                  {(p.isSold || !p.isPurchased) && (
+                  {canEditRecipes && (p.isSold || !p.isPurchased) && (
                     <button
                       type="button"
                       onClick={() => openRecipeModal(p)}
@@ -968,7 +997,15 @@ export function ProductsClient({
                         </div>
                       </div>
 
-                      {/* Konversi Satuan Beli -> Satuan Stok */}
+                      {canEditMinimum && trackInventory && (
+                        <label className="block text-sm font-semibold text-slate-700">
+                          Stok minimum ({unit || "satuan stok"})
+                          <input type="number" step="any" min="0" value={minimum}
+                            onChange={(e) => setMinimum(e.target.value)} placeholder="0"
+                            className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2" />
+                        </label>
+                      )}
+                      {canEditConversions && (
                       <div className="p-3 rounded-xl bg-purple-50/60 border border-purple-200 space-y-2">
                         <div className="text-xs font-bold text-purple-900">
                           Konversi Satuan Beli → Stok (Opsional)
@@ -1012,6 +1049,7 @@ export function ProductsClient({
                           </div>
                         )}
                       </div>
+                      )}
                     </div>
                   )}
                 </div>
