@@ -43,4 +43,21 @@ equal("nested weighted cost", costs("menu"), 13200);
 equal("latest purchase", costs("q"), 3100);
 equal("master converted once", costs("r"), 2000);
 
+// Contoh GoFood 1 Jan: Paket Komplit normal Rp42.000 + Telur Dadar
+// Menu Murah Rp5.500 potongan tetap Rp500/item. Reguler = 20% x 42.000
+// + Rp1.000/transaksi = Rp9.400; total potongan Rp9.900; bersih Rp37.600.
+const gofoodSettings = {
+  ...DEFAULT_CHANNEL_SETTINGS,
+  productPrices: [{ productId: "telur", channelId: channel.channelId, price: 0, fixedCommissionRp: 500, menuMurah: true }],
+};
+const gofood = calculateCartNetRevenue(
+  [{ productId: "paket", qty: 1, lineNet: 42000 }, { productId: "telur", qty: 1, lineNet: 5500 }],
+  0, 0, channel, DEFAULT_SCHEMES[0], gofoodSettings);
+equal("gofood gross", gofood.grossPrice, 47500);
+equal("gofood reguler pct", gofood.pctCommissionAmount, 8400);
+equal("gofood reguler fee", gofood.fixedFee, 1000);
+equal("gofood menu murah", gofood.specialCommissionAmount, 500);
+equal("gofood total cut", gofood.commissionAmount + gofood.fixedFee, 9900);
+equal("gofood net", gofood.netRevenue, 37600);
+
 console.log("KASKU catalog OK");

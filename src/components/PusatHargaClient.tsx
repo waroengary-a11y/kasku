@@ -90,30 +90,54 @@ export function PusatHargaClient({
   ));
   const amounts = useMemo(() => feeMap(fees), [fees]);
   const originals = useMemo(() => feeMap(savedFees), [savedFees]);
+  const menuMurahOf = (rows: ProductChannelPrice[], id: string) =>
+    rows.some(row => row.productId === id && row.channelId === "gofood" && row.menuMurah === true);
   function feeChanged(id: string) {
-    return CHANNEL_IDS.some(ch => (amounts.get(id + ":" + ch) || 0) !== (originals.get(id + ":" + ch) || 0));
+    return CHANNEL_IDS.some(ch => (amounts.get(id + ":" + ch) || 0) !== (originals.get(id + ":" + ch) || 0))
+      || menuMurahOf(fees, id) !== menuMurahOf(savedFees, id);
+  }
+  function setFee(id: string, ch: ChannelId, patch: { fixedCommissionRp?: number; menuMurah?: boolean }) {
+    setFees(prev => {
+      const matches = (row: ProductChannelPrice) => row.productId === id && row.channelId === ch;
+      const old = prev.find(matches);
+      const price = old?.price ?? 0;
+      const fixedCommissionRp = patch.fixedCommissionRp ?? old?.fixedCommissionRp ?? 0;
+      const menuMurah = patch.menuMurah ?? old?.menuMurah ?? false;
+      const others = prev.filter(row => !matches(row));
+      return price || fixedCommissionRp || menuMurah
+        ? [...others, { productId: id, channelId: ch, price, fixedCommissionRp, menuMurah }]
+        : others;
+    });
   }
   function renderFees(id: string) {
     if (!canEditFees) return null;
-    const active = CHANNEL_IDS.some(ch => amounts.get(id + ":" + ch));
+    const active = CHANNEL_IDS.some(ch => amounts.get(id + ":" + ch)) || menuMurahOf(fees, id);
+    const murah = menuMurahOf(fees, id);
     return (
-      <details className="mt-2 text-xs font-medium text-slate-600">
-        <summary className="cursor-pointer text-blue-700">Potongan per porsi{active ? " • aktif" : ""}</summary>
-        <p className="my-2">Isi untuk menggantikan komisi %. Kosongkan untuk mengikuti skema.</p>
-        {CHANNEL_IDS.map(ch => (
+      <details className="mt-2 text-xs font-medium text-slate-600" open={murah || undefined}>
+        <summary className="cursor-pointer text-blue-700">Komisi GoFood / potongan per porsi{active ? " • aktif" : ""}</summary>
+        <p className="my-2">Menu normal GoFood: komisi 20% + Rp1.000 per transaksi. Tandai Menu Murah bila potongannya tetap per item.</p>
+        <label className="mb-2 flex items-center gap-2 font-semibold text-slate-700">
+          <input type="checkbox" checked={murah}
+            onChange={e => setFee(id, "gofood", e.target.checked ? { menuMurah: true } : { menuMurah: false, fixedCommissionRp: 0 })} />
+          Menu Murah GoFood
+        </label>
+        {murah && (
+          <label className="mb-2 block">
+            Potongan Menu Murah per item (Rp)
+            <CurrencyInput className="mt-1 w-full rounded border border-slate-300 p-2"
+              placeholder="Contoh 500" value={String(amounts.get(id + ":gofood") || "")}
+              onValueChange={value => setFee(id, "gofood", { fixedCommissionRp: Number(value) || 0 })} />
+            {!(amounts.get(id + ":gofood") || 0) && <span className="text-rose-600">Isi potongan tetapnya, contoh Rp500.</span>}
+          </label>
+        )}
+        <p className="my-2">Channel lain: isi potongan tetap untuk menggantikan komisi %.</p>
+        {CHANNEL_IDS.filter(ch => ch !== "gofood").map(ch => (
           <label key={ch} className="mb-2 block">
             {VISIBILITY_CHANNEL_TITLES[ch]} (Rp)
             <CurrencyInput className="mt-1 w-full rounded border border-slate-300 p-2"
               placeholder="Ikuti skema" value={String(amounts.get(id + ":" + ch) || "")}
-              onValueChange={value => setFees(prev => {
-                const matches = (row: ProductChannelPrice) => row.productId === id && row.channelId === ch;
-                const price = prev.find(matches)?.price ?? 0;
-                const others = prev.filter(row => !matches(row));
-                const fixedCommissionRp = Number(value) || 0;
-                return price || fixedCommissionRp
-                  ? [...others, { productId: id, channelId: ch, price, fixedCommissionRp }]
-                  : others;
-              })} />
+              onValueChange={value => setFee(id, ch, { fixedCommissionRp: Number(value) || 0 })} />
           </label>
         ))}
       </details>

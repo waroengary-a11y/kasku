@@ -2569,17 +2569,24 @@ export function PosClient({
                     <span>Harga jual ({CHANNEL_META[channel].badge})</span>
                     <span className="font-bold text-slate-900">{fmtRp(grandTotal)}</span>
                   </div>
-                  {posCalcResult.commissionAmount > 0 && (
-                    <div className="flex justify-between gap-3 text-[13px] text-slate-500">
-                      <span>Komisi Aplikasi ({activeChannelCfg.commissionPct}%)</span>
-                      <span className="shrink-0 font-bold text-slate-900">- {fmtRp(posCalcResult.commissionAmount)}</span>
-                    </div>
-                  )}
-                  {posCalcResult.fixedFee > 0 && (
-                    <div className="flex justify-between gap-3 text-[13px] text-slate-500">
-                      <span>Biaya tetap platform</span>
-                      <span className="shrink-0 font-bold text-slate-900">- {fmtRp(posCalcResult.fixedFee)}</span>
-                    </div>
+                  {channel === "gofood" ? (
+                    <>
+                      {posCalcResult.pctCommissionAmount + posCalcResult.fixedFee > 0 && (
+                        <div className="flex justify-between gap-3 text-[13px] text-slate-500"><span>Reguler ({activeChannelCfg.commissionPct}% + {fmtRp(activeChannelCfg.fixedFeePerOrder)})</span><span className="shrink-0 font-bold text-slate-900">- {fmtRp(posCalcResult.pctCommissionAmount + posCalcResult.fixedFee)}</span></div>
+                      )}
+                      {posCalcResult.specialCommissionAmount > 0 && (
+                        <div className="flex justify-between gap-3 text-[13px] text-slate-500"><span>Menu Murah (Harga Khusus)</span><span className="shrink-0 font-bold text-slate-900">- {fmtRp(posCalcResult.specialCommissionAmount)}</span></div>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      {posCalcResult.commissionAmount > 0 && (
+                        <div className="flex justify-between gap-3 text-[13px] text-slate-500"><span>Komisi Aplikasi ({activeChannelCfg.commissionPct}%)</span><span className="shrink-0 font-bold text-slate-900">- {fmtRp(posCalcResult.commissionAmount)}</span></div>
+                      )}
+                      {posCalcResult.fixedFee > 0 && (
+                        <div className="flex justify-between gap-3 text-[13px] text-slate-500"><span>Biaya tetap platform</span><span className="shrink-0 font-bold text-slate-900">- {fmtRp(posCalcResult.fixedFee)}</span></div>
+                      )}
+                    </>
                   )}
                   {posCalcResult.deliverySubsidy > 0 && (
                     <div className="flex justify-between gap-3 text-[13px] text-slate-500">
@@ -2856,23 +2863,24 @@ export function PosClient({
                   <span>Harga jual ({CHANNEL_META[channel].badge})</span>
                   <span className="font-semibold">{fmtIDR(grandTotal)}</span>
                 </div>
-                {posCalcResult.commissionAmount > 0 && (
-                  <div className="flex justify-between gap-3 text-rose-600">
-                    <span>
-                      {posCalcResult.specialCommissionAmount > 0 && posCalcResult.pctCommissionAmount > 0
-                        ? `Komisi (${activeChannelCfg.commissionPct}%) + Pot. Khusus`
-                        : posCalcResult.specialCommissionAmount > 0
-                          ? "Potongan Khusus Produk"
-                          : `Komisi Aplikasi (${activeChannelCfg.commissionPct}%)`}
-                    </span>
-                    <span className="shrink-0 font-semibold">- {fmtIDR(posCalcResult.commissionAmount)}</span>
-                  </div>
-                )}
-                {posCalcResult.fixedFee > 0 && (
-                  <div className="flex justify-between gap-3 text-rose-600">
-                    <span>Biaya tetap platform</span>
-                    <span className="shrink-0 font-semibold">- {fmtIDR(posCalcResult.fixedFee)}</span>
-                  </div>
+                {channel === "gofood" ? (
+                  <>
+                    {posCalcResult.pctCommissionAmount + posCalcResult.fixedFee > 0 && (
+                      <div className="flex justify-between gap-3 text-rose-600"><span>Reguler ({activeChannelCfg.commissionPct}% + {fmtIDR(activeChannelCfg.fixedFeePerOrder)})</span><span className="shrink-0 font-semibold">- {fmtIDR(posCalcResult.pctCommissionAmount + posCalcResult.fixedFee)}</span></div>
+                    )}
+                    {posCalcResult.specialCommissionAmount > 0 && (
+                      <div className="flex justify-between gap-3 text-rose-600"><span>Menu Murah (Harga Khusus)</span><span className="shrink-0 font-semibold">- {fmtIDR(posCalcResult.specialCommissionAmount)}</span></div>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    {posCalcResult.commissionAmount > 0 && (
+                      <div className="flex justify-between gap-3 text-rose-600"><span>{posCalcResult.specialCommissionAmount > 0 && posCalcResult.pctCommissionAmount > 0 ? `Komisi (${activeChannelCfg.commissionPct}%) + Pot. Khusus` : posCalcResult.specialCommissionAmount > 0 ? "Potongan Khusus Produk" : `Komisi Aplikasi (${activeChannelCfg.commissionPct}%)`}</span><span className="shrink-0 font-semibold">- {fmtIDR(posCalcResult.commissionAmount)}</span></div>
+                    )}
+                    {posCalcResult.fixedFee > 0 && (
+                      <div className="flex justify-between gap-3 text-rose-600"><span>Biaya tetap platform</span><span className="shrink-0 font-semibold">- {fmtIDR(posCalcResult.fixedFee)}</span></div>
+                    )}
+                  </>
                 )}
                 {posCalcResult.deliverySubsidy > 0 && (
                   <div className="flex justify-between gap-3 text-rose-600">

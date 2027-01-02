@@ -176,20 +176,21 @@ export function ChannelSettingsClient({
   function updateProductChannelEntry(
     productId: string,
     channelId: ChannelId,
-    patch: { price?: number; fixedCommissionRp?: number }
+    patch: { price?: number; fixedCommissionRp?: number; menuMurah?: boolean }
   ) {
     const prev = settings.productPrices.find(
       (pp) => pp.productId === productId && pp.channelId === channelId
     );
     const nextPrice = patch.price !== undefined ? patch.price : (prev?.price ?? 0);
     const nextFixed = patch.fixedCommissionRp !== undefined ? patch.fixedCommissionRp : (prev?.fixedCommissionRp ?? 0);
+    const nextMenuMurah = patch.menuMurah !== undefined ? patch.menuMurah : (prev?.menuMurah ?? false);
 
     const others = settings.productPrices.filter(
       (pp) => !(pp.productId === productId && pp.channelId === channelId)
     );
     const next =
-      nextPrice > 0 || nextFixed > 0
-        ? [...others, { productId, channelId, price: nextPrice, fixedCommissionRp: nextFixed }]
+      nextPrice > 0 || nextFixed > 0 || nextMenuMurah
+        ? [...others, { productId, channelId, price: nextPrice, fixedCommissionRp: nextFixed, menuMurah: nextMenuMurah }]
         : others;
     setSettings({ ...settings, productPrices: next });
   }

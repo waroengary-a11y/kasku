@@ -53,6 +53,7 @@ export interface ProductChannelPrice {
   channelId: ChannelId;
   price: number; // Harga khusus; 0 = pakai harga dasar + markup global
   fixedCommissionRp?: number; // Potongan tetap khusus per porsi (Rp); > 0 menggantikan komisi % channel
+  menuMurah?: boolean; // GoFood Menu Murah: potongan tetap per item, bukan komisi % reguler
 }
 
 // ─── 5. Program Promo ───────────────────────────────────────
@@ -393,6 +394,15 @@ export function resolveChannelPrice(
 }
 
 /** Ambil potongan tetap khusus per porsi untuk produk di channel tertentu (0 = ikut aturan % global) */
+export function isGoFoodMenuMurah(
+  productId: string,
+  settings: ChannelSettingsPayload
+): boolean {
+  return settings.productPrices.some(
+    (pp) => pp.productId === productId && pp.channelId === "gofood" && pp.menuMurah === true
+  );
+}
+
 export function getProductFixedCommission(
   productId: string,
   channelId: ChannelId,
@@ -474,7 +484,7 @@ export function calculateCartNetRevenue(
 
   for (const it of items) {
     const fixedPerQty = getProductFixedCommission(it.productId, channel.channelId, settings);
-    if (fixedPerQty > 0) {
+    if (fixedPerQty > 0 || (channel.channelId === "gofood" && isGoFoodMenuMurah(it.productId, settings))) {
       specialGross += it.lineNet;
       specialCommissionTotal += fixedPerQty * it.qty;
     } else {
@@ -512,7 +522,7 @@ export function calculateCartNetRevenue(
       running -= totalStepComm;
       stepLog.push({
         label: specialCommissionTotal > 0
-          ? `Komisi (${channel.commissionPct}%) + Pot. Khusus`
+          ? channel.channelId === "gofood" ? `Reguler (${channel.commissionPct}%) + Menu Murah` : `Komisi (${channel.commissionPct}%) + Pot. Khusus`
           : `Komisi aplikasi (${channel.commissionPct}%)`,
         amount: -totalStepComm,
         running,
