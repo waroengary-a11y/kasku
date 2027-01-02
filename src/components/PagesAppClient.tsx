@@ -236,7 +236,9 @@ function useBootstrap<T extends BootstrapBase>(screen: Screen, id?: string) {
     lastAttemptAtRef.current = Date.now();
     dedupeBootstrapFetch(key, async () => {
       const { res, data } = await requestPosJson(
-        `/api/app/bootstrap?screen=${screen}${id ? `&id=${encodeURIComponent(id)}` : ""}${screen === "kasir" ? "&cash=list" : ""}`
+        `/api/app/bootstrap?screen=${screen}${id ? `&id=${encodeURIComponent(id)}` : ""}${screen === "kasir" ? "&cash=list" : ""}`,
+        {},
+        45_000
       );
       if (res.ok && (!data.user?.userId || !data.company?.id || data.screen !== screen)) {
         throw new Error("Data awal tidak lengkap.");

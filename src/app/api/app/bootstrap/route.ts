@@ -245,10 +245,10 @@ export async function GET(request: Request) {
       return NextResponse.json(base);
     }
     if (STAGE4_SCREENS.has(screen)) {
-      return stage4Bootstrap(screen, id, base, session.userId);
+      return await stage4Bootstrap(screen, id, base, session.userId);
     }
     if (screenPermission) {
-      return stage3Bootstrap(screen, id, base, session.userId, isOwner);
+      return await stage3Bootstrap(screen, id, base, session.userId, isOwner);
     }
 
     if (screen === "pesanan-masuk") {
@@ -513,14 +513,21 @@ async function stage3Bootstrap(
   }
 
   if (screen === "penjualan") {
-    const activeShift = await getOwnActiveShift(companyId, userId);
-    const salesGroups = await getSalesGroups(companyId, defaultSalesDateRange());
-    const invoices = await prisma.salesInvoice.findMany({
-      where: { companyId },
-      include: { contact: { select: { id: true, name: true } } },
-      orderBy: [{ transDate: "desc" }, { createdAt: "desc" }],
-      take: 100,
-    });
+    // Paralel + grup channel tidak boleh menjatuhkan daftar tagihan:
+    // bila agregat grup gagal, klien mengambil ulang /api/sales/groups.
+    const [activeShift, salesGroups, invoices] = await Promise.all([
+      getOwnActiveShift(companyId, userId),
+      getSalesGroups(companyId, defaultSalesDateRange()).catch((err) => {
+        console.error("[bootstrap penjualan salesGroups]", err);
+        return null;
+      }),
+      prisma.salesInvoice.findMany({
+        where: { companyId },
+        include: { contact: { select: { id: true, name: true } } },
+        orderBy: [{ transDate: "desc" }, { createdAt: "desc" }],
+        take: 100,
+      }),
+    ]);
     const itemCounts = invoices.length
       ? await prisma.salesInvoiceItem.groupBy({
           by: ["salesInvoiceId"],
