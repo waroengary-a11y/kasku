@@ -136,7 +136,7 @@ export async function GET(request: Request) {
     // strftime('%Y-%m') == getFullYear()/getMonth() JS (UTC di worker);
     // julianday() membandingkan instan yang sama seperti
     // `new Date(transDate) > endOfMonth`, termasuk sepersekian detik.
-    const [cashGrouped, monthlyAgg, openPurchases, openExpenses, queriedOpenSales, salesAgg] = await Promise.all([
+    const [cashGrouped, monthlyAgg, openPurchases, openExpenses, queriedOpenSales, salesAgg, stockAlertRows] = await Promise.all([
       // Saldo kas/bank all-time: groupBy hanya akun kas/bank (sama
       // seperti getCashBankAccountsWithBalance, tanpa baca akun ulang).
       cashAccountIds.length === 0
@@ -211,6 +211,61 @@ export async function GET(request: Request) {
             GROUP BY strftime('%Y-%m', "transDate")
           `
         : Promise.resolve([] as Array<{ monthKey: string; count: number; total: number }>),
+      // Stok habis & hampir habis Beranda owner: SATU query agregat
+      // ikut request dashboard yang sudah ada (tanpa polling, tanpa
+      // endpoint baru). Batas minimum + satuan stok + resep dibaca
+      // dari blob channel-settings (Company.planTier) langsung di
+      // SQL lewat JSON1, jadi tidak ada query tambahan untuk itu.
+      // Aturan sama persis Inventori: bahan baku (isPurchased),
+      // produk beresep dikecualikan, stok gudang utama (default),
+      // habis = qty <= 0 (termasuk minus/tanpa baris stok),
+      // hampir habis = qty > 0 dan qty <= minStock (minStock > 0).
+      // statusCount = total per status sebelum LIMIT 10 baris tampil.
+      prisma.$queryRaw<
+        Array<{
+          productId: string;
+          name: string;
+          qty: number;
+          unit: string;
+          minStock: number;
+          status: string;
+          statusCount: number;
+        }>
+      >`
+        WITH settings AS (
+          SELECT CASE WHEN "planTier" LIKE 'ch_v2:%' THEN substr("planTier", 7) ELSE '{}' END AS j
+          FROM "Company" WHERE "id" = ${companyId}
+        ),
+        base AS (
+          SELECT
+            p."id" AS "productId",
+            p."name" AS "name",
+            CAST(COALESCE(ws."qtyOnHand", 0) AS REAL) AS "qty",
+            COALESCE(json_extract((SELECT j FROM settings), '$.unitConversions."' || p."id" || '".stockUnit'), p."unit") AS "unit",
+            COALESCE(CAST(json_extract((SELECT j FROM settings), '$.minStocks."' || p."id" || '"') AS REAL), 0) AS "minStock"
+          FROM "Product" p
+          LEFT JOIN "WarehouseStock" ws
+            ON ws."productId" = p."id"
+           AND ws."warehouseId" = (
+             SELECT w."id" FROM "Warehouse" w
+             WHERE w."companyId" = p."companyId"
+             ORDER BY w."isDefault" DESC, w."name" ASC
+             LIMIT 1
+           )
+          WHERE p."companyId" = ${companyId}
+            AND p."isPurchased" = 1
+            AND COALESCE(json_array_length(json_extract((SELECT j FROM settings), '$.recipes."' || p."id" || '"')), 0) = 0
+        ),
+        alerts AS (
+          SELECT *, CASE WHEN "qty" <= 0 THEN 'habis' ELSE 'low' END AS "status"
+          FROM base
+          WHERE "qty" <= 0 OR ("minStock" > 0 AND "qty" <= "minStock")
+        )
+        SELECT *, COUNT(*) OVER (PARTITION BY "status") AS "statusCount"
+        FROM alerts
+        ORDER BY CASE "status" WHEN 'habis' THEN 0 ELSE 1 END, "qty" ASC, "name" ASC
+        LIMIT 10
+      `,
     ]);
 
     const cashAccounts = accounts.filter((a) => a.isCashBank);
@@ -309,12 +364,35 @@ export async function GET(request: Request) {
       return { label: m.label, gross: pm.rev - pm.cogs, net: pm.rev - pm.cogs - pm.exp };
     });
 
+    type StockAlertRow = {
+      productId: string;
+      name: string;
+      qty: number;
+      unit: string;
+      minStock: number;
+      status: string;
+      statusCount: number;
+    };
+    const stockAlerts = {
+      habisCount: Number(stockAlertRows.find((r: StockAlertRow) => r.status === "habis")?.statusCount ?? 0),
+      lowCount: Number(stockAlertRows.find((r: StockAlertRow) => r.status === "low")?.statusCount ?? 0),
+      items: stockAlertRows.map((r: StockAlertRow) => ({
+        productId: r.productId,
+        name: r.name,
+        qty: Number(r.qty),
+        unit: r.unit,
+        minStock: Number(r.minStock),
+        status: r.status === "habis" ? ("habis" as const) : ("low" as const),
+      })),
+    };
+
     if (!isDesktopView) {
       return NextResponse.json({
         cashWidgets,
         apAging,
         expenseBreakdown,
         profitLossMonthly: { netProfitYear, series: plSeries },
+        stockAlerts,
       });
     }
 
@@ -419,6 +497,7 @@ export async function GET(request: Request) {
         arTotal: arAging.openTotal,
         series: arApSeries,
       },
+      stockAlerts,
     });
   } catch (e) {
     console.error("[dashboard] GET /api/dashboard gagal:", e);

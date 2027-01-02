@@ -51,8 +51,6 @@ import {
   IconJurnal,
   IconKontak,
   IconPengaturan,
-  IconSubOverview,
-  IconSubTagihan,
   IconPromo,
   IconKasir,
 } from "@/components/KledoIcons";
@@ -84,16 +82,6 @@ const navItems = [
   { href: "/jurnal", label: "Jurnal Umum", Icon: IconJurnal, permission: "journals" },
 ];
 
-const salesItems = [
-  { label: "Overview", Icon: IconSubOverview, href: "/penjualan/overview" },
-  { label: "Tagihan", Icon: IconSubTagihan, href: "/penjualan" },
-];
-
-const purchaseItems = [
-  { label: "Overview", Icon: IconSubOverview, href: "/pembelian/overview" },
-  { label: "Tagihan Pembelian", Icon: IconSubTagihan, href: "/pembelian" },
-];
-
 // Menu disembunyikan dari navigasi (keputusan hemat D1 / fokus resto
 // ayam geprek, 2026-12-19): fitur, data, dan route TIDAK dihapus —
 // halaman tetap bisa dibuka langsung via URL-nya. Untuk memunculkan
@@ -104,8 +92,8 @@ const purchaseItems = [
 //   POS/pembelian/biaya, dibuka hanya saat audit.
 // - /konversi & /pengaturan/pemetaan-pembayaran: pengaturan sekali
 //   jalan; data yang sudah diatur tetap dipakai resep/POS.
-// - Penjualan/Pembelian hanya Overview + Tagihan (keputusan user
-//   2026-12-25): tidak ada submenu dokumen sampingan.
+// - Penjualan/Pembelian tanpa menu turunan (keputusan user
+//   2027-01-02): ketuk langsung membuka daftarnya.
 const HIDDEN_NAV_HREFS = new Set([
   "/penggajian",
   "/akun",
@@ -113,9 +101,6 @@ const HIDDEN_NAV_HREFS = new Set([
   "/konversi",
   "/pengaturan/pemetaan-pembayaran",
 ]);
-const HIDDEN_SUBMENU_LABELS = new Set<string>([]);
-const visibleSalesItems = salesItems.filter((item) => !HIDDEN_SUBMENU_LABELS.has(item.label));
-const visiblePurchaseItems = purchaseItems.filter((item) => !HIDDEN_SUBMENU_LABELS.has(item.label));
 
 // Breadcrumb per rute. Pathname WAJIB sudah dinormalisasi tanpa
 // trailing slash (Pages menyajikan daftar sebagai /pembelian/):
@@ -205,8 +190,6 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
   const { navigationSession, registerLogoutHandler } = useEmployeeNavigation();
   const desktopBackHref = getDesktopBackHref(pathname);
   const [clearingDemo, setClearingDemo] = useState(false);
-  const [salesOpen, setSalesOpen] = useState(pathname.startsWith("/penjualan"));
-  const [purchaseOpen, setPurchaseOpen] = useState(pathname.startsWith("/pembelian"));
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
 
@@ -392,8 +375,8 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
     { href: "/pengaturan/promo#simulator", label: "Simulator", show: canAccess("channelSettings") },
   ];
   const sectionTabs = (isCatalog ? catalogTabs : pathname === "/pusat-harga" ? priceTabs : []).filter(t => t.show);
-  const showSales = canAccess("sales") && (!q || "penjualan".includes(q) || visibleSalesItems.some((s) => s.label.toLowerCase().includes(q)));
-  const showPurchases = canAccess("purchases") && (!q || "pembelian".includes(q) || visiblePurchaseItems.some((s) => s.label.toLowerCase().includes(q)));
+  const showSales = canAccess("sales") && (!q || "penjualan".includes(q));
+  const showPurchases = canAccess("purchases") && (!q || "pembelian".includes(q));
 
   return (
     <div className="kledo-app-shell">
@@ -531,77 +514,25 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
                 <SelfOrderNavBadge />
               </Link>
 
-              {/* Penjualan (Expandable) */}
-              <div className={canAccess("sales") ? "" : "hidden"}>
-                <button
-                  type="button"
-                  onClick={() => setSalesOpen((v) => !v)}
-                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
-                    pathname.startsWith("/penjualan")
-                      ? "text-yellow-300 font-bold"
-                      : "text-white/90 hover:text-white hover:bg-white/10"
-                  }`}
-                >
-                  <div className="flex items-center gap-3.5">
-                    <ShoppingBag size={19} className={pathname.startsWith("/penjualan") ? "text-yellow-300" : "text-white"} />
-                    <span>Penjualan</span>
-                  </div>
-                  <ChevronDown
-                    size={16}
-                    className={`transition-transform duration-200 ${salesOpen ? "rotate-180 text-white" : "text-white/70"}`}
-                  />
-                </button>
-                {salesOpen && (
-                  <div className="pl-10 pr-2 py-1 space-y-1">
-                    {visibleSalesItems.map((item) => (
-                      <Link prefetch={false}
-                        key={item.label}
-                        href={item.href}
-                        onClick={() => setMobileOpen(false)}
-                        className="block py-1.5 text-xs text-white/80 hover:text-white"
-                      >
-                        {item.label}
-                      </Link>
-                    ))}
-                  </div>
-                )}
-              </div>
+              {/* Penjualan — langsung daftar, tanpa menu turunan */}
+              <Link prefetch={false}
+                href="/penjualan"
+                onClick={() => setMobileOpen(false)}
+                className={`${canAccess("sales") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl font-semibold text-sm transition ${pathname.startsWith("/penjualan") ? "text-yellow-300 font-bold" : "text-white/90 hover:text-white hover:bg-white/10"}`}
+              >
+                <ShoppingBag size={19} className={pathname.startsWith("/penjualan") ? "text-yellow-300" : "text-white"} />
+                <span>Penjualan</span>
+              </Link>
 
-              {/* Pembelian (Expandable) */}
-              <div className={canAccess("purchases") ? "" : "hidden"}>
-                <button
-                  type="button"
-                  onClick={() => setPurchaseOpen((v) => !v)}
-                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
-                    pathname.startsWith("/pembelian")
-                      ? "text-yellow-300 font-bold"
-                      : "text-white/90 hover:text-white hover:bg-white/10"
-                  }`}
-                >
-                  <div className="flex items-center gap-3.5">
-                    <ShoppingCart size={19} className={pathname.startsWith("/pembelian") ? "text-yellow-300" : "text-white"} />
-                    <span>Pembelian</span>
-                  </div>
-                  <ChevronDown
-                    size={16}
-                    className={`transition-transform duration-200 ${purchaseOpen ? "rotate-180 text-white" : "text-white/70"}`}
-                  />
-                </button>
-                {purchaseOpen && (
-                  <div className="pl-10 pr-2 py-1 space-y-1">
-                    {visiblePurchaseItems.map((item) => (
-                      <Link prefetch={false}
-                        key={item.label}
-                        href={item.href}
-                        onClick={() => setMobileOpen(false)}
-                        className="block py-1.5 text-xs text-white/80 hover:text-white"
-                      >
-                        {item.label}
-                      </Link>
-                    ))}
-                  </div>
-                )}
-              </div>
+              {/* Pembelian — langsung daftar, tanpa menu turunan */}
+              <Link prefetch={false}
+                href="/pembelian"
+                onClick={() => setMobileOpen(false)}
+                className={`${canAccess("purchases") ? "" : "hidden"} flex items-center gap-3.5 px-3 py-2.5 rounded-xl font-semibold text-sm transition ${pathname.startsWith("/pembelian") ? "text-yellow-300 font-bold" : "text-white/90 hover:text-white hover:bg-white/10"}`}
+              >
+                <ShoppingCart size={19} className={pathname.startsWith("/pembelian") ? "text-yellow-300" : "text-white"} />
+                <span>Pembelian</span>
+              </Link>
 
               {/* Biaya */}
               <Link prefetch={false}
@@ -915,91 +846,25 @@ export function AppShell({ companyName, userName, isDemo, isOwner: isOwnerProp, 
           )}
 
           {showSales && (
-            <>
-              <button
-                type="button"
-                title={collapsed ? "Penjualan" : undefined}
-                className={`kledo-nav-item kledo-section-trigger ${pathname.startsWith("/penjualan") ? "kledo-nav-item-active" : ""}`}
-                onClick={() => {
-                  if (collapsed) {
-                    router.push("/penjualan");
-                  } else {
-                    setSalesOpen((value) => !value);
-                  }
-                }}
-              >
-                <span className="kledo-nav-leading">
-                  <IconPenjualan />
-                  {!collapsed && <span>Penjualan</span>}
-                </span>
-                {collapsed ? (
-                  <ChevronDown size={11} className="kledo-collapsed-chevron" />
-                ) : salesOpen ? (
-                  <ChevronDown size={15} />
-                ) : (
-                  <ChevronRight size={15} />
-                )}
-              </button>
-
-              {!collapsed && salesOpen && (
-                <div className="kledo-subnav">
-                  {visibleSalesItems.map(({ label, Icon, href }) => (
-                    <Link prefetch={false}
-                      key={label}
-                      href={href}
-                      className={`kledo-subnav-item ${pathname === href ? "kledo-subnav-active" : ""}`}
-                    >
-                      <Icon />
-                      <span>{label}</span>
-                    </Link>
-                  ))}
-                </div>
-              )}
-            </>
+            <Link prefetch={false}
+              href="/penjualan"
+              title={collapsed ? "Penjualan" : undefined}
+              className={`kledo-nav-item ${pathname.startsWith("/penjualan") ? "kledo-nav-item-active" : ""}`}
+            >
+              <IconPenjualan />
+              {!collapsed && <span>Penjualan</span>}
+            </Link>
           )}
 
           {showPurchases && (
-            <>
-              <button
-                type="button"
-                title={collapsed ? "Pembelian" : undefined}
-                className={`kledo-nav-item kledo-section-trigger ${pathname.startsWith("/pembelian") ? "kledo-nav-item-active" : ""}`}
-                onClick={() => {
-                  if (collapsed) {
-                    router.push("/pembelian");
-                  } else {
-                    setPurchaseOpen((value) => !value);
-                  }
-                }}
-              >
-                <span className="kledo-nav-leading">
-                  <IconPembelian />
-                  {!collapsed && <span>Pembelian</span>}
-                </span>
-                {collapsed ? (
-                  <ChevronDown size={11} className="kledo-collapsed-chevron" />
-                ) : purchaseOpen ? (
-                  <ChevronDown size={15} />
-                ) : (
-                  <ChevronRight size={15} />
-                )}
-              </button>
-
-              {!collapsed && purchaseOpen && (
-                <div className="kledo-subnav">
-                  {visiblePurchaseItems.map(({ label, Icon, href }) => (
-                    <Link prefetch={false}
-                      key={label}
-                      href={href}
-                      className={`kledo-subnav-item ${pathname === href ? "kledo-subnav-active" : ""}`}
-                    >
-                      <Icon />
-                      <span>{label}</span>
-                    </Link>
-                  ))}
-                </div>
-              )}
-            </>
+            <Link prefetch={false}
+              href="/pembelian"
+              title={collapsed ? "Pembelian" : undefined}
+              className={`kledo-nav-item ${pathname.startsWith("/pembelian") ? "kledo-nav-item-active" : ""}`}
+            >
+              <IconPembelian />
+              {!collapsed && <span>Pembelian</span>}
+            </Link>
           )}
 
           {filteredNav.map(({ href, label, Icon }) => (

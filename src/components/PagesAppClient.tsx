@@ -622,6 +622,7 @@ export function HomePagesClient() {
               netAccountMovements: [],
               salesMonthly: { thisMonthCount: 0, thisMonthTotal: 0, series: [] },
               arApMonthly: { apCount: 0, apTotal: 0, arCount: 0, arTotal: 0, series: [] },
+              stockAlerts: data.stockAlerts,
             },
           });
         }

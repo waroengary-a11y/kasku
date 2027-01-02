@@ -1,6 +1,19 @@
-import { Printer, Search } from "lucide-react";
+import Link from "next/link";
+import { BarChart3, CreditCard, Package, Printer, Search, ShoppingBag, ShoppingCart, Store, Users, Wallet } from "lucide-react";
 
-const quickLinks = ["Penjualan", "Pembelian", "Biaya", "Produk", "Laporan", "Kas & Bank", "Kasir POS", "Kontak"];
+// Ikon menu cepat itu lokal (tidak butuh data server): tampil asli dan
+// bisa diketuk sejak kerangka pertama, sama persis DashboardClient —
+// yang menunggu data hanya area angka di bawahnya.
+const quickLinks = [
+  { label: "Penjualan", href: "/penjualan", icon: ShoppingBag, bg: "bg-[#e6f9f0]", color: "text-[#10b981]" },
+  { label: "Pembelian", href: "/pembelian", icon: ShoppingCart, bg: "bg-[#e0f2fe]", color: "text-[#0284c7]" },
+  { label: "Biaya", href: "/biaya", icon: Wallet, bg: "bg-[#ffedd5]", color: "text-[#ea580c]" },
+  { label: "Produk", href: "/produk", icon: Package, bg: "bg-[#fef3c7]", color: "text-[#d97706]" },
+  { label: "Laporan", href: "/laporan", icon: BarChart3, bg: "bg-[#f3e8ff]", color: "text-[#9333ea]" },
+  { label: "Kas & Bank", href: "/kas-bank", icon: CreditCard, bg: "bg-[#ccfbf1]", color: "text-[#0d9488]" },
+  { label: "Kasir POS", href: "/kasir", icon: Store, bg: "bg-[#e0e7ff]", color: "text-[#4f46e5]" },
+  { label: "Kontak", href: "/kontak", icon: Users, bg: "bg-[#ffe4e6]", color: "text-[#e11d48]" },
+];
 
 function Pulse({ className }: { className: string }) {
   return <div className={`animate-pulse rounded bg-slate-200 ${className}`} />;
@@ -53,10 +66,14 @@ export function DashboardLoading() {
           <Pulse className="mt-3 h-3 w-60 max-w-full bg-blue-500/50" />
         </section>
         <nav aria-label="Menu cepat" className="-mt-10 relative z-10 mx-4 grid grid-cols-4 gap-y-5 rounded-3xl border border-slate-100 bg-white p-4 shadow-xl sm:p-5">
-          {quickLinks.map((label) => <div key={label} className="flex flex-col items-center gap-2">
-            <Pulse className="h-12 w-12 rounded-2xl" />
-            <span className="text-center text-[11px] font-medium text-slate-700">{label}</span>
-          </div>)}
+          {quickLinks.map((item) => { const ItemIcon = item.icon; return (
+            <Link prefetch={false} key={item.label} href={item.href} className="flex flex-col items-center gap-2">
+              <span className={`flex h-12 w-12 items-center justify-center rounded-2xl ${item.bg}`}>
+                <ItemIcon className={`h-6 w-6 ${item.color}`} />
+              </span>
+              <span className="text-center text-[11px] font-medium text-slate-700">{item.label}</span>
+            </Link>
+          ); })}
         </nav>
 
         <section className="mt-7 px-4">
